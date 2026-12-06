@@ -80,15 +80,17 @@ func TestViewParsingDedupAndPricing(t *testing.T) {
 		`{"type":"assistant","timestamp":"2026-12-03T12:00:06Z","message":{"id":"msg-1","model":"claude-opus-5-5","usage":{"input_tokens":1000,"cache_creation_input_tokens":5000,"cache_creation":{"ephemeral_5m_input_tokens":2000,"ephemeral_1h_input_tokens":3000},"cache_read_input_tokens":10000,"output_tokens":500}}}`,
 		`{"type":"queue-operation","operation":"remove","timestamp":"2026-12-03T12:01:00Z","content":"queued prompt"}`,
 		`{"type":"user","timestamp":"2026-12-03T12:02:00Z","isMeta":true,"message":{"content":"Another Claude session sent a message:\n<cross-session-message from=\"peer\">hi</cross-session-message>"}}`,
+		`{"type":"queue-operation","operation":"remove","timestamp":"2026-12-03T12:02:10Z","content":"<cross-session-message from=\"peer\">queued peer</cross-session-message>"}`,
+		`{"type":"user","timestamp":"2026-12-03T12:02:20Z","message":{"content":"<task-notification>done</task-notification>"}}`,
 	}
 	for _, line := range trLines {
 		b.ingestTranscriptLine(line)
 	}
 
-	if len(b.prompts) != 3 {
-		t.Fatalf("prompts = %d, want 3: %+v", len(b.prompts), b.prompts)
+	if len(b.prompts) != 2 {
+		t.Fatalf("prompts = %d, want 2: %+v", len(b.prompts), b.prompts)
 	}
-	if b.prompts[0].Kind != "user" || b.prompts[1].Kind != "queued" || b.prompts[2].Kind != "peer" {
+	if b.prompts[0].Kind != "user" || b.prompts[1].Kind != "queued" {
 		t.Fatalf("unexpected prompt kinds: %+v", b.prompts)
 	}
 
@@ -256,12 +258,12 @@ func TestViewInjectAttachmentParsingAndLinking(t *testing.T) {
 		hookSuccessTranscriptLine(t, "att-stop", "2026-12-03T12:00:20.000Z", "Stop",
 			"한국어 문체 검수 중",
 			hookAdditionalContextStdout(t, "Stop", "stop hook body")),
-		// Turn 2: UserPromptSubmit hook_additional_context with no mem4j log entry -> not shown.
+		// Turn 2: UserPromptSubmit hook_additional_context with only skipped mem4j log entry -> not shown.
 		`{"type":"user","timestamp":"2026-12-03T12:01:00.000Z","message":{"content":"second prompt"}}`,
-		`{"type":"attachment","uuid":"att-up-nolog","timestamp":"2026-12-03T12:01:00.200Z","attachment":{"type":"hook_additional_context","hookEvent":"UserPromptSubmit","content":["other hook prompt context"]}}`,
-		// Turn 3: UserPromptSubmit hook_additional_context with only skipped mem4j log entry -> not shown.
+		`{"type":"attachment","uuid":"att-up-skipped","timestamp":"2026-12-03T12:01:00.200Z","attachment":{"type":"hook_additional_context","hookEvent":"UserPromptSubmit","content":["skipped turn context"]}}`,
+		// Turn 3: UserPromptSubmit hook_additional_context with no mem4j log entry -> not shown.
 		`{"type":"user","timestamp":"2026-12-03T12:02:00.000Z","message":{"content":"third prompt"}}`,
-		`{"type":"attachment","uuid":"att-up-skipped","timestamp":"2026-12-03T12:02:00.200Z","attachment":{"type":"hook_additional_context","hookEvent":"UserPromptSubmit","content":["skipped turn context"]}}`,
+		`{"type":"attachment","uuid":"att-up-nolog","timestamp":"2026-12-03T12:02:00.200Z","attachment":{"type":"hook_additional_context","hookEvent":"UserPromptSubmit","content":["other hook prompt context"]}}`,
 	}
 	for _, line := range trLines {
 		b.ingestTranscriptLine(line)
@@ -286,7 +288,7 @@ func TestViewInjectAttachmentParsingAndLinking(t *testing.T) {
 	logLines := []string{
 		`{"ts":"2026-12-03T12:00:01.050Z","event":"claude-user-prompt","turn":1,"status":"ok","matchedKeys":["statement:a"],"judgeKept":["statement:a"],"durationMs":50}`,
 		`{"ts":"2026-12-03T12:00:09.900Z","event":"claude-post-tool-use","turn":1,"status":"ok","matchedKeys":["statement:b"],"durationMs":10}`,
-		`{"ts":"2026-12-03T12:02:00.100Z","event":"claude-user-prompt","turn":3,"status":"skipped","reason":"short","durationMs":1}`,
+		`{"ts":"2026-12-03T12:01:00.100Z","event":"claude-user-prompt","turn":2,"status":"skipped","reason":"short","durationMs":1}`,
 	}
 	for _, line := range logLines {
 		b.ingestHookLogLine(line)
@@ -459,17 +461,17 @@ func TestViewMergeMainItems(t *testing.T) {
 		`{"type":"assistant","timestamp":"2026-12-03T12:00:05Z","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":1000,"cache_creation":{"ephemeral_5m_input_tokens":2000,"ephemeral_1h_input_tokens":0},"cache_read_input_tokens":5000,"output_tokens":200}}}`,
 		`{"type":"assistant","timestamp":"2026-12-03T12:00:10Z","message":{"id":"m2","model":"claude-opus-5-5","usage":{"input_tokens":500,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":1000},"cache_read_input_tokens":5000,"output_tokens":300}}}`,
 		`{"type":"user","timestamp":"2026-12-03T12:01:00Z","message":{"content":"turn 2"}}`,
-		`{"type":"assistant","timestamp":"2026-12-03T12:01:05Z","message":{"id":"m3","model":"claude-opus-5-5","usage":{"input_tokens":1000,"output_tokens":100}}}`,
-		`{"type":"assistant","timestamp":"2026-12-03T12:01:08Z","message":{"id":"m4","model":"custom-unknown","usage":{"input_tokens":200,"output_tokens":50}}}`,
 		`{"type":"user","timestamp":"2026-12-03T12:02:00Z","message":{"content":"turn 3"}}`,
+		`{"type":"assistant","timestamp":"2026-12-03T12:02:05Z","message":{"id":"m3","model":"claude-opus-5-5","usage":{"input_tokens":1000,"output_tokens":100}}}`,
+		`{"type":"assistant","timestamp":"2026-12-03T12:02:08Z","message":{"id":"m4","model":"custom-unknown","usage":{"input_tokens":200,"output_tokens":50}}}`,
 	}
 	for _, line := range trLines {
 		b.ingestTranscriptLine(line)
 	}
-	// Add a hook row after the last main item in turn 1, and one in turn 3 (no main items).
+	// Add a hook row after the last main item in turn 1, and one in turn 2 (no main items).
 	b.ingestHookLogLine(`{"ts":"2026-12-03T12:00:20Z","event":"claude-distill-worker","turn":1,"status":"ok","trigger":"pre-compact","durationMs":100}`)
 	b.ingestHookLogLine(`{"ts":"2026-12-03T12:00:01Z","event":"claude-user-prompt","turn":1,"status":"ok","durationMs":10}`)
-	b.ingestHookLogLine(`{"ts":"2026-12-03T12:02:01Z","event":"claude-user-prompt","turn":3,"status":"ok","durationMs":10}`)
+	b.ingestHookLogLine(`{"ts":"2026-12-03T12:01:01Z","event":"claude-user-prompt","turn":2,"status":"ok","durationMs":10}`)
 
 	snap := buildSnapshot(b, "sess-merge", "")
 	byTurn := make(map[int][]viewItem)
@@ -503,22 +505,22 @@ func TestViewMergeMainItems(t *testing.T) {
 		t.Fatalf("turn 1 non-main order unexpected: %+v", t1[1:])
 	}
 
-	// Turn 2: unknown model on second main item clears merged cost.
+	// Turn 2: no main items -> unchanged.
 	t2 := byTurn[2]
-	if len(t2) != 1 || t2[0].Category != "main" {
+	if len(t2) != 1 || t2[0].Event != "claude-user-prompt" {
 		t.Fatalf("turn 2 items unexpected: %+v", t2)
 	}
-	if t2[0].Tokens == nil || t2[0].Tokens.Input != 1200 || t2[0].Tokens.Output != 150 {
-		t.Fatalf("turn 2 merged tokens = %+v, want input=1200 output=150", t2[0].Tokens)
-	}
-	if t2[0].CostUSD != nil {
-		t.Fatalf("turn 2 merged cost = %v, want nil", *t2[0].CostUSD)
-	}
 
-	// Turn 3: no main items -> unchanged.
+	// Turn 3: unknown model on second main item clears merged cost.
 	t3 := byTurn[3]
-	if len(t3) != 1 || t3[0].Event != "claude-user-prompt" {
+	if len(t3) != 1 || t3[0].Category != "main" {
 		t.Fatalf("turn 3 items unexpected: %+v", t3)
+	}
+	if t3[0].Tokens == nil || t3[0].Tokens.Input != 1200 || t3[0].Tokens.Output != 150 {
+		t.Fatalf("turn 3 merged tokens = %+v, want input=1200 output=150", t3[0].Tokens)
+	}
+	if t3[0].CostUSD != nil {
+		t.Fatalf("turn 3 merged cost = %v, want nil", *t3[0].CostUSD)
 	}
 
 	// Summary still aggregates all unmerged main items (turn 1 + turn 2).
@@ -605,6 +607,7 @@ func TestViewSkipsInterruptedPromptLines(t *testing.T) {
 	for _, line := range trLines {
 		b.ingestTranscriptLine(line)
 	}
+	b.ingestHookLogLine(`{"ts":"2026-12-03T12:00:01Z","event":"claude-user-prompt","turn":1,"status":"ok","durationMs":15}`)
 	b.ingestHookLogLine(`{"ts":"2026-12-03T12:01:01Z","event":"claude-user-prompt","turn":2,"status":"ok","durationMs":15}`)
 
 	if len(b.prompts) != 2 {

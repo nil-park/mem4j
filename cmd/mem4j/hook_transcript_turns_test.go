@@ -1,15 +1,128 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
+func TestClassifyTranscriptPrompt(t *testing.T) {
+	rawStr := func(s string) json.RawMessage {
+		b, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+
+	cases := []struct {
+		name     string
+		entry    transcriptPromptEntry
+		wantKind string
+		wantOK   bool
+	}{
+		{
+			name: "user prompt",
+			entry: transcriptPromptEntry{
+				Type:           "user",
+				HasMessage:     true,
+				MessageContent: rawStr("fix the bug"),
+			},
+			wantKind: "user",
+			wantOK:   true,
+		},
+		{
+			name: "queued user prompt",
+			entry: transcriptPromptEntry{
+				Type:      "queue-operation",
+				Operation: "remove",
+				Content:   rawStr("also check tests"),
+			},
+			wantKind: "queued",
+			wantOK:   true,
+		},
+		{
+			name: "queued peer message excluded",
+			entry: transcriptPromptEntry{
+				Type:      "queue-operation",
+				Operation: "remove",
+				Content:   rawStr(`<cross-session-message from="peer">reply-1.md</cross-session-message>`),
+			},
+			wantOK: false,
+		},
+		{
+			name: "queued peer message with preamble excluded",
+			entry: transcriptPromptEntry{
+				Type:      "queue-operation",
+				Operation: "remove",
+				Content:   rawStr("Another Claude session sent a message:\n<cross-session-message from=\"peer\">reply-1.md</cross-session-message>"),
+			},
+			wantOK: false,
+		},
+		{
+			name: "queued task notification excluded",
+			entry: transcriptPromptEntry{
+				Type:      "queue-operation",
+				Operation: "remove",
+				Content:   rawStr("<task-notification>\n<status>completed</status>\n</task-notification>"),
+			},
+			wantOK: false,
+		},
+		{
+			name: "task notification user entry excluded",
+			entry: transcriptPromptEntry{
+				Type:           "user",
+				HasMessage:     true,
+				MessageContent: rawStr("<task-notification>\n<task-id>t1</task-id>\n</task-notification>"),
+			},
+			wantOK: false,
+		},
+		{
+			name: "peer message with preamble isMeta user entry excluded",
+			entry: transcriptPromptEntry{
+				Type:           "user",
+				IsMeta:         true,
+				HasMessage:     true,
+				MessageContent: rawStr("Another Claude session sent a message:\n<cross-session-message from=\"peer\">hi</cross-session-message>"),
+			},
+			wantOK: false,
+		},
+		{
+			name: "peer message with preamble non-meta user entry excluded",
+			entry: transcriptPromptEntry{
+				Type:           "user",
+				HasMessage:     true,
+				MessageContent: rawStr("Another Claude session sent a message:\n<cross-session-message from=\"peer\">hi</cross-session-message>"),
+			},
+			wantOK: false,
+		},
+		{
+			name: "user prompt mentioning tag in middle kept",
+			entry: transcriptPromptEntry{
+				Type:           "user",
+				HasMessage:     true,
+				MessageContent: rawStr("check <task-notification>done</task-notification> handling"),
+			},
+			wantKind: "user",
+			wantOK:   true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, kind, ok := classifyTranscriptPrompt(tc.entry)
+			if ok != tc.wantOK || kind != tc.wantKind {
+				t.Errorf("classifyTranscriptPrompt = (kind=%q, ok=%v), want (kind=%q, ok=%v)", kind, ok, tc.wantKind, tc.wantOK)
+			}
+		})
+	}
+}
+
 func TestExtractRecentTranscriptTurns(t *testing.T) {
 	lines := []string{
-		// Turn 1 (should be dropped because more than 3 turns precede current prompt).
+		// Turn 1: regular prompt.
 		`{"type":"user","message":{"content":"turn 1 oldest"}}`,
 		`{"type":"assistant","message":{"content":[{"type":"text","text":"answer 1"}]}}`,
 		// Turn 2: regular prompt + progress text before tool_use + tool_result + thinking + final text.
@@ -22,11 +135,11 @@ func TestExtractRecentTranscriptTurns(t *testing.T) {
 		`{"type":"assistant","isSidechain":true,"message":{"content":[{"type":"text","text":"sidechain reply"}]}}`,
 		// Interrupt marker (ignored).
 		`{"type":"user","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}`,
-		// Turn 3: peer cross-session message (counted).
+		// Peer cross-session message and task notification (excluded; assistant text appends to turn 2).
 		`{"type":"user","isMeta":true,"message":{"content":"Another Claude session sent a message:\n<cross-session-message from=\"peer\">reply-1 ready</cross-session-message>"}}`,
-		`{"type":"assistant","message":{"content":[{"type":"text","text":"Reviewed reply-1."}]}}`,
-		// Turn 4: queued prompt (counted).
-		`{"type":"queue-operation","operation":"remove","content":"turn 4 queued"}`,
+		`{"type":"user","message":{"content":"<task-notification>done</task-notification>"}}`,
+		// Turn 3: queued prompt (counted).
+		`{"type":"queue-operation","operation":"remove","content":"turn 3 queued"}`,
 		`{"type":"assistant","message":{"content":[{"type":"text","text":"Handled queued prompt."}]}}`,
 		// Current prompt already appended with no assistant text yet (dropped before taking 3).
 		`{"type":"user","message":{"content":"  이거 왜 안됨?  "}}`,
@@ -44,17 +157,17 @@ func TestExtractRecentTranscriptTurns(t *testing.T) {
 	if len(turns) != 3 {
 		t.Fatalf("len(turns) = %d, want 3: %+v", len(turns), turns)
 	}
-	if turns[0].User != "turn 2 check lock" {
-		t.Fatalf("turn 0 user = %q, want turn 2 check lock", turns[0].User)
+	if turns[0].User != "turn 1 oldest" || turns[0].Assistant != "answer 1" {
+		t.Fatalf("turn 0 unexpected: %+v", turns[0])
 	}
-	wantAssistant0 := "Reading hook_state_lock.go first.\nFound the retry loop in hook_state_lock.go."
-	if turns[0].Assistant != wantAssistant0 {
-		t.Fatalf("turn 0 assistant = %q, want %q", turns[0].Assistant, wantAssistant0)
+	if turns[1].User != "turn 2 check lock" {
+		t.Fatalf("turn 1 user = %q, want turn 2 check lock", turns[1].User)
 	}
-	if !strings.Contains(turns[1].User, "<cross-session-message") || turns[1].Assistant != "Reviewed reply-1." {
-		t.Fatalf("turn 1 unexpected: %+v", turns[1])
+	wantAssistant1 := "Reading hook_state_lock.go first.\nFound the retry loop in hook_state_lock.go."
+	if turns[1].Assistant != wantAssistant1 {
+		t.Fatalf("turn 1 assistant = %q, want %q", turns[1].Assistant, wantAssistant1)
 	}
-	if turns[2].User != "turn 4 queued" || turns[2].Assistant != "Handled queued prompt." {
+	if turns[2].User != "turn 3 queued" || turns[2].Assistant != "Handled queued prompt." {
 		t.Fatalf("turn 2 unexpected: %+v", turns[2])
 	}
 }

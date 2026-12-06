@@ -67,8 +67,9 @@
   - 알림 파일은 상태 파일과 같은 디렉터리의 `mem4j-notifications.jsonl`이며, 각 줄은 `{"ts": "<UTC RFC3339>", "text": "<알림 문구>"}` 형식이다.
   - `claude-user-prompt`는 파일을 고유한 임시 이름으로 바꾼 뒤 읽고 삭제해 기록 프로세스와의 경합을 피한다.
   - 짧은 프롬프트에서도 미전달 알림이 있으면 알림 블록만 주입한다.
-  - 프롬프트 전체가 `<cross-session-message>` 블록(다른 세션에서 온 메시지)이면 회상·판정·알림 전달을 건너뛰고 알림 파일과 보류 파일을 유지한다.
-    - 턴 번호와 프롬프트는 상태 파일에 그대로 기록한다.
+  - 프롬프트 전체가 `<cross-session-message>` 또는 `<task-notification>` 블록이면 회상, 판정, 알림 전달을 건너뛴다.
+    - 세션 상태 파일, 비동기 회상 결과, 알림 파일, 보류 파일을 변경하지 않고 현재 턴 번호로 `skipped`만 기록한다.
+    - 사유에는 `peer_prompt` 또는 `task_notification`을 적는다.
 - 도구 호출 식별자와 턴 기록
   - `claude-post-tool-use`는 그래프를 조회하지 않고 도구 호출에서 식별자를 추출해 턴 상태에 기록한다.
   - 대상은 파일 도구의 `file_path`·`notebook_path`(상대 경로와 파일명)와 `Bash` 호출의 명령어 단어다.
@@ -177,8 +178,12 @@
   - 실행 중 같은 프로젝트 폴더에 새 세션이 생기면 보던 세션을 유지하고 화면 상단에 안내를 표시한다.
 - 서버는 트랜스크립트와 `~/.config/mem4j/logs/<세션 ID>.jsonl`의 크기를 1초마다 확인해 새로 추가된 줄만 읽어 SSE(`/events`)로 브라우저에 보낸다.
   - 메인 세션 응답은 `message.id` 기준으로 중복을 제거해 한 번만 집계한다.
-  - 로그의 턴 번호는 트랜스크립트의 사용자 프롬프트, 다른 세션에서 온 메시지(`<cross-session-message>`), 큐 주입(`queue-operation` `remove`) 순번에 대응시킨다.
-    - 요청 중단 표시(`[Request interrupted by user`로 시작하는 메시지)는 프롬프트로 세지 않는다.
+  - 트랜스크립트에서는 사용자가 직접 입력한 프롬프트와 큐 주입(`queue-operation` `remove`)만 프롬프트로 센다.
+    - 요청 중단 표시(`[Request interrupted by user`), `<cross-session-message>` 블록, `<task-notification>` 블록은 제외한다.
+  - 스냅숏을 만들 때 트랜스크립트 프롬프트 순번을 `claude-user-prompt` 로그의 턴 번호에 순서대로 대응시킨다.
+    - `peer_prompt`와 `task_notification` 건너뜀 로그는 제외하고, 프롬프트 시각보다 1초 넘게 앞서 끝난 로그도 건너뛴다.
+    - 대응하는 로그가 없으면 첫 프롬프트에는 턴 번호 1을, 그 이후 프롬프트에는 직전 턴 번호에 1을 더한 값을 부여한다.
+    - 대응하는 프롬프트가 없는 훅 행은 바로 앞선 프롬프트 턴에 포함하고, 첫 프롬프트 이전 행은 턴 0에 배치한다.
 - 화면은 세션 헤더, 카테고리별 집계 표(`main`, `judge`, `augment`, `distill`, 합계), 백그라운드 대 메인 비용 비율, 프롬프트별 타임라인으로 구성한다.
   - 타임라인은 최근 20개 프롬프트를 기본으로 보여 주고, 이전 프롬프트는 버튼으로 펼친다.
   - 턴마다 `main` 행은 토큰과 비용을 합쳐 한 행으로 만들고 해당 턴의 맨 위에 배치한다.
@@ -186,6 +191,7 @@
   - 주입 키와 중복 키가 모두 없는 `ok`나 `skipped` 상태의 `PostToolUse` 훅 행은 표시하지 않는다.
     - 표시되는 `PostToolUse` 훅 행에는 로그의 `toolName`이 있으면 도구 이름을 함께 적는다.
   - 상태가 `ok`나 `skipped`인 `Stop` 훅 행도 표시하지 않는다.
+  - 사유가 `peer_prompt`나 `task_notification`인 `skipped` 상태의 `UserPromptSubmit` 훅 행도 표시하지 않는다.
   - 같은 메시지가 연속되는 `PostToolUse` 항목은 하나로 묶어 횟수와 평균 소요 시간을 표시한다.
   - 주입(`inject`) 행의 버튼으로 mem4j가 메인 세션에 실제로 주입한 본문을 펼쳐 볼 수 있다.
     - 본문은 처음 펼칠 때 `/api/inject/<ID>`로 불러온다.

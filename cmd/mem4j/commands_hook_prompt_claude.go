@@ -5,12 +5,19 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
 	"github.com/nil-park/mem4j/internal/claudecli"
 )
 
 func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string, entry *hookLogEntry, stdout, stderr io.Writer) {
+	if reason := nonUserPromptReason(in.prompt); reason != "" {
+		st, _ := loadSessionState(statePath)
+		entry.Turn = st.Turn.Index
+		entry.Status = "skipped"
+		entry.Reason = reason
+		return
+	}
+
 	var st sessionState
 	if err := updateSessionState(statePath, func(cur *sessionState) {
 		cur.Turn = turnState{
@@ -25,12 +32,6 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 	}
 	entry.Turn = st.Turn.Index
 	removeAsyncRecallResult(asyncRecallPathForState(statePath))
-
-	if isPeerPrompt(in.prompt) {
-		entry.Status = "skipped"
-		entry.Reason = "peer_prompt"
-		return
-	}
 
 	notifs, notifErr := consumeNotifications(notificationPathForState(statePath))
 	if notifErr != nil {
@@ -123,12 +124,6 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 		appendEntryError(entry, err)
 		fmt.Fprintln(stderr, "mem4j hook:", err)
 	}
-}
-
-func isPeerPrompt(prompt string) bool {
-	trimmed := strings.TrimSpace(prompt)
-	return strings.HasPrefix(trimmed, "<cross-session-message ") &&
-		strings.HasSuffix(trimmed, "</cross-session-message>")
 }
 
 func shouldStartAugmentWorker(cfg hookConfig, judgeAugment bool) bool {
