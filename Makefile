@@ -27,4 +27,4 @@ test:
 
 # mem4j를 ~/.local/bin에 설치한다.
 install:
-	@go build -o "$(HOME)/.local/bin/mem4j$$(go env GOEXE)" .
+	@go build -o "$(HOME)/.local/bin/mem4j$$(go env GOEXE)" ./cmd/mem4j

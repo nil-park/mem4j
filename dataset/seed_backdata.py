@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 DATASET_DIR = Path(__file__).resolve().parent
-CLI_DIR = DATASET_DIR.parent
+REPO_ROOT = DATASET_DIR.parent
 USER_PLACEHOLDER = "{user}"
 
 
@@ -178,7 +178,7 @@ def main() -> None:
 
     with tempfile.TemporaryDirectory() as tmp:
         exe = Path(tmp) / ("mem4j.exe" if sys.platform == "win32" else "mem4j")
-        subprocess.run(["go", "build", "-o", str(exe), "."], cwd=CLI_DIR, check=True)
+        subprocess.run(["go", "build", "-o", str(exe), "./cmd/mem4j"], cwd=REPO_ROOT, check=True)
         seed_all_backdata(exe, args.credentials, args.gcp_credentials, user, args.workers)
 
 

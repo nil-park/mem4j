@@ -35,7 +35,7 @@ def flag_if_set(flag: str, path: Path | None) -> list[str]:
 
 def build_cli(dest: Path) -> Path:
     exe = dest / ("mem4j.exe" if sys.platform == "win32" else "mem4j")
-    subprocess.run(["go", "build", "-o", str(exe), "."], cwd=REPO_ROOT, check=True)
+    subprocess.run(["go", "build", "-o", str(exe), "./cmd/mem4j"], cwd=REPO_ROOT, check=True)
     return exe
 
 

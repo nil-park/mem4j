@@ -15,7 +15,7 @@
 `go install`로 바이너리를 설치한다.
 
 ```bash
-go install github.com/nil-park/mem4j@latest
+go install github.com/nil-park/mem4j/cmd/mem4j@latest
 ```
 
 리포지토리 루트에서 로컬 소스를 `~/.local/bin`에 직접 빌드해 설치할 수도 있다.
