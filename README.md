@@ -48,6 +48,9 @@ make install
 - [docs/development/mem4j.md](docs/development/mem4j.md): 개발 전제, 플랫폼 제약, 로컬 웹 뷰어
 - [docs/runbook/mem4j.md](docs/runbook/mem4j.md): CLI와 Aura 콘솔 조회 절차, 훅 동작 확인
 - [docs/setup/neo4j-aura.md](docs/setup/neo4j-aura.md): Neo4j AuraDB Free 인스턴스와 MCP 연결 설정
+- [docs/setup/claude-docs.md](docs/setup/claude-docs.md): Claude Code 스펙 원문 구성과 조회 방법
+- [docs/setup/agy-docs.md](docs/setup/agy-docs.md): agy 스펙 원문 구성과 조회 방법
+- [docs/setup/required-tools.md](docs/setup/required-tools.md): 리포지토리 작업에 필요한 CLI 도구 목록
 
 ### 실험 기록
 

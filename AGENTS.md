@@ -8,6 +8,12 @@
 
 - [README.md](README.md): 전체 개요와 문서 목록을 담고 있으므로 가장 먼저 읽는다.
 - [docs/architecture/mem4j-key-ideas.md](docs/architecture/mem4j-key-ideas.md): 최상위 설계 문서이며 사용자 확인 없이 수정하지 않는다.
+- [docs/setup/claude-docs.md](docs/setup/claude-docs.md): 이 리포지토리의 기반이 되는 Claude Code 스펙 문서의 구성과, 요약본 대신 원문을 조회하는 방법을 안내한다.
+  - 훅 처리 코드나 `internal/claudecli/`의 `claude -p` 호출을 고치기 전에 해당하는 스펙 원문을 먼저 읽는다.
+  - 원문을 다시 조회해야 하는 시점은 이 문서에 적혀 있다.
+- [docs/setup/agy-docs.md](docs/setup/agy-docs.md): agy 스펙 문서의 구성과 원문 조회 방법을 안내한다.
+  - agy 훅 처리 코드나 `AGENTS.md`를 고치기 전에 해당하는 스펙 원문을 먼저 읽는다.
+  - 원문을 다시 조회해야 하는 시점은 이 문서에 적혀 있다.
 
 ## 언어
 
