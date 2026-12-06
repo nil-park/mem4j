@@ -30,7 +30,7 @@ func TestGatherWorkerQueuesWhenLockedAndConsumesRerunMark(t *testing.T) {
 		t.Fatalf("acquire lock: %v", err)
 	}
 	cfgPath := filepath.Join(dir, "config.json")
-	_ = os.WriteFile(cfgPath, []byte(`{"forkWorkers":true}`), 0o600)
+	_ = os.WriteFile(cfgPath, []byte(`{}`), 0o600)
 	logPath := filepath.Join(dir, "hook.log")
 	var entry hookLogEntry
 	var stderr bytes.Buffer
@@ -127,7 +127,7 @@ func TestGatherWorkerSkipsNotifAndPendingWhenSessionEnded(t *testing.T) {
 		}, claudecli.CallMetrics{}, nil
 	}
 	cfgPath := filepath.Join(dir, "config.json")
-	_ = os.WriteFile(cfgPath, []byte(`{"forkWorkers":true}`), 0o600)
+	_ = os.WriteFile(cfgPath, []byte(`{}`), 0o600)
 	var entry hookLogEntry
 	var stderr bytes.Buffer
 	job := gatherJob{Trigger: "session-end", SessionID: "sess-end", StatePath: statePath, ModelAlias: "fable", ConfigPath: cfgPath, TurnsDir: turnsDir}

@@ -127,7 +127,7 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 }
 
 func shouldStartAugmentWorker(cfg hookConfig, judgeAugment bool) bool {
-	return cfg.forkWorkersEnabled() && judgeAugment
+	return cfg.memoryEnabled() && judgeAugment
 }
 
 func launchAugmentWorker(opts hookOptions, in promptHookInput, statePath string, st sessionState, activeScopes []string, entry *hookLogEntry, stderr io.Writer) {

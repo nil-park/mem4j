@@ -297,10 +297,8 @@ func (b *viewStateBuilder) ingestHookLogLine(line string) bool {
 			Message:    formatHookStatusWithExtra("SessionEnd hook", e.Status, e.Reason, extra, e.DurationMs),
 			DurationMs: e.DurationMs,
 		})
-	case "claude-augment-worker":
-		b.ingestAugmentWorkerLog(e, "augment")
-	case "claude-rewrite-worker":
-		b.ingestAugmentWorkerLog(e, "fork")
+	case "claude-augment-worker", "claude-rewrite-worker":
+		b.ingestAugmentWorkerLog(e)
 	case "claude-distill-worker":
 		b.ingestGatherWorkerLog(e)
 	case "claude-distill-rerun":
@@ -455,7 +453,7 @@ func (b *viewStateBuilder) ingestPostToolUseHook(e hookLogEntry) bool {
 	return added
 }
 
-func (b *viewStateBuilder) ingestAugmentWorkerLog(e hookLogEntry, badge string) {
+func (b *viewStateBuilder) ingestAugmentWorkerLog(e hookLogEntry) {
 	tok := hookTokensToView(e.AugmentTokens)
 	var costPtr *float64
 	if e.Event == "claude-augment-worker" {
@@ -490,7 +488,7 @@ func (b *viewStateBuilder) ingestAugmentWorkerLog(e hookLogEntry, badge string) 
 	b.addItem(viewItem{
 		Turn:       e.Turn,
 		Timestamp:  e.Timestamp,
-		Badge:      badge,
+		Badge:      "augment",
 		Mode:       "async",
 		Category:   "augment",
 		Event:      e.Event,
@@ -545,7 +543,7 @@ func (b *viewStateBuilder) ingestGatherWorkerLog(e hookLogEntry) {
 	b.addItem(viewItem{
 		Turn:       e.Turn,
 		Timestamp:  e.Timestamp,
-		Badge:      "fork",
+		Badge:      "distill",
 		Mode:       "async",
 		Category:   "distill",
 		Event:      e.Event,

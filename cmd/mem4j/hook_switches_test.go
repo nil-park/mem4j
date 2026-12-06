@@ -15,7 +15,7 @@ import (
 func TestMemoryDisabledSkipsEveryHookSubcommand(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(cfgPath, []byte(`{"scopes":["박광석"],"memory":false,"forkWorkers":true}`), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte(`{"scopes":["박광석"],"memory":false}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	scratchDir := filepath.Join(dir, "scratch")
@@ -69,95 +69,100 @@ func TestMemoryDisabledSkipsEveryHookSubcommand(t *testing.T) {
 	}
 }
 
-func TestForkWorkersSwitchDecidesJobCreationAndPreservesTurnAndSessionEnd(t *testing.T) {
+func TestClaudeSessionEndMarksSessionEnded(t *testing.T) {
 	dir := t.TempDir()
-	offCfg := filepath.Join(dir, "off.json")
-	if err := os.WriteFile(offCfg, []byte(`{"scopes":["박광석"]}`), 0o600); err != nil {
+	cfgPath := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(cfgPath, []byte(`{}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	scratchDir := filepath.Join(dir, "scratch")
 	turnsDir := filepath.Join(dir, "turns")
-	statePath, _ := resolveSessionStatePath(false, scratchDir, "s-off", "")
+	statePath, err := resolveSessionStatePath(false, scratchDir, "s-end", "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := saveSessionState(statePath, sessionState{
-		Model: "claude-opus-5-5",
+		Model: "claude-sonnet-4-6",
 		Turn:  turnState{Index: 1, Prompt: "test prompt"},
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	for _, tc := range []struct {
-		action string
-		stdin  string
-	}{
-		{"claude-stop", `{"session_id":"s-off","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"last_assistant_message":"ok"}`},
-		{"claude-pre-compact", `{"session_id":"s-off","scratchpad_dir":` + mustJSON(t, scratchDir) + `}`},
-		{"claude-session-end", `{"session_id":"s-off","scratchpad_dir":` + mustJSON(t, scratchDir) + `}`},
-	} {
-		subDir := t.TempDir()
-		logPath := filepath.Join(subDir, "hook.log")
-		var stdout, stderr bytes.Buffer
-		args := []string{"hook", tc.action, "-config", offCfg, "-log", logPath, "-turns-dir", turnsDir}
-		if err := run(args, strings.NewReader(tc.stdin), &stdout, &stderr); err != nil {
-			t.Fatalf("%s failed: %v", tc.action, err)
-		}
-		raw, err := os.ReadFile(filepath.Join(subDir, "logs", "s-off.jsonl"))
-		if err != nil {
-			t.Fatalf("%s session log missing: %v", tc.action, err)
-		}
-		var entry hookLogEntry
-		_ = json.Unmarshal(bytes.TrimSpace(raw), &entry)
-		if entry.WorkerStarted || entry.Turn != 1 {
-			t.Fatalf("%s unexpected entry with forkWorkers off: %+v", tc.action, entry)
-		}
+	logPath := filepath.Join(dir, "hook.log")
+	stdin := `{"session_id":"s-end","scratchpad_dir":` + mustJSON(t, scratchDir) + `}`
+	var stdout, stderr bytes.Buffer
+	args := []string{"hook", "claude-session-end", "-config", cfgPath, "-log", logPath, "-turns-dir", turnsDir}
+	if err := run(args, strings.NewReader(stdin), &stdout, &stderr); err != nil {
+		t.Fatalf("claude-session-end failed: %v (stderr=%q)", err, stderr.String())
 	}
 
-	turnsPath, _ := resolveTurnRecordPath("s-off", turnsDir)
-	if _, err := os.Stat(turnsPath); err != nil {
-		t.Fatalf("expected claude-stop to still record turn: %v", err)
+	raw, err := os.ReadFile(filepath.Join(dir, "logs", "s-end.jsonl"))
+	if err != nil {
+		t.Fatalf("session log missing: %v", err)
 	}
+	var entry hookLogEntry
+	if err := json.Unmarshal(bytes.TrimSpace(raw), &entry); err != nil {
+		t.Fatalf("session log JSON: %v", err)
+	}
+	if entry.WorkerStarted || entry.Turn != 1 {
+		t.Fatalf("claude-session-end entry = %+v, want workerStarted=false turn=1", entry)
+	}
+
 	st, err := loadSessionState(statePath)
 	if err != nil || !st.SessionEnded {
-		t.Fatalf("expected claude-session-end to still mark sessionEnded, st=%+v err=%v", st, err)
-	}
-
-	onJob := gatherJob{Trigger: "session-end", SessionID: "s-off", StatePath: statePath, ModelAlias: "opus"}
-	if shouldStartGatherWorker(hookConfig{ForkWorkers: false}, onJob) {
-		t.Fatal("expected false when forkWorkers is false")
-	}
-	if !shouldStartGatherWorker(hookConfig{ForkWorkers: true}, onJob) {
-		t.Fatal("expected true when forkWorkers is true and model is high tier")
+		t.Fatalf("expected claude-session-end to mark sessionEnded, st=%+v err=%v", st, err)
 	}
 }
 
-func TestWorkersExitImmediatelyWhenSwitchDisabled(t *testing.T) {
-	dir := t.TempDir()
-	for _, tc := range []struct {
-		name       string
-		cfgRaw     string
-		wantReason string
-	}{
-		{"memory off", `{"memory":false,"forkWorkers":true}`, "memory_disabled"},
-		{"forkWorkers off", `{"memory":true,"forkWorkers":false}`, "fork_workers_disabled"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			cfgPath := filepath.Join(dir, tc.name+".json")
-			_ = os.WriteFile(cfgPath, []byte(tc.cfgRaw), 0o600)
-			var entry hookLogEntry
-			var stderr bytes.Buffer
-			failGather := func(context.Context, string, string, []claudecli.GatherTurnInput) (claudecli.GatherReport, claudecli.CallMetrics, error) {
-				t.Fatal("gather must not run when switch is disabled")
-				return claudecli.GatherReport{}, claudecli.CallMetrics{}, nil
-			}
-			job := gatherJob{Trigger: "session-end", SessionID: "s1", StatePath: filepath.Join(dir, "state.json"), ModelAlias: "opus", ConfigPath: cfgPath}
-			runGatherWorker(context.Background(), job, failGather, &entry, &stderr)
-			if entry.Status != "skipped" || entry.Reason != tc.wantReason {
-				t.Fatalf("gather worker entry = %+v, want skipped/%s", entry, tc.wantReason)
-			}
+func TestShouldStartGatherWorker(t *testing.T) {
+	memOff := false
+	memOn := true
+	baseJob := gatherJob{Trigger: "session-end", SessionID: "s1", StatePath: "/tmp/state.json", ModelAlias: "opus"}
 
-			var augEntry hookLogEntry
-			if checkWorkerSwitches(cfgPath, &augEntry) || augEntry.Status != "skipped" || augEntry.Reason != tc.wantReason {
-				t.Fatalf("augment worker switch check = %+v, want skipped/%s", augEntry, tc.wantReason)
+	cases := []struct {
+		name string
+		cfg  hookConfig
+		job  gatherJob
+		want bool
+	}{
+		{"default memory with opus", hookConfig{}, baseJob, true},
+		{"memory on with fable", hookConfig{Memory: &memOn}, gatherJob{Trigger: "session-end", SessionID: "s1", StatePath: "/tmp/state.json", ModelAlias: "fable"}, true},
+		{"memory off with opus", hookConfig{Memory: &memOff}, baseJob, false},
+		{"memory on with sonnet", hookConfig{Memory: &memOn}, gatherJob{Trigger: "session-end", SessionID: "s1", StatePath: "/tmp/state.json", ModelAlias: "sonnet"}, false},
+		{"memory on with haiku", hookConfig{Memory: &memOn}, gatherJob{Trigger: "session-end", SessionID: "s1", StatePath: "/tmp/state.json", ModelAlias: "haiku"}, false},
+		{"missing session ID", hookConfig{Memory: &memOn}, gatherJob{Trigger: "session-end", StatePath: "/tmp/state.json", ModelAlias: "opus"}, false},
+		{"missing state path", hookConfig{Memory: &memOn}, gatherJob{Trigger: "session-end", SessionID: "s1", ModelAlias: "opus"}, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := shouldStartGatherWorker(tc.cfg, tc.job); got != tc.want {
+				t.Fatalf("shouldStartGatherWorker = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestWorkersExitImmediatelyWhenMemoryDisabled(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(cfgPath, []byte(`{"memory":false}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var entry hookLogEntry
+	var stderr bytes.Buffer
+	failGather := func(context.Context, string, string, []claudecli.GatherTurnInput) (claudecli.GatherReport, claudecli.CallMetrics, error) {
+		t.Fatal("gather must not run when memory is disabled")
+		return claudecli.GatherReport{}, claudecli.CallMetrics{}, nil
+	}
+	job := gatherJob{Trigger: "session-end", SessionID: "s1", StatePath: filepath.Join(dir, "state.json"), ModelAlias: "opus", ConfigPath: cfgPath}
+	runGatherWorker(context.Background(), job, failGather, &entry, &stderr)
+	if entry.Status != "skipped" || entry.Reason != "memory_disabled" {
+		t.Fatalf("gather worker entry = %+v, want skipped/memory_disabled", entry)
+	}
+
+	var augEntry hookLogEntry
+	if checkWorkerMemoryEnabled(cfgPath, &augEntry) || augEntry.Status != "skipped" || augEntry.Reason != "memory_disabled" {
+		t.Fatalf("augment worker memory check = %+v, want skipped/memory_disabled", augEntry)
 	}
 }

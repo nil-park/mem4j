@@ -14,7 +14,7 @@
   --badge-main-color: #0969da;
   --badge-judge-color: #8250df;
   --badge-augment-color: #1a7f37;
-  --badge-fork-color: #bc4c00;
+  --badge-distill-color: #bc4c00;
 }
 
 * {
@@ -290,9 +290,9 @@ body {
   color: var(--badge-augment-color);
 }
 
-.badge-fork {
+.badge-distill {
   background: #fff1e5;
-  color: var(--badge-fork-color);
+  color: var(--badge-distill-color);
 }
 
 .badge-inject {
@@ -340,8 +340,8 @@ body {
   color: var(--badge-augment-color);
 }
 
-.item-cost.cost-fork {
-  color: var(--badge-fork-color);
+.item-cost.cost-distill {
+  color: var(--badge-distill-color);
 }
 
 .inject-toggle {

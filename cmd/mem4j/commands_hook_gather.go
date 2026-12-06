@@ -69,7 +69,7 @@ func startDetachedGatherWorker(jobPath string) error {
 }
 
 func shouldStartGatherWorker(cfg hookConfig, job gatherJob) bool {
-	return cfg.forkWorkersEnabled() && isHighTierAlias(job.ModelAlias) && job.SessionID != "" && job.StatePath != ""
+	return cfg.memoryEnabled() && isHighTierAlias(job.ModelAlias) && job.SessionID != "" && job.StatePath != ""
 }
 
 func launchGatherWorker(cfg hookConfig, job gatherJob, entry *hookLogEntry, stderr io.Writer) {

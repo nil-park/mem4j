@@ -129,18 +129,16 @@ func TestAugmentJobRoundTripAndHiddenHelp(t *testing.T) {
 	}
 }
 
-func TestHookConfigSwitchDefaultsAndToggle(t *testing.T) {
+func TestHookConfigMemorySwitchAndAugmentStart(t *testing.T) {
 	dir := t.TempDir()
 	cases := []struct {
-		name      string
-		raw       string
-		wantMem   bool
-		wantForks bool
+		name    string
+		raw     string
+		wantMem bool
 	}{
-		{"absent defaults", `{"scopes":["박광석"]}`, true, false},
-		{"memory false disables forks too", `{"memory":false,"forkWorkers":true}`, false, false},
-		{"forkWorkers false", `{"memory":true,"forkWorkers":false}`, true, false},
-		{"forkWorkers true", `{"forkWorkers":true}`, true, true},
+		{"absent defaults", `{"scopes":["박광석"]}`, true},
+		{"memory false", `{"memory":false}`, false},
+		{"memory true", `{"memory":true}`, true},
 	}
 	for _, tc := range cases {
 		cfgPath := filepath.Join(dir, tc.name+".json")
@@ -151,11 +149,11 @@ func TestHookConfigSwitchDefaultsAndToggle(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: loadHookConfig: %v", tc.name, err)
 		}
-		if cfg.memoryEnabled() != tc.wantMem || cfg.forkWorkersEnabled() != tc.wantForks {
-			t.Fatalf("%s: memory=%v forks=%v, want %v/%v", tc.name, cfg.memoryEnabled(), cfg.forkWorkersEnabled(), tc.wantMem, tc.wantForks)
+		if cfg.memoryEnabled() != tc.wantMem {
+			t.Fatalf("%s: memory=%v, want %v", tc.name, cfg.memoryEnabled(), tc.wantMem)
 		}
-		if got := shouldStartAugmentWorker(cfg, true); got != tc.wantForks {
-			t.Fatalf("%s: shouldStartAugmentWorker(true) = %v, want %v", tc.name, got, tc.wantForks)
+		if got := shouldStartAugmentWorker(cfg, true); got != tc.wantMem {
+			t.Fatalf("%s: shouldStartAugmentWorker(true) = %v, want %v", tc.name, got, tc.wantMem)
 		}
 		if shouldStartAugmentWorker(cfg, false) {
 			t.Fatalf("%s: expected false when judge augment is false", tc.name)

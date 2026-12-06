@@ -58,7 +58,7 @@ func formatPendingInstructionBlock(entries []pendingInstructionEntry) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("다음은 백그라운드 갈무리 워커가 제안해 사용자 확인을 기다리는 상시 지침(Instruction) 변경이다.\n")
+	b.WriteString("다음은 백그라운드 정제 워커가 제안해 사용자 확인을 기다리는 상시 지침(Instruction) 변경이다.\n")
 	for _, e := range entries {
 		b.WriteByte('\n')
 		fmt.Fprintf(&b, "<pending_instruction title=%q scopes=%q>\n", e.Title, strings.Join(e.Scopes, ", "))

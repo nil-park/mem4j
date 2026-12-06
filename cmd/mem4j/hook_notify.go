@@ -113,7 +113,7 @@ func formatNotificationBlock(entries []notificationEntry) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("다음은 백그라운드 갈무리 워커가 사용자 공유 기억 저장소(mem4j)에 반영한 알림이다.\n\n")
+	b.WriteString("다음은 백그라운드 정제 워커가 사용자 공유 기억 저장소(mem4j)에 반영한 알림이다.\n\n")
 	for _, e := range entries {
 		if e.Timestamp != "" {
 			fmt.Fprintf(&b, "- [%s] %s\n", e.Timestamp, strings.TrimSpace(e.Text))

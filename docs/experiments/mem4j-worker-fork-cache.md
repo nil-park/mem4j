@@ -40,7 +40,7 @@ claude -p --output-format json --model haiku \
 
 ## 함께 관찰한 동작
 
-- 시스템 프롬프트에 추가한 "갈무리 워커" 문구가 있는지 묻자 분기 세션은 "없음"으로 답했다.
+- 시스템 프롬프트에 추가한 "정제 워커" 문구가 있는지 묻자 분기 세션은 "없음"으로 답했다.
 - `--tools "Bash,Read"`로 분기한 세션의 도구 목록에서 `Edit`와 `Write`는 빠지지 않았다.
   - 같은 분기 세션은 `Write` 호출 요청을 비활성화를 이유로 거부했다.
 - `--settings`로 추가한 `PreToolUse` 훅이 `Write` 호출을 차단했고, 차단된 호출은 출력의 `permission_denials`에 기록되었다.
@@ -74,9 +74,9 @@ claude -p --resume <기준 세션 ID> --fork-session --model haiku \
 ## `--json-schema`와 `--no-session-persistence` 영향
 
 - 2026-12-02에 같은 PC의 Claude Code CLI로 측정했다.
-- 실사용 `hook.log`에서 짧은 단일 턴 갈무리 3회가 각각 232,852, 240,262, 240,726토큰을 새로 캐시했다.
+- 실사용 `hook.log`에서 짧은 단일 턴 정제 3회가 각각 232,852, 240,262, 240,726토큰을 새로 캐시했다.
   - 메인 세션 전체를 매번 새로 캐시해, 메인 세션 캐시와 직전 분기 캐시 어느 쪽도 재사용되지 않았다.
-- 기준 세션은 아래 갈무리 워커 플래그로 만든 Haiku `claude -p` 세션이며, 첫 프롬프트에 `mem4j-runtime.md`와 `mem4j.md`를 넣어 30,889토큰을 캐시했다.
+- 기준 세션은 아래 정제 워커 플래그로 만든 Haiku `claude -p` 세션이며, 첫 프롬프트에 `mem4j-runtime.md`와 `mem4j.md`를 넣어 30,889토큰을 캐시했다.
 
 ```bash
 claude -p --model haiku --settings '{"disableAllHooks":true}' \
@@ -102,6 +102,6 @@ claude -p --model haiku --settings '{"disableAllHooks":true}' \
 
 ## 측정하지 않은 항목
 
-- 분기 세션의 `Stop` 훅이 갈무리 워커를 다시 실행해 재귀가 생기는지
+- 분기 세션의 `Stop` 훅이 정제 워커를 다시 실행해 재귀가 생기는지
 - 메인 세션이 더 자란 뒤에 연속으로 분기한 워커끼리 캐시를 재사용하는지(동일 대화·도구 목록의 연속 분기는 위 측정에서 재사용을 확인함)
-- 역할 지침을 받은 분기 세션이 메인 작업을 이어 하지 않고 갈무리 역할만 수행하는지
+- 역할 지침을 받은 분기 세션이 메인 작업을 이어 하지 않고 정제 역할만 수행하는지

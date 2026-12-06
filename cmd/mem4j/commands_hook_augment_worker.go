@@ -110,7 +110,7 @@ func runAugmentWorkerHook(jobPath string, stderr io.Writer) {
 	logPath, sessionID = job.LogPath, job.SessionID
 	entry.Turn = job.TurnIndex
 	entry.ActiveScopes = job.ActiveScopes
-	if !checkWorkerSwitches(job.ConfigPath, &entry) {
+	if !checkWorkerMemoryEnabled(job.ConfigPath, &entry) {
 		return
 	}
 

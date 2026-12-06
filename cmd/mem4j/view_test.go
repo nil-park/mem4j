@@ -734,8 +734,8 @@ func TestViewDistillDisplayNames(t *testing.T) {
 				}
 			case "claude-distill-worker":
 				gotWorker = true
-				if it.Category != "distill" {
-					t.Fatalf("distill-worker category = %q, want distill", it.Category)
+				if it.Category != "distill" || it.Badge != "distill" {
+					t.Fatalf("distill-worker row = %+v, want category=distill badge=distill", it)
 				}
 				if !strings.HasPrefix(it.Message, "distill worker ") {
 					t.Fatalf("distill-worker message = %q, want prefix distill worker", it.Message)
@@ -786,8 +786,8 @@ func TestViewAugmentLegacyAndNewLogs(t *testing.T) {
 			switch it.Event {
 			case "claude-rewrite-worker":
 				gotLegacyWorker = true
-				if it.Category != "augment" || it.Badge != "fork" {
-					t.Fatalf("legacy worker row = %+v, want category=augment badge=fork", it)
+				if it.Category != "augment" || it.Badge != "augment" {
+					t.Fatalf("legacy worker row = %+v, want category=augment badge=augment", it)
 				}
 				assertApproxUSD(t, "legacy worker", it.CostUSD, 0.001275)
 				if !strings.HasPrefix(it.Message, "augment worker ") || !strings.Contains(it.Message, "legacy query") {

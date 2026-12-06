@@ -86,7 +86,7 @@
     - `--output-format json`과 `--json-schema`로 `keep`(유지할 번호 배열)과 `augment`(불리언)를 받는다.
     - 판정이 실패하거나 시간 초과하면 장애 허용 규칙에 따라 후보 전체를 필터 없이 주입하고 보강 검색은 건너뛴다.
   - 상태 파일에는 실제로 주입된 키만 기록한다.
-  - `augment`가 참이고 `config.json`에 `"forkWorkers": true`가 설정된 경우에만 보강 검색 워커를 시작한다.
+  - `augment`가 참일 때에만 보강 검색 워커를 시작한다.
     - 상태 파일 옆에 작업 파일(`mem4j-augment-job-*.json`)을 생성한다.
     - 숨김 서브커맨드 `mem4j hook claude-augment-worker <작업 파일>`을 분리된 프로세스로 시작하고 즉시 반환한다.
     - Windows에서는 `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP`으로, 그 외 OS에서는 `Setsid`로 실행한다.
@@ -113,16 +113,14 @@
     - `claude-augment-worker`: `turn`, `augmentedQuery`, `judgeCandidates`, `judgeKept`, `judgeDropped`, `resultWritten`, `augmentMs`, `augmentModel`, `augmentTokens`, `augmentCostUsd`, `recallMs`, `judgeMs`, `judgeModel`, `judgeTokens`, `judgeCostUsd`
 - `config.json` 비활성화 스위치
   - `memory`(기본값 참): 거짓이면 Claude Code와 `agy`의 모든 훅과 숨김 워커가 빈 응답과 `memory_disabled` 로그만 남기고 즉시 종료한다.
-  - `forkWorkers`(기본값 거짓): 참일 때에만 보강 검색 워커와 갈무리 워커를 실행한다.
-  - `forkWorkers`가 거짓이어도 회상·주입·판정 필터링·`augment` 로그, `claude-stop` 턴 기록, `claude-session-end` 종료 표시는 유지한다.
-- Claude Code 갈무리 워커
-  - `claude-stop`은 턴 기록만 저장하고, `claude-pre-compact`와 `claude-session-end`는 턴을 기록하지 않고 갈무리 워커를 시작한다.
+- Claude Code 정제 워커
+  - `claude-stop`은 턴 기록만 저장하고, `claude-pre-compact`와 `claude-session-end`는 턴을 기록하지 않고 정제 워커를 시작한다.
   - 메인 모델 계열이 `opus` 또는 `fable`일 때에만 작업 파일(`mem4j-gather-job-<트리거>-*.json`)을 생성한다.
     - 메인 모델 ID는 트랜스크립트의 마지막 비-사이드체인 `assistant` 항목에서 우선 읽고, 없으면 상태 파일의 `model`로 폴백한다.
-    - 갈무리 워커의 `claude -p` 분기 호출에는 버전이 붙은 ID 대신 계열 별칭(`opus` 또는 `fable`)을 넘긴다.
+    - 정제 워커의 `claude -p` 분기 호출에는 버전이 붙은 ID 대신 계열 별칭(`opus` 또는 `fable`)을 넘긴다.
     - 숨김 서브커맨드 `mem4j hook claude-distill-worker <작업 파일>`을 분리된 프로세스로 시작하고 즉시 반환한다.
     - `SessionEnd` 훅은 실행 예산이 1.5초이므로 작업 파일 생성과 프로세스 시작만 수행하고 반환한다.
-  - `SessionEnd` 갈무리 워커는 운영체제 잠금(`mem4j-gather.lock`)으로 세션당 하나만 실행한다.
+  - `SessionEnd` 정제 워커는 운영체제 잠금(`mem4j-gather.lock`)으로 세션당 하나만 실행한다.
     - Windows에서는 `LockFileEx`, 그 외 OS에서는 `flock`을 사용한다.
     - `PreCompact`는 잠금을 건너뛰고 병렬로 실행한다.
     - 워커는 실행 동안 잠금 파일 핸들을 열어 두고, 종료하면 운영체제가 잠금을 해제한다.
@@ -139,7 +137,7 @@
   - `claude-session-end`는 상태 파일의 `sessionEnded`를 참으로 설정하고, `claude-session-start`는 거짓으로 초기화한다.
     - `sessionEnded`가 참인 상태로 완료된 워커는 알림 파일과 보류 파일 기록을 건너뛰고 턴 기록만 남긴다.
   - `claude-user-prompt`는 알림 파일과 같은 방식으로 보류 파일을 소비해 알림 블록에 함께 넣으며, 짧은 프롬프트에서도 전달한다.
-  - 세션별 로그에 갈무리 실행 내역을 기록한다.
+  - 세션별 로그에 정제 실행 내역을 기록한다.
     - `claude-stop`: `turn`
     - `claude-pre-compact`, `claude-session-end`: `turn`, `workerStarted`
     - `claude-distill-worker`: `turn`, `trigger`, `queued`, `turnRange`, `changeCount`, `proposalCount`, `distillMs`, `distillModel`, `distillTokens`
@@ -203,9 +201,8 @@
   - `PostToolUse` 주입 행은 `async`로 표시하고, 타임라인 행의 비용은 해당 행 배지와 같은 글자색으로 표시한다.
   - 판정 행에는 판정 모델이 버린 키와 중복으로 제외한 키를 함께 표시하며, 판정 없이 중복 키만 있으면 훅 행에 표시한다.
 - 비용은 모델별 API 단가표로 추산하며, `judge`는 `judgeCostUsd`를, 신규 `claude-augment-worker`는 `augmentCostUsd`를 그대로 사용한다.
-  - 신규 `claude-augment-worker` 행은 `augment` 배지로 표시한다.
-  - 과거 `claude-rewrite-worker` 로그와 `rewrite*` 필드도 `augment` 카테고리로 계속 읽는다.
-    - 이 과거 행에는 `fork` 배지와 100K 초과 `haiku` 단가 추산을 유지한다.
+  - 과거 `claude-rewrite-worker` 로그와 `rewrite*` 필드도 `augment` 카테고리로 계속 읽고 `augment` 배지로 표시한다.
+    - 이 과거 행에는 100K 초과 `haiku` 단가 추산을 유지한다.
   - 과거 로그의 `cacheCreation` 단일 필드는 1시간 단가로 계산한다.
   - 단가표에 없는 모델은 토큰 수만 표시하고 비용은 출력하지 않는다.
 

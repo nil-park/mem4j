@@ -55,7 +55,7 @@ func runGatherWorker(
 	stderr io.Writer,
 ) {
 	entry.Turn = job.TurnIndex
-	if !checkWorkerSwitches(job.ConfigPath, entry) {
+	if !checkWorkerMemoryEnabled(job.ConfigPath, entry) {
 		return
 	}
 
