@@ -29,7 +29,11 @@ func mapPromptOrdinalsToTurns(prompts []viewPrompt, logs []viewUserPromptLog) []
 	prevTurn := 0
 
 	for i, p := range prompts {
-		promptT, okPrompt := parseViewTimestamp(p.Timestamp)
+		alignTS := p.Timestamp
+		if p.alignTimestamp != "" {
+			alignTS = p.alignTimestamp
+		}
+		promptT, okPrompt := parseViewTimestamp(alignTS)
 
 		for logIdx < len(logs) {
 			logT, okLog := parseViewTimestamp(logs[logIdx].Timestamp)

@@ -12,6 +12,10 @@ type viewPrompt struct {
 	Timestamp string `json:"timestamp"`
 	Text      string `json:"text"`
 	Kind      string `json:"kind"`
+	// alignTimestamp is the enqueue time of a prompt typed while a turn was
+	// running. UserPromptSubmit runs before the prompt is queued, so its hook
+	// log matches this time, not the later dequeue time in Timestamp.
+	alignTimestamp string
 }
 
 type viewItem struct {
@@ -46,6 +50,7 @@ type viewStateBuilder struct {
 	injectBodies          map[string]string
 	userPromptActiveTurns map[int]bool
 	seenMsgIDs            map[string]bool
+	pendingEnqueues       map[string]string
 	nextSeq               int
 }
 
@@ -54,6 +59,7 @@ func newViewStateBuilder() *viewStateBuilder {
 		injectBodies:          make(map[string]string),
 		userPromptActiveTurns: make(map[int]bool),
 		seenMsgIDs:            make(map[string]bool),
+		pendingEnqueues:       make(map[string]string),
 	}
 }
 
@@ -135,6 +141,15 @@ func (b *viewStateBuilder) ingestTranscriptLine(line string) bool {
 		}
 	}
 
+	if raw.Type == "queue-operation" && raw.Operation == "enqueue" {
+		if t := strings.TrimSpace(extractJSONString(raw.Content)); t != "" {
+			if _, ok := b.pendingEnqueues[t]; !ok {
+				b.pendingEnqueues[t] = raw.Timestamp
+			}
+		}
+		return false
+	}
+
 	var msgContent json.RawMessage
 	if raw.Message != nil {
 		msgContent = raw.Message.Content
@@ -198,11 +213,18 @@ func (b *viewStateBuilder) ingestTranscriptLine(line string) bool {
 }
 
 func (b *viewStateBuilder) appendPrompt(ts, text, kind string) {
+	key := strings.TrimSpace(text)
+	alignTS := b.pendingEnqueues[key]
+	delete(b.pendingEnqueues, key)
+	if alignTS != "" {
+		kind = "queued"
+	}
 	b.prompts = append(b.prompts, viewPrompt{
-		Turn:      len(b.prompts) + 1,
-		Timestamp: ts,
-		Text:      truncatePromptPreview(text, 160),
-		Kind:      kind,
+		Turn:           len(b.prompts) + 1,
+		Timestamp:      ts,
+		Text:           truncatePromptPreview(text, 160),
+		Kind:           kind,
+		alignTimestamp: alignTS,
 	})
 	b.noteTime(ts)
 }

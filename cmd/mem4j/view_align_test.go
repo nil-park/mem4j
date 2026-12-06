@@ -58,6 +58,61 @@ func TestViewTurnAlignmentCancelledPromptGap(t *testing.T) {
 	}
 }
 
+func TestViewTurnAlignmentQueuedPromptUsesEnqueueTime(t *testing.T) {
+	b := newViewStateBuilder()
+
+	// A prompt typed mid-turn runs UserPromptSubmit before it is enqueued, then
+	// waits in the queue. Its transcript entry carries the later dequeue time,
+	// in either the old remove form or the newer enqueue/dequeue + user form.
+	trLines := []string{
+		`{"type":"user","timestamp":"2026-12-05T10:00:00Z","cwd":"C:\\Git\\repo","message":{"content":"first prompt"}}`,
+		`{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-05T10:00:30.300Z","content":"queued old form"}`,
+		`{"type":"queue-operation","operation":"remove","timestamp":"2026-12-05T10:00:35Z","content":"queued old form"}`,
+		`{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-05T10:01:00.300Z","content":"queued new form"}`,
+		`{"type":"queue-operation","operation":"dequeue","timestamp":"2026-12-05T10:01:05Z"}`,
+		`{"type":"user","timestamp":"2026-12-05T10:01:05Z","message":{"content":"queued new form"}}`,
+		`{"type":"user","timestamp":"2026-12-05T10:02:00Z","message":{"content":"last prompt"}}`,
+	}
+	for _, line := range trLines {
+		b.ingestTranscriptLine(line)
+	}
+	logLines := []string{
+		`{"ts":"2026-12-05T10:00:05Z","event":"claude-user-prompt","turn":1,"status":"ok","durationMs":10}`,
+		`{"ts":"2026-12-05T10:00:30Z","event":"claude-user-prompt","turn":2,"status":"ok","durationMs":10}`,
+		`{"ts":"2026-12-05T10:01:00Z","event":"claude-user-prompt","turn":3,"status":"ok","durationMs":10}`,
+		`{"ts":"2026-12-05T10:02:05Z","event":"claude-user-prompt","turn":4,"status":"ok","durationMs":10}`,
+	}
+	for _, line := range logLines {
+		b.ingestHookLogLine(line)
+	}
+
+	snap := buildSnapshot(b, "sess-queued", "")
+	want := map[int]struct{ text, kind, hookTS string }{
+		1: {"first prompt", "user", "2026-12-05T10:00:05Z"},
+		2: {"queued old form", "queued", "2026-12-05T10:00:30Z"},
+		3: {"queued new form", "queued", "2026-12-05T10:01:00Z"},
+		4: {"last prompt", "user", "2026-12-05T10:02:05Z"},
+	}
+	if len(snap.Turns) != len(want) {
+		t.Fatalf("turns = %d, want %d: %+v", len(snap.Turns), len(want), snap.Turns)
+	}
+	for _, g := range snap.Turns {
+		w, ok := want[g.Turn]
+		if !ok || g.Text != w.text || g.Kind != w.kind {
+			t.Fatalf("turn %d = (%q, %q), want %+v", g.Turn, g.Text, g.Kind, w)
+		}
+		var hooks []string
+		for _, it := range g.Items {
+			if it.Event == "claude-user-prompt" {
+				hooks = append(hooks, it.Timestamp)
+			}
+		}
+		if len(hooks) != 1 || hooks[0] != w.hookTS {
+			t.Fatalf("turn %d hook rows = %v, want [%s]", g.Turn, hooks, w.hookTS)
+		}
+	}
+}
+
 func TestViewTurnAlignmentSkipsCancelledPromptLog(t *testing.T) {
 	b := newViewStateBuilder()
 
