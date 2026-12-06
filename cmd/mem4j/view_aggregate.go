@@ -229,9 +229,15 @@ func computeSummary(items []viewItem) viewSummary {
 }
 
 func buildSnapshot(b *viewStateBuilder, sessionID, newerSessionID string) viewSnapshot {
-	linkedItems := linkInjectAttachments(b.items, b.attachments, b.userPromptActiveTurns, b.nextSeq)
+	mappedPrompts, mappedItems, mappedAttachments := alignViewState(b.prompts, b.items, b.attachments, b.userPromptLogs)
+	linkedItems := linkInjectAttachments(mappedItems, mappedAttachments, b.userPromptActiveTurns, b.nextSeq)
 	itemsByTurn := make(map[int][]viewItem)
-	maxTurn := len(b.prompts)
+	maxTurn := 0
+	for _, p := range mappedPrompts {
+		if p.Turn > maxTurn {
+			maxTurn = p.Turn
+		}
+	}
 	for _, it := range linkedItems {
 		t := it.Turn
 		if t < 0 {
@@ -243,8 +249,8 @@ func buildSnapshot(b *viewStateBuilder, sessionID, newerSessionID string) viewSn
 		itemsByTurn[t] = append(itemsByTurn[t], it)
 	}
 
-	promptByTurn := make(map[int]viewPrompt, len(b.prompts))
-	for _, p := range b.prompts {
+	promptByTurn := make(map[int]viewPrompt, len(mappedPrompts))
+	for _, p := range mappedPrompts {
 		promptByTurn[p.Turn] = p
 	}
 

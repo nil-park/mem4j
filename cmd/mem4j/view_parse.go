@@ -42,6 +42,7 @@ type viewStateBuilder struct {
 	prompts               []viewPrompt
 	items                 []viewItem
 	attachments           []viewInjectAttachment
+	userPromptLogs        []viewUserPromptLog
 	injectBodies          map[string]string
 	userPromptActiveTurns map[int]bool
 	seenMsgIDs            map[string]bool
@@ -238,7 +239,7 @@ func (b *viewStateBuilder) ingestHookLogLine(line string) bool {
 	}
 	switch e.Event {
 	case "claude-user-prompt":
-		b.ingestUserPromptHook(e)
+		return b.ingestUserPromptHook(e)
 	case "claude-post-tool-use":
 		return b.ingestPostToolUseHook(e)
 	case "claude-stop":
@@ -329,7 +330,16 @@ func (b *viewStateBuilder) ingestHookLogLine(line string) bool {
 	return true
 }
 
-func (b *viewStateBuilder) ingestUserPromptHook(e hookLogEntry) {
+func (b *viewStateBuilder) ingestUserPromptHook(e hookLogEntry) bool {
+	if e.Status == "skipped" && (e.Reason == nonUserPromptReasonPeer || e.Reason == nonUserPromptReasonTaskNotification) {
+		return false
+	}
+	if e.Turn > 0 {
+		b.userPromptLogs = append(b.userPromptLogs, viewUserPromptLog{
+			Turn:      e.Turn,
+			Timestamp: e.Timestamp,
+		})
+	}
 	if e.Status != "skipped" {
 		b.userPromptActiveTurns[e.Turn] = true
 	}
@@ -401,6 +411,7 @@ func (b *viewStateBuilder) ingestUserPromptHook(e hookLogEntry) {
 			Message:   formatKeyInjectMessage("UserPromptSubmit", keys),
 		})
 	}
+	return true
 }
 
 func (b *viewStateBuilder) ingestPostToolUseHook(e hookLogEntry) bool {

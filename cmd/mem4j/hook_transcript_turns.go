@@ -14,10 +14,36 @@ import (
 )
 
 const (
-	augmentRecentTurnCount   = 3
-	maxAugmentUserRunes      = 2000
-	maxAugmentAssistantRunes = 2000
+	augmentRecentTurnCount              = 3
+	maxAugmentUserRunes                 = 2000
+	maxAugmentAssistantRunes            = 2000
+	nonUserPromptReasonPeer             = "peer_prompt"
+	nonUserPromptReasonTaskNotification = "task_notification"
+	peerPromptTranscriptPreamble        = "Another Claude session sent a message:"
 )
+
+func nonUserPromptReason(prompt string) string {
+	trimmed := strings.TrimSpace(prompt)
+	if (strings.HasPrefix(trimmed, "<cross-session-message ") || strings.HasPrefix(trimmed, "<cross-session-message>")) &&
+		strings.HasSuffix(trimmed, "</cross-session-message>") {
+		return nonUserPromptReasonPeer
+	}
+	if strings.HasPrefix(trimmed, "<task-notification>") && strings.HasSuffix(trimmed, "</task-notification>") {
+		return nonUserPromptReasonTaskNotification
+	}
+	return ""
+}
+
+func isNonUserTranscriptPrompt(text string) bool {
+	if nonUserPromptReason(text) != "" {
+		return true
+	}
+	trimmed := strings.TrimSpace(text)
+	if rest, ok := strings.CutPrefix(trimmed, peerPromptTranscriptPreamble); ok {
+		return nonUserPromptReason(rest) == nonUserPromptReasonPeer
+	}
+	return false
+}
 
 type transcriptPromptEntry struct {
 	Type             string
@@ -30,18 +56,18 @@ type transcriptPromptEntry struct {
 	HasMessage       bool
 }
 
-// classifyTranscriptPrompt returns the prompt text and kind ("user", "peer", or
-// "queued") when the transcript entry counts as a turn prompt. Both view_parse.go
+// classifyTranscriptPrompt returns the prompt text and kind ("user" or "queued")
+// when the transcript entry counts as a user-typed turn prompt. Both view_parse.go
 // and the augment worker extractor share this rule so turn counting stays aligned.
 func classifyTranscriptPrompt(e transcriptPromptEntry) (text, kind string, ok bool) {
 	if e.Type == "queue-operation" && e.Operation == "remove" {
 		t := extractJSONString(e.Content)
-		if strings.TrimSpace(t) == "" {
+		if strings.TrimSpace(t) == "" || isNonUserTranscriptPrompt(t) {
 			return "", "", false
 		}
 		return t, "queued", true
 	}
-	if e.Type == "user" && !e.IsCompactSummary && !e.IsSidechain && e.HasMessage {
+	if e.Type == "user" && !e.IsCompactSummary && !e.IsSidechain && !e.IsMeta && e.HasMessage {
 		t, isToolOnly := extractUserPromptText(e.MessageContent)
 		if isToolOnly || strings.TrimSpace(t) == "" {
 			return "", "", false
@@ -49,17 +75,11 @@ func classifyTranscriptPrompt(e transcriptPromptEntry) (text, kind string, ok bo
 		trimmed := strings.TrimLeft(t, " \t\r\n")
 		if strings.HasPrefix(trimmed, "<local-command-") ||
 			strings.HasPrefix(trimmed, "<command-name>") ||
-			strings.HasPrefix(trimmed, "[Request interrupted by user") {
+			strings.HasPrefix(trimmed, "[Request interrupted by user") ||
+			isNonUserTranscriptPrompt(t) {
 			return "", "", false
 		}
-		if e.IsMeta && !strings.Contains(t, "<cross-session-message") {
-			return "", "", false
-		}
-		k := "user"
-		if e.IsMeta {
-			k = "peer"
-		}
-		return t, k, true
+		return t, "user", true
 	}
 	return "", "", false
 }
