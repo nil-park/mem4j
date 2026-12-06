@@ -50,7 +50,7 @@ type viewStateBuilder struct {
 	injectBodies          map[string]string
 	userPromptActiveTurns map[int]bool
 	seenMsgIDs            map[string]bool
-	pendingEnqueues       map[string]string
+	pendingEnqueues       map[string][]string
 	nextSeq               int
 }
 
@@ -59,7 +59,7 @@ func newViewStateBuilder() *viewStateBuilder {
 		injectBodies:          make(map[string]string),
 		userPromptActiveTurns: make(map[int]bool),
 		seenMsgIDs:            make(map[string]bool),
-		pendingEnqueues:       make(map[string]string),
+		pendingEnqueues:       make(map[string][]string),
 	}
 }
 
@@ -141,11 +141,9 @@ func (b *viewStateBuilder) ingestTranscriptLine(line string) bool {
 		}
 	}
 
-	if raw.Type == "queue-operation" && raw.Operation == "enqueue" {
-		if t := strings.TrimSpace(extractJSONString(raw.Content)); t != "" {
-			if _, ok := b.pendingEnqueues[t]; !ok {
-				b.pendingEnqueues[t] = raw.Timestamp
-			}
+	if raw.Type == "queue-operation" && raw.Operation == "enqueue" && !raw.IsSidechain {
+		if t := strings.TrimSpace(extractJSONString(raw.Content)); t != "" && raw.Timestamp != "" && !isExcludedUserPromptText(t) {
+			b.pendingEnqueues[t] = append(b.pendingEnqueues[t], raw.Timestamp)
 		}
 		return false
 	}
@@ -212,10 +210,23 @@ func (b *viewStateBuilder) ingestTranscriptLine(line string) bool {
 	return false
 }
 
+func (b *viewStateBuilder) popPendingEnqueue(key string) string {
+	queue := b.pendingEnqueues[key]
+	if len(queue) == 0 {
+		return ""
+	}
+	ts := queue[0]
+	if len(queue) == 1 {
+		delete(b.pendingEnqueues, key)
+	} else {
+		b.pendingEnqueues[key] = queue[1:]
+	}
+	return ts
+}
+
 func (b *viewStateBuilder) appendPrompt(ts, text, kind string) {
 	key := strings.TrimSpace(text)
-	alignTS := b.pendingEnqueues[key]
-	delete(b.pendingEnqueues, key)
+	alignTS := b.popPendingEnqueue(key)
 	if alignTS != "" {
 		kind = "queued"
 	}

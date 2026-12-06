@@ -113,6 +113,57 @@ func TestViewTurnAlignmentQueuedPromptUsesEnqueueTime(t *testing.T) {
 	}
 }
 
+func TestViewTurnAlignmentQueuedDuplicateTextAndNonUserEnqueue(t *testing.T) {
+	b := newViewStateBuilder()
+
+	trLines := []string{
+		`{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-05T10:00:00Z","content":"<cross-session-message from=\"peer\">ping</cross-session-message>"}`,
+		`{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-05T10:00:10.200Z","content":"continue"}`,
+		`{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-05T10:00:20.200Z","content":"continue"}`,
+		`{"type":"queue-operation","operation":"dequeue","timestamp":"2026-12-05T10:00:15Z"}`,
+		`{"type":"user","timestamp":"2026-12-05T10:00:15Z","message":{"content":"continue"}}`,
+		`{"type":"queue-operation","operation":"dequeue","timestamp":"2026-12-05T10:00:25Z"}`,
+		`{"type":"user","timestamp":"2026-12-05T10:00:25Z","message":{"content":"continue"}}`,
+	}
+	for _, line := range trLines {
+		b.ingestTranscriptLine(line)
+	}
+	if len(b.pendingEnqueues) != 0 {
+		t.Fatalf("pendingEnqueues leaked entries: %+v", b.pendingEnqueues)
+	}
+
+	logLines := []string{
+		`{"ts":"2026-12-05T10:00:10Z","event":"claude-user-prompt","turn":1,"status":"ok","durationMs":10}`,
+		`{"ts":"2026-12-05T10:00:20Z","event":"claude-user-prompt","turn":2,"status":"ok","durationMs":10}`,
+	}
+	for _, line := range logLines {
+		b.ingestHookLogLine(line)
+	}
+
+	snap := buildSnapshot(b, "sess-queued-dup", "")
+	if len(snap.Turns) != 2 {
+		t.Fatalf("turns = %d, want 2: %+v", len(snap.Turns), snap.Turns)
+	}
+	wantHook := map[int]string{
+		1: "2026-12-05T10:00:10Z",
+		2: "2026-12-05T10:00:20Z",
+	}
+	for _, g := range snap.Turns {
+		if g.Kind != "queued" || g.Text != "continue" {
+			t.Fatalf("turn %d = (%q, %q), want (continue, queued)", g.Turn, g.Text, g.Kind)
+		}
+		var hooks []string
+		for _, it := range g.Items {
+			if it.Event == "claude-user-prompt" {
+				hooks = append(hooks, it.Timestamp)
+			}
+		}
+		if len(hooks) != 1 || hooks[0] != wantHook[g.Turn] {
+			t.Fatalf("turn %d hooks = %v, want [%s]", g.Turn, hooks, wantHook[g.Turn])
+		}
+	}
+}
+
 func TestViewTurnAlignmentSkipsCancelledPromptLog(t *testing.T) {
 	b := newViewStateBuilder()
 
