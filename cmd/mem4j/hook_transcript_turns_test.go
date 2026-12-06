@@ -44,6 +44,33 @@ func TestClassifyTranscriptPrompt(t *testing.T) {
 			wantOK:   true,
 		},
 		{
+			name: "bash mode input excluded",
+			entry: transcriptPromptEntry{
+				Type:           "user",
+				HasMessage:     true,
+				MessageContent: rawStr("<bash-input>git status</bash-input>"),
+			},
+			wantOK: false,
+		},
+		{
+			name: "bash mode stdout excluded",
+			entry: transcriptPromptEntry{
+				Type:           "user",
+				HasMessage:     true,
+				MessageContent: rawStr("<bash-stdout>On branch main</bash-stdout><bash-stderr></bash-stderr>"),
+			},
+			wantOK: false,
+		},
+		{
+			name: "bash mode stderr excluded",
+			entry: transcriptPromptEntry{
+				Type:           "user",
+				HasMessage:     true,
+				MessageContent: rawStr("<bash-stderr>not found</bash-stderr>"),
+			},
+			wantOK: false,
+		},
+		{
 			name: "queued peer message excluded",
 			entry: transcriptPromptEntry{
 				Type:      "queue-operation",

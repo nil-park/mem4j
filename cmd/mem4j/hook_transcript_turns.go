@@ -45,6 +45,15 @@ func isNonUserTranscriptPrompt(text string) bool {
 	return false
 }
 
+// isBashModeTranscriptText reports whether text is a "!" bash-mode command or its
+// output. Claude Code records both as user messages, but they fire no
+// UserPromptSubmit hook and are not turn prompts.
+func isBashModeTranscriptText(trimmed string) bool {
+	return strings.HasPrefix(trimmed, "<bash-input>") ||
+		strings.HasPrefix(trimmed, "<bash-stdout>") ||
+		strings.HasPrefix(trimmed, "<bash-stderr>")
+}
+
 type transcriptPromptEntry struct {
 	Type             string
 	Operation        string
@@ -75,6 +84,7 @@ func classifyTranscriptPrompt(e transcriptPromptEntry) (text, kind string, ok bo
 		trimmed := strings.TrimLeft(t, " \t\r\n")
 		if strings.HasPrefix(trimmed, "<local-command-") ||
 			strings.HasPrefix(trimmed, "<command-name>") ||
+			isBashModeTranscriptText(trimmed) ||
 			strings.HasPrefix(trimmed, "[Request interrupted by user") ||
 			isNonUserTranscriptPrompt(t) {
 			return "", "", false

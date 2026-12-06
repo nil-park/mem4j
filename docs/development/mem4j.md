@@ -186,6 +186,7 @@
   - 메인 세션 응답은 `message.id` 기준으로 중복을 제거해 한 번만 집계한다.
   - 트랜스크립트에서는 사용자가 직접 입력한 프롬프트와 큐 주입(`queue-operation` `remove`)만 프롬프트로 센다.
     - 요청 중단 표시(`[Request interrupted by user`), `<cross-session-message>` 블록, `<task-notification>` 블록은 제외한다.
+    - `!`로 실행한 셸 명령의 입력(`<bash-input>`)과 출력(`<bash-stdout>`, `<bash-stderr>`)도 `UserPromptSubmit` 훅을 거치지 않으므로 제외한다.
   - 스냅숏을 만들 때 트랜스크립트 프롬프트 순번을 `claude-user-prompt` 로그의 턴 번호에 순서대로 대응시킨다.
     - `peer_prompt`와 `task_notification` 건너뜀 로그는 제외하고, 프롬프트 시각보다 1초 넘게 앞서 끝난 로그도 건너뛴다.
     - 대응하는 로그가 없으면 첫 프롬프트에는 턴 번호 1을, 그 이후 프롬프트에는 직전 턴 번호에 1을 더한 값을 부여한다.
