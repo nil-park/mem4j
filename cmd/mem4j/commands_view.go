@@ -77,7 +77,8 @@ func runViewCommand(sessionID string, stdout, stderr io.Writer) error {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	fmt.Fprintf(stdout, "http://%s\n", ln.Addr().String())
+	url := fmt.Sprintf("http://%s", ln.Addr().String())
+	fmt.Fprintf(stdout, "%s\n", url)
 	if stderr != nil {
 		fmt.Fprintf(stderr, "mem4j view: session %s\n", resolved.SessionID)
 	}
@@ -86,6 +87,8 @@ func runViewCommand(sessionID string, stdout, stderr io.Writer) error {
 	go func() {
 		errCh <- srv.Serve(ln)
 	}()
+
+	openViewerURL(url, stderr)
 
 	select {
 	case <-ctx.Done():
