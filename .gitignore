@@ -1,16 +1,13 @@
 # scratch dir for gh --body-file payloads
 /.refs/
 
-# spec doc originals fetched per docs/setup/
-/.spec-docs/
-
-# credentials such as the GCP service account key
+# credentials such as the Neo4j or GCP service account key
 /.secrets/
 
-# durable local datasets for re-running migrations (e.g. mem4j)
+# durable local datasets for re-running migrations
 /.data/
 
-# generated local outputs (e.g. mem4j merged recalls)
+# generated local outputs (e.g. merged recalls from dataset/dump.py)
 /.out/
 
 # personal Claude Code settings
@@ -19,11 +16,6 @@
 # crash dumps a dying Git Bash leaves behind
 *.stackdump
 
-# python dev tooling
+# python tooling for dataset scripts
 /.venv/
 __pycache__/
-/.pytest_cache/
-/.ruff_cache/
-
-# go build outputs (make statusline)
-/build/

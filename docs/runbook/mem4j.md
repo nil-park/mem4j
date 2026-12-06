@@ -77,10 +77,10 @@ mem4j event recall -query "앱 이름 변경"
 - 샘플 JSON을 stdin으로 넘겨 각 훅의 출력을 직접 확인할 수 있다.
 
 ```bash
-echo '{"cwd":"C:/Git/claude-workflow-kit","source":"startup"}' | mem4j hook claude-session-start
-echo '{"cwd":"C:/Git/claude-workflow-kit","prompt":"응"}' | mem4j hook claude-user-prompt
-echo '{"workspacePaths":["C:/Git/claude-workflow-kit"]}' | mem4j hook agy-session-start
-echo '{"conversationId":"smoke-1","workspacePaths":["C:/Git/claude-workflow-kit"],"lastUserInput":"변경 사항 커밋하고 PR 올려줘"}' | mem4j hook agy-pre-invocation
+echo '{"cwd":"C:/Git/mem4j","source":"startup"}' | mem4j hook claude-session-start
+echo '{"cwd":"C:/Git/mem4j","prompt":"응"}' | mem4j hook claude-user-prompt
+echo '{"workspacePaths":["C:/Git/mem4j"]}' | mem4j hook agy-session-start
+echo '{"conversationId":"smoke-1","workspacePaths":["C:/Git/mem4j"],"lastUserInput":"변경 사항 커밋하고 PR 올려줘"}' | mem4j hook agy-pre-invocation
 ```
 
 - 훅과 워커의 실행 이력은 세션별 파일 `~/.config/mem4j/logs/<세션 ID>.jsonl`에 JSONL 형식으로 누적된다.

@@ -7,64 +7,24 @@ BG_BLUE := \033[44m
 BG_PINK := \033[45m
 RESET := \033[0m
 
-.PHONY: format test statusline agy-compaction-hook claude-queue copilot-queue mem4j
+.PHONY: format test install
 
-GO_MODULES := statusline agy-compaction-hook claude-queue copilot-queue mem4j
-
-# 고치면서 검사한다. 확장자별 파일이 없어도 오류 없이 넘어간다.
+# Go 소스와 Markdown·JSON·YAML 파일을 포매팅한다.
 format:
+	@echo -e "\n$(BG_GREEN)$(FG_WHITE)$(FG_BOLD) gofmt -w $(RESET)\n"
+	@gofmt -w .
 	@echo -e "\n$(BG_BLUE)$(FG_WHITE)$(FG_BOLD) prettier $(RESET)\n"
 	@npx --yes prettier --write --no-error-on-unmatched-pattern "**/*.md" "**/*.json" "**/*.yml" "**/*.yaml"
-	@echo -e "\n$(BG_BLUE)$(FG_WHITE)$(FG_BOLD) ruff check --fix $(RESET)"
-	@uv run ruff check --fix
-	@echo -e "\n$(BG_GREEN)$(FG_WHITE)$(FG_BOLD) ruff format $(RESET)"
-	@uv run ruff format
-	@echo -e "\n$(BG_YELLOW)$(FG_BLACK)$(FG_BOLD) pyright $(RESET)\n"
-	@uv run pyright
-	@echo -e "\n$(BG_PINK)$(FG_WHITE)$(FG_BOLD) pytest $(RESET)\n"
-	@uv run pytest
-	@echo -e "\n$(BG_GREEN)$(FG_WHITE)$(FG_BOLD) gofmt -w $(RESET)\n"
-	@gofmt -w $(GO_MODULES)
-	@echo -e "\n$(BG_YELLOW)$(FG_BLACK)$(FG_BOLD) go vet $(RESET)\n"
-	@for m in $(GO_MODULES); do (cd $$m && go vet ./...) || exit 1; done
-	@echo -e "\n$(BG_PINK)$(FG_WHITE)$(FG_BOLD) go test $(RESET)\n"
-	@for m in $(GO_MODULES); do (cd $$m && go test ./...) || exit 1; done
-	@echo -e "\n$(BG_GREEN)$(FG_WHITE)$(FG_BOLD) claude plugin validate $(RESET)\n"
-	@claude plugin validate .
 
-# 고치지 않고 검사만 한다.
+# 포매팅, 정적 검사, 테스트를 실행한다.
 test:
-	@echo -e "\n$(BG_BLUE)$(FG_WHITE)$(FG_BOLD) ruff check $(RESET)"
-	@uv run ruff check
-	@echo -e "\n$(BG_YELLOW)$(FG_BLACK)$(FG_BOLD) pyright $(RESET)\n"
-	@uv run pyright
-	@echo -e "\n$(BG_PINK)$(FG_WHITE)$(FG_BOLD) pytest $(RESET)\n"
-	@uv run pytest
 	@echo -e "\n$(BG_GREEN)$(FG_WHITE)$(FG_BOLD) gofmt -l $(RESET)\n"
-	@unformatted="$$(gofmt -l $(GO_MODULES))"; if [ -n "$$unformatted" ]; then echo "$$unformatted"; exit 1; fi
+	@unformatted="$$(gofmt -l .)"; if [ -n "$$unformatted" ]; then echo "$$unformatted"; exit 1; fi
 	@echo -e "\n$(BG_YELLOW)$(FG_BLACK)$(FG_BOLD) go vet $(RESET)\n"
-	@for m in $(GO_MODULES); do (cd $$m && go vet ./...) || exit 1; done
+	@go vet ./...
 	@echo -e "\n$(BG_PINK)$(FG_WHITE)$(FG_BOLD) go test $(RESET)\n"
-	@for m in $(GO_MODULES); do (cd $$m && go test ./...) || exit 1; done
-	@echo -e "\n$(BG_GREEN)$(FG_WHITE)$(FG_BOLD) claude plugin validate $(RESET)\n"
-	@claude plugin validate .
-
-# build/statusline을 빌드한다. Windows에서는 go env GOEXE가 .exe 확장자를 붙인다.
-statusline:
-	@cd statusline && go build -o "../build/statusline$$(go env GOEXE)" .
-
-# agy-compaction-hook을 ~/.local/bin에 설치한다.
-agy-compaction-hook:
-	@cd agy-compaction-hook && go build -o "$(HOME)/.local/bin/agy-compaction-hook$$(go env GOEXE)" .
-
-# claude-queue를 ~/.local/bin에 설치한다.
-claude-queue:
-	@cd claude-queue && go build -o "$(HOME)/.local/bin/claude-queue$$(go env GOEXE)" .
-
-# copilot-queue를 ~/.local/bin에 설치한다.
-copilot-queue:
-	@cd copilot-queue && go build -o "$(HOME)/.local/bin/copilot-queue$$(go env GOEXE)" .
+	@go test ./...
 
 # mem4j를 ~/.local/bin에 설치한다.
-mem4j:
-	@cd mem4j && go build -o "$(HOME)/.local/bin/mem4j$$(go env GOEXE)" .
+install:
+	@go build -o "$(HOME)/.local/bin/mem4j$$(go env GOEXE)" .
