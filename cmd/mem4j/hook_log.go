@@ -48,43 +48,52 @@ func addTokenUsage(dst **hookTokenUsage, u claudecli.TokenUsage) {
 	(*dst).Output += u.OutputTokens
 }
 
+type hookStaleAsyncRecall struct {
+	Turn  int      `json:"turn"`
+	Query string   `json:"query,omitempty"`
+	Keys  []string `json:"keys,omitempty"`
+}
+
 type hookLogEntry struct {
-	Timestamp       string          `json:"ts"`
-	Event           string          `json:"event"`
-	Turn            int             `json:"turn,omitempty"`
-	Status          string          `json:"status"`
-	Reason          string          `json:"reason,omitempty"`
-	ToolName        string          `json:"toolName,omitempty"`
-	ActiveScopes    []string        `json:"activeScopes,omitempty"`
-	MatchedKeys     []string        `json:"matchedKeys,omitempty"`
-	DroppedKeys     []string        `json:"droppedKeys,omitempty"`
-	JudgeCandidates []string        `json:"judgeCandidates,omitempty"`
-	JudgeKept       []string        `json:"judgeKept,omitempty"`
-	JudgeDropped    []string        `json:"judgeDropped,omitempty"`
-	Augment         *bool           `json:"augment,omitempty"`
-	WorkerStarted   bool            `json:"workerStarted,omitempty"`
-	Trigger         string          `json:"trigger,omitempty"`
-	Queued          bool            `json:"queued,omitempty"`
-	TurnRange       string          `json:"turnRange,omitempty"`
-	ChangeCount     int             `json:"changeCount,omitempty"`
-	ProposalCount   int             `json:"proposalCount,omitempty"`
-	GatherMs        int64           `json:"distillMs,omitempty"`
-	GatherModel     string          `json:"distillModel,omitempty"`
-	GatherTokens    *hookTokenUsage `json:"distillTokens,omitempty"`
-	AugmentedQuery  string          `json:"augmentedQuery,omitempty"`
-	ResultWritten   bool            `json:"resultWritten,omitempty"`
-	TopScore        float64         `json:"topScore,omitempty"`
-	JudgeMs         int64           `json:"judgeMs,omitempty"`
-	JudgeModel      string          `json:"judgeModel,omitempty"`
-	JudgeTokens     *hookTokenUsage `json:"judgeTokens,omitempty"`
-	JudgeCostUSD    float64         `json:"judgeCostUsd,omitempty"`
-	AugmentMs       int64           `json:"augmentMs,omitempty"`
-	AugmentModel    string          `json:"augmentModel,omitempty"`
-	AugmentTokens   *hookTokenUsage `json:"augmentTokens,omitempty"`
-	AugmentCostUSD  float64         `json:"augmentCostUsd,omitempty"`
-	RecallMs        int64           `json:"recallMs,omitempty"`
-	DurationMs      int64           `json:"durationMs"`
-	Error           string          `json:"error,omitempty"`
+	Timestamp         string                 `json:"ts"`
+	Event             string                 `json:"event"`
+	Turn              int                    `json:"turn,omitempty"`
+	Status            string                 `json:"status"`
+	Reason            string                 `json:"reason,omitempty"`
+	ToolName          string                 `json:"toolName,omitempty"`
+	ActiveScopes      []string               `json:"activeScopes,omitempty"`
+	MatchedKeys       []string               `json:"matchedKeys,omitempty"`
+	DroppedKeys       []string               `json:"droppedKeys,omitempty"`
+	AsyncInjectedKeys []string               `json:"asyncInjectedKeys,omitempty"`
+	AsyncQueries      []string               `json:"asyncQueries,omitempty"`
+	StaleAsyncRecalls []hookStaleAsyncRecall `json:"staleAsyncRecalls,omitempty"`
+	JudgeCandidates   []string               `json:"judgeCandidates,omitempty"`
+	JudgeKept         []string               `json:"judgeKept,omitempty"`
+	JudgeDropped      []string               `json:"judgeDropped,omitempty"`
+	Augment           *bool                  `json:"augment,omitempty"`
+	WorkerStarted     bool                   `json:"workerStarted,omitempty"`
+	Trigger           string                 `json:"trigger,omitempty"`
+	Queued            bool                   `json:"queued,omitempty"`
+	TurnRange         string                 `json:"turnRange,omitempty"`
+	ChangeCount       int                    `json:"changeCount,omitempty"`
+	ProposalCount     int                    `json:"proposalCount,omitempty"`
+	GatherMs          int64                  `json:"distillMs,omitempty"`
+	GatherModel       string                 `json:"distillModel,omitempty"`
+	GatherTokens      *hookTokenUsage        `json:"distillTokens,omitempty"`
+	AugmentedQuery    string                 `json:"augmentedQuery,omitempty"`
+	ResultWritten     bool                   `json:"resultWritten,omitempty"`
+	TopScore          float64                `json:"topScore,omitempty"`
+	JudgeMs           int64                  `json:"judgeMs,omitempty"`
+	JudgeModel        string                 `json:"judgeModel,omitempty"`
+	JudgeTokens       *hookTokenUsage        `json:"judgeTokens,omitempty"`
+	JudgeCostUSD      float64                `json:"judgeCostUsd,omitempty"`
+	AugmentMs         int64                  `json:"augmentMs,omitempty"`
+	AugmentModel      string                 `json:"augmentModel,omitempty"`
+	AugmentTokens     *hookTokenUsage        `json:"augmentTokens,omitempty"`
+	AugmentCostUSD    float64                `json:"augmentCostUsd,omitempty"`
+	RecallMs          int64                  `json:"recallMs,omitempty"`
+	DurationMs        int64                  `json:"durationMs"`
+	Error             string                 `json:"error,omitempty"`
 }
 
 func resolveHookLogPath(sharedLogPath, sessionID string) (string, bool, error) {

@@ -16,7 +16,7 @@
 - 훅 주입이 기본 전달 경로다.
   - `SessionStart`에서 병합한 상시 지침(`Instruction`)과 전체 `Scope` 목록을 주입한다.
   - `UserPromptSubmit`에서 원문 회상 결과를 판정 모델로 선별해 조건부 `Reminder`와 함께 주입한다.
-- 보강 검색이 필요하면 분리된 보강 검색 워커가 비동기로 실행되며, `PostToolUse` 훅이 그 결과를 폴링해 주입한다.
+- 보강 검색이 필요하면 분리된 보강 검색 워커가 비동기로 실행되며, `PostToolUse`와 다음 프롬프트의 `UserPromptSubmit` 훅이 결과 큐를 소비해 주입한다.
 - 의미 검색은 `Entity`, `Reminder`, `Statement`, `Event`의 `description` 임베딩 코사인 유사도로 수행한다.
 - 직접 경로는 CLI 탐색 명령과 읽기 전용 Cypher 쿼리로 제공하며, 사용자가 요청할 때 메인 세션이 사용한다.
 

@@ -927,6 +927,57 @@ func TestViewServerEndpointsAndSSE(t *testing.T) {
 	}
 }
 
+func TestViewPromptAsyncInjectAndStaleAsyncRows(t *testing.T) {
+	b := newViewStateBuilder()
+
+	b.ingestTranscriptLine(`{"type":"user","timestamp":"2026-12-07T00:00:01Z","message":{"role":"user","content":"turn 1"}}`)
+	b.ingestTranscriptLine(`{"type":"attachment","uuid":"att-1","timestamp":"2026-12-07T00:00:02Z","attachment":{"type":"hook_additional_context","hookEvent":"UserPromptSubmit","content":["sync+async body"]}}`)
+	b.ingestHookLogLine(`{"ts":"2026-12-07T00:00:02Z","event":"claude-user-prompt","turn":1,"status":"ok","matchedKeys":["statement:s-sync"],"judgeCandidates":["statement:s-sync"],"judgeKept":["statement:s-sync"],"asyncInjectedKeys":["statement:s-async"],"asyncQueries":["prev turn query"],"staleAsyncRecalls":[{"turn":0,"query":"old prompt query","keys":["statement:s-stale1"]}],"durationMs":100}`)
+	// PostToolUse with status=ok and no injected keys (hook row hidden), but with a stale async recall entry.
+	b.ingestHookLogLine(`{"ts":"2026-12-07T00:00:03Z","event":"claude-post-tool-use","turn":1,"status":"ok","reason":"stale_async_recall","toolName":"Bash","staleAsyncRecalls":[{"turn":0,"query":"old tool query","keys":["statement:s-stale2"]}],"durationMs":5}`)
+
+	snap := buildSnapshot(b, "sess-view-async", "")
+	if len(snap.Turns) != 1 {
+		t.Fatalf("turns = %d, want 1", len(snap.Turns))
+	}
+
+	var gotSyncInject, gotAsyncInject bool
+	var staleMsgs []string
+	var gotPostToolHookRow bool
+	for _, it := range snap.Turns[0].Items {
+		switch {
+		case it.Badge == "inject" && it.Mode == "sync" && it.HookEvent == "UserPromptSubmit":
+			gotSyncInject = true
+			if it.InjectID == "" {
+				t.Fatalf("expected sync inject row to keep Show attachment, got %+v", it)
+			}
+		case it.Badge == "inject" && it.Mode == "async" && it.HookEvent == "UserPromptSubmit":
+			gotAsyncInject = true
+			if !strings.Contains(it.Message, "statement:s-async") || !strings.Contains(it.Message, "prev turn query") {
+				t.Fatalf("unexpected async inject message: %q", it.Message)
+			}
+		case it.Event == "stale-async-recall":
+			if it.Badge != "hook" || it.Mode != "async" {
+				t.Fatalf("stale row badge/mode = %s/%s, want hook/async", it.Badge, it.Mode)
+			}
+			staleMsgs = append(staleMsgs, it.Message)
+		case it.Event == "claude-post-tool-use":
+			gotPostToolHookRow = true
+		}
+	}
+	if !gotSyncInject || !gotAsyncInject {
+		t.Fatalf("missing inject rows (sync=%v, async=%v)", gotSyncInject, gotAsyncInject)
+	}
+	if gotPostToolHookRow {
+		t.Fatal("expected PostToolUse hook row to stay hidden when status=ok and no keys injected")
+	}
+	if len(staleMsgs) != 2 ||
+		!strings.Contains(staleMsgs[0], "old tool query") || !strings.Contains(staleMsgs[0], "statement:s-stale2") ||
+		!strings.Contains(staleMsgs[1], "old prompt query") || !strings.Contains(staleMsgs[1], "statement:s-stale1") {
+		t.Fatalf("staleMsgs = %v, want 2 stale rows (newest first)", staleMsgs)
+	}
+}
+
 func assertApproxUSD(t *testing.T, label string, got *float64, want float64) {
 	t.Helper()
 	if got == nil {

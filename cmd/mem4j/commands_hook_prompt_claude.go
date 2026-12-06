@@ -31,7 +31,6 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 		st, _ = loadSessionState(statePath)
 	}
 	entry.Turn = st.Turn.Index
-	removeAsyncRecallResult(asyncRecallPathForState(statePath))
 
 	notifs, notifErr := consumeNotifications(notificationPathForState(statePath))
 	if notifErr != nil {
@@ -48,12 +47,14 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 	notifBlock := prependNotificationBlock(formatNotificationBlock(notifs), formatPendingInstructionBlock(pending))
 
 	if !shouldRecallPrompt(in.prompt) {
-		if notifBlock == "" {
+		asyncBlock := drainPromptAsyncRecall(statePath, entry, stderr)
+		out := prependNotificationBlock(notifBlock, asyncBlock)
+		if out == "" {
 			entry.Status = "skipped"
 			entry.Reason = "short_prompt"
 			return
 		}
-		if err := writeClaudeHookOutput(stdout, "UserPromptSubmit", notifBlock); err != nil {
+		if err := writeClaudeHookOutput(stdout, "UserPromptSubmit", out); err != nil {
 			entry.Status = "error"
 			appendEntryError(entry, err)
 			fmt.Fprintln(stderr, "mem4j hook:", err)
@@ -68,8 +69,9 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 	s, closeStore, err := openStore(ctx, opts.credPath)
 	if err != nil {
 		failOpenHook(false, entry, stdout, stderr, err)
-		if notifBlock != "" {
-			_ = writeClaudeHookOutput(stdout, "UserPromptSubmit", notifBlock)
+		asyncBlock := drainPromptAsyncRecall(statePath, entry, stderr)
+		if out := prependNotificationBlock(notifBlock, asyncBlock); out != "" {
+			_ = writeClaudeHookOutput(stdout, "UserPromptSubmit", out)
 		}
 		return
 	}
@@ -78,8 +80,9 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 	reminders, statements, events, err := recallPromptItems(ctx, s, opts, activeScopes, in.prompt)
 	if err != nil {
 		failOpenHook(false, entry, stdout, stderr, err)
-		if notifBlock != "" {
-			_ = writeClaudeHookOutput(stdout, "UserPromptSubmit", notifBlock)
+		asyncBlock := drainPromptAsyncRecall(statePath, entry, stderr)
+		if out := prependNotificationBlock(notifBlock, asyncBlock); out != "" {
+			_ = writeClaudeHookOutput(stdout, "UserPromptSubmit", out)
 		}
 		return
 	}
@@ -117,8 +120,9 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 		launchAugmentWorker(opts, in, statePath, st, activeScopes, entry, stderr)
 	}
 
+	asyncBlock := drainPromptAsyncRecall(statePath, entry, stderr)
 	promptMsg := formatPromptContext(activeScopes, newR, outcome.keptStatements, outcome.keptEvents)
-	out := prependNotificationBlock(notifBlock, promptMsg)
+	out := prependNotificationBlock(notifBlock, prependNotificationBlock(promptMsg, asyncBlock))
 	if err := writeClaudeHookOutput(stdout, "UserPromptSubmit", out); err != nil {
 		entry.Status = "error"
 		appendEntryError(entry, err)

@@ -196,7 +196,7 @@ func runAugmentWorkerHook(jobPath string, stderr io.Writer) {
 		return
 	}
 
-	if err := saveAsyncRecallResult(asyncRecallPathForState(job.StatePath), asyncRecallResult{
+	if err := appendAsyncRecallResult(asyncRecallPathForState(job.StatePath), asyncRecallResult{
 		Turn:       job.TurnIndex,
 		Query:      query,
 		Reminders:  newR,
