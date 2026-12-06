@@ -121,7 +121,7 @@ func TestNonUserPromptsLeaveStateUntouchedAndNextUserPromptAdvancesTurn(t *testi
 		t.Fatal(err)
 	}
 	asyncPath := asyncRecallPathForState(statePath)
-	if err := saveAsyncRecallResult(asyncPath, asyncRecallResult{Turn: 1, Query: "prev query"}); err != nil {
+	if err := appendAsyncRecallResult(asyncPath, asyncRecallResult{Turn: 1, Query: "prev query"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -156,8 +156,9 @@ func TestNonUserPromptsLeaveStateUntouchedAndNextUserPromptAdvancesTurn(t *testi
 	if st.Turn.Index != 1 || st.Turn.Prompt != "previous user prompt" {
 		t.Fatalf("state turn modified by non-user prompts: %+v", st.Turn)
 	}
-	if _, found, err := loadAsyncRecallResult(asyncPath); err != nil || !found {
-		t.Fatalf("expected async recall file preserved, found=%v err=%v", found, err)
+	rawAsync, err := os.ReadFile(asyncPath)
+	if err != nil || !strings.Contains(string(rawAsync), "prev query") {
+		t.Fatalf("expected async recall queue preserved, raw=%q err=%v", string(rawAsync), err)
 	}
 
 	// Next user prompt (short prompt to avoid store access) increments turn to 2,
@@ -173,8 +174,8 @@ func TestNonUserPromptsLeaveStateUntouchedAndNextUserPromptAdvancesTurn(t *testi
 	if st.Turn.Index != 2 || st.Turn.Prompt != "ok" {
 		t.Fatalf("after user prompt turn state = %+v, want index=2 prompt=ok", st.Turn)
 	}
-	if _, found, err := loadAsyncRecallResult(asyncPath); err != nil || found {
-		t.Fatalf("expected async recall file removed on user prompt, found=%v err=%v", found, err)
+	if _, err := os.Stat(asyncPath); !os.IsNotExist(err) {
+		t.Fatalf("expected async recall queue consumed on user prompt, err=%v", err)
 	}
 
 	raw, err := os.ReadFile(filepath.Join(dir, "logs", "s-peer.jsonl"))

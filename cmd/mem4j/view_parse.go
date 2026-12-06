@@ -409,6 +409,22 @@ func (b *viewStateBuilder) ingestUserPromptHook(e hookLogEntry) bool {
 			Message:   formatKeyInjectMessage("UserPromptSubmit", keys),
 		})
 	}
+	if len(e.AsyncInjectedKeys) > 0 {
+		msg := formatKeyInjectMessage("UserPromptSubmit", e.AsyncInjectedKeys)
+		if len(e.AsyncQueries) > 0 {
+			msg += fmt.Sprintf(" (%s)", strings.Join(e.AsyncQueries, "; "))
+		}
+		b.addItem(viewItem{
+			Turn:      e.Turn,
+			Timestamp: e.Timestamp,
+			Badge:     "inject",
+			Mode:      "async",
+			Event:     "inject",
+			HookEvent: "UserPromptSubmit",
+			Message:   msg,
+		})
+	}
+	b.addStaleAsyncRecallItems(e)
 	return true
 }
 
@@ -450,7 +466,39 @@ func (b *viewStateBuilder) ingestPostToolUseHook(e hookLogEntry) bool {
 		})
 		added = true
 	}
+	if b.addStaleAsyncRecallItems(e) {
+		added = true
+	}
 	return added
+}
+
+func (b *viewStateBuilder) addStaleAsyncRecallItems(e hookLogEntry) bool {
+	if len(e.StaleAsyncRecalls) == 0 {
+		return false
+	}
+	for _, s := range e.StaleAsyncRecalls {
+		b.addItem(viewItem{
+			Turn:      e.Turn,
+			Timestamp: e.Timestamp,
+			Badge:     "hook",
+			Mode:      "async",
+			Event:     "stale-async-recall",
+			Message:   formatStaleAsyncMessage(s),
+		})
+	}
+	return true
+}
+
+func formatStaleAsyncMessage(s hookStaleAsyncRecall) string {
+	details := []string{fmt.Sprintf("stale, turn %d", s.Turn)}
+	if q := strings.TrimSpace(s.Query); q != "" {
+		details = append(details, fmt.Sprintf("%q", truncatePromptPreview(q, 80)))
+	}
+	msg := fmt.Sprintf("async recall dropped (%s)", strings.Join(details, ", "))
+	if len(s.Keys) > 0 {
+		msg += " [" + strings.Join(s.Keys, ", ") + "]"
+	}
+	return msg
 }
 
 func (b *viewStateBuilder) ingestAugmentWorkerLog(e hookLogEntry) {

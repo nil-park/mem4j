@@ -103,14 +103,19 @@
     - 반환 질의가 비어 있거나 줄바꿈이 있거나 300자를 넘으면 회상을 건너뛴다.
       - 이때 `augmentedQuery`는 로그에 남기고 `skipped`(`invalid_augment_query`)로 기록한다.
     - 보강 검색 질의로 회상한 뒤 이미 주입된 키를 제외하고, 새 `Statement`·`Event` 후보를 판정 모델로 다시 선별한다(`augment` 필드는 무시한다).
-    - 남는 항목이 있으면 상태 파일 옆 `mem4j-async-recall.json`에 임시 파일 작성 뒤 이름 바꾸기로 저장한다.
-  - `claude-post-tool-use`는 식별자 기록 뒤에 `mem4j-async-recall.json`을 읽으며, 저장소나 네트워크에는 접근하지 않는다.
-    - 파일의 턴 번호가 현재 턴과 다르면 삭제하고 아무것도 출력하지 않는다.
-    - 턴 번호가 일치하면 상태 잠금 하에 중복 주입 필터를 적용한 뒤 파일을 삭제하고 `PostToolUse` `additionalContext`로 주입한다.
-    - 잠금 획득에 실패하면 잠금 없이 읽은 상태로 필터링해 출력한다.
-  - `claude-user-prompt`는 새 턴을 시작할 때 이전 턴에서 남은 `mem4j-async-recall.json`을 삭제한다.
+    - 남는 항목이 있으면 상태 파일 옆 `mem4j-async-recall.jsonl` 큐에 한 줄로 덧붙인다.
+  - `claude-post-tool-use`와 `claude-user-prompt`가 `mem4j-async-recall.jsonl` 큐 전체를 원자적 이름 바꾸기로 가져와 소비하며, 저장소나 네트워크에는 접근하지 않는다.
+    - 구 단일 파일(`mem4j-async-recall.json`)이 남아 있으면 읽지 않고 삭제한다.
+    - 항목의 턴 번호가 현재 턴이거나 바로 직전 턴일 때(`turn >= current - 1`)만 전달한다.
+    - 두 턴 이상 지난 항목은 출력 없이 버리고, 원래 턴 번호·질의·키 목록을 로그의 `staleAsyncRecalls`에 기록한다.
+    - 전달 가능한 항목은 상태 잠금 안에서 기존 주입 키와 같은 큐의 앞선 항목 기준으로 중복을 제외해 상태 파일에 기록한다.
+    - 잠금 획득에 실패하면 잠금 없이 읽은 상태로 중복을 제외해 출력한다.
+    - `claude-user-prompt`는 턴 번호를 올린 뒤 짧은 프롬프트, 저장소·회상 오류(fail-open), 정상 회상 경로 모두에서 큐를 소비한다.
+      - 정상 회상 경로에서는 이번 프롬프트의 주입 키를 기록한 뒤 큐를 소비해 자체 회상 본문 뒤에 붙인다.
+      - `peer_prompt`와 `task_notification` 건너뜀 경로는 턴을 올리지 않으며 큐도 건드리지 않는다.
   - 추후 실사용 분석을 위해 세션별 로그에 턴 번호, 호출별 모델 별칭, 판정과 워커 실행 내역을 기록한다.
-    - `claude-user-prompt`: `turn`, `judgeCandidates`, `judgeKept`, `judgeDropped`, `augment`, `workerStarted`, `judgeMs`, `judgeModel`, `judgeTokens`, `judgeCostUsd`
+    - `claude-user-prompt`: `turn`, `judgeCandidates`, `judgeKept`, `judgeDropped`, `augment`, `workerStarted`, `judgeMs`, `judgeModel`, `judgeTokens`, `judgeCostUsd`, `asyncInjectedKeys`, `asyncQueries`, `staleAsyncRecalls`
+    - `claude-post-tool-use`: `staleAsyncRecalls`
     - `claude-augment-worker`: `turn`, `augmentedQuery`, `judgeCandidates`, `judgeKept`, `judgeDropped`, `resultWritten`, `augmentMs`, `augmentModel`, `augmentTokens`, `augmentCostUsd`, `recallMs`, `judgeMs`, `judgeModel`, `judgeTokens`, `judgeCostUsd`
 - `config.json` 비활성화 스위치
   - `memory`(기본값 참): 거짓이면 Claude Code와 `agy`의 모든 훅과 숨김 워커가 빈 응답과 `memory_disabled` 로그만 남기고 즉시 종료한다.
@@ -199,7 +204,11 @@
     - `SessionStart`와 `PostToolUse`는 mem4j `hook_success` 첨부의 `stdout` JSON에서 본문을 읽는다.
     - `UserPromptSubmit`은 `hook_additional_context` 첨부에서 읽는다.
       - 같은 턴에 `skipped`가 아닌 `claude-user-prompt` 로그가 있을 때만 표시한다.
-  - `PostToolUse` 주입 행은 `async`로 표시하고, 타임라인 행의 비용은 해당 행 배지와 같은 글자색으로 표시한다.
+  - `PostToolUse` 주입 행과 `UserPromptSubmit`에서 비동기 큐로 전달한 주입 행은 `async`로 표시한다.
+    - `UserPromptSubmit`의 비동기 주입 행은 해당 턴의 `sync` 주입 행과 별도로 표시한다.
+  - `staleAsyncRecalls`가 기록되면 해당 훅이 실행된 턴에 `hook` 배지와 `async` 모드 행을 표시하고, 메시지에 항목의 원래 턴, 질의, 키를 적는다.
+    - `PostToolUse` 훅 행 자체가 숨겨지는 경우에도 오래된 비동기 결과 버림 행은 표시한다.
+  - 타임라인 행의 비용은 해당 행 배지와 같은 글자색으로 표시한다.
   - 판정 행에는 판정 모델이 버린 키와 중복으로 제외한 키를 함께 표시하며, 판정 없이 중복 키만 있으면 훅 행에 표시한다.
 - 비용은 모델별 API 단가표로 추산하며, `judge`는 `judgeCostUsd`를, 신규 `claude-augment-worker`는 `augmentCostUsd`를 그대로 사용한다.
   - 과거 `claude-rewrite-worker` 로그와 `rewrite*` 필드도 `augment` 카테고리로 계속 읽고 `augment` 배지로 표시한다.
