@@ -4,8 +4,8 @@
 
 ## 원문을 받아서 읽는다
 
-`WebFetch`는 원문을 주지 않는다. URL을 가져온 뒤 작은 모델이 질문에 답하고, 돌아오는 것은 그
-답변뿐이라 문서에 있는 필드가 없다고 나올 수 있다. 원문을 보려면 `curl`로 받는다.
+`WebFetch`는 URL에서 가져온 문서를 작은 모델에 전달하고, 모델이 생성한 답변만 반환한다.
+그 답변에서 문서에 있는 필드를 빠뜨릴 수 있으므로 원문은 `curl`로 받는다.
 
 ```bash
 curl -sL --create-dirs https://code.claude.com/docs/en/hooks.md -o .spec-docs/claude-hooks-original-$(date +%y%m%d).md
