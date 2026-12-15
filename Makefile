@@ -9,12 +9,15 @@ RESET := \033[0m
 
 .PHONY: format test install
 
-# Go 소스와 Markdown·JSON·YAML 파일을 포매팅한다.
+# Go 소스와 Markdown·JSON·YAML 파일을 포매팅하고 한국어 문체를 검사한다.
 format:
 	@echo -e "\n$(BG_GREEN)$(FG_WHITE)$(FG_BOLD) gofmt -w $(RESET)\n"
 	@gofmt -w .
 	@echo -e "\n$(BG_BLUE)$(FG_WHITE)$(FG_BOLD) prettier $(RESET)\n"
 	@npx --yes prettier --write --no-error-on-unmatched-pattern "**/*.md" "**/*.json" "**/*.yml" "**/*.yaml"
+	@echo -e "\n$(BG_YELLOW)$(FG_BLACK)$(FG_BOLD) anti-claudeism $(RESET)\n"
+	@uv run --no-project python scripts/anti-claudeism/anti_claudeism.py -r . \
+		--project-dict scripts/anti-claudeism/project-dictionary.json --check-unused-quotes
 
 # 포매팅, 정적 검사, 테스트를 실행한다.
 test:
