@@ -189,7 +189,7 @@ func TestPendingInstructionsDeliveredOnShortPromptAndTurnReset(t *testing.T) {
 	if err := run([]string{"hook", "claude-user-prompt", "-log", logPath}, strings.NewReader(in), &stdout, &stderr); err != nil {
 		t.Fatalf("claude-user-prompt failed: %v (stderr=%q)", err, stderr.String())
 	}
-	var parsed claudeHookOutput
+	var parsed hookContextOutput
 	if err := json.Unmarshal(stdout.Bytes(), &parsed); err != nil {
 		t.Fatalf("invalid hook output %q: %v", stdout.String(), err)
 	}

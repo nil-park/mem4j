@@ -21,13 +21,13 @@ type hookOptions struct {
 
 func parseHookCommand(args []string, stdin io.Reader) (parsedCommand, error) {
 	if len(args) == 0 {
-		return parsedCommand{}, errors.New("usage: mem4j hook <claude-session-start|claude-user-prompt|claude-post-tool-use|claude-stop|claude-pre-compact|claude-session-end|agy-session-start|agy-pre-invocation> [flags]")
+		return parsedCommand{}, errors.New("usage: mem4j hook <claude-session-start|claude-user-prompt|claude-post-tool-use|claude-stop|claude-pre-compact|claude-session-end|agy-session-start|agy-pre-invocation|codex-session-start> [flags]")
 	}
 	if cmd, ok, err := handleResourceHelp("hook", args, stdin); ok {
 		return cmd, err
 	}
 	switch args[0] {
-	case "claude-session-start", "agy-session-start":
+	case "claude-session-start", "agy-session-start", "codex-session-start":
 		return parseSessionStartHook(args[0], args[1:], stdin)
 	case "claude-user-prompt", "agy-pre-invocation":
 		return parsePromptHook(args[0], args[1:], stdin)

@@ -164,10 +164,10 @@ func TestHookOutputFormatting(t *testing.T) {
 	}
 
 	var claudeOut bytes.Buffer
-	if err := writeClaudeHookOutput(&claudeOut, "SessionStart", sessionText); err != nil {
+	if err := writeHookAdditionalContext(&claudeOut, "SessionStart", sessionText); err != nil {
 		t.Fatal(err)
 	}
-	var parsed claudeHookOutput
+	var parsed hookContextOutput
 	if err := json.Unmarshal(claudeOut.Bytes(), &parsed); err != nil || parsed.HookSpecificOutput.HookEventName != "SessionStart" {
 		t.Fatalf("invalid claude json: %+v (err=%v)", parsed, err)
 	}

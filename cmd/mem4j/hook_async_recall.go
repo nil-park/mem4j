@@ -169,7 +169,7 @@ func deliverAsyncRecall(statePath string, entry *hookLogEntry, stdout, stderr io
 	recordPromptMatches(entry, outcome.matchedR, outcome.matchedS, outcome.matchedE)
 	entry.DroppedKeys = outcome.droppedKeys
 	out := formatAsyncDrainBlocks(outcome.blocks)
-	if err := writeClaudeHookOutput(stdout, "PostToolUse", out); err != nil {
+	if err := writeHookAdditionalContext(stdout, "PostToolUse", out); err != nil {
 		entry.Status = "error"
 		appendEntryError(entry, err)
 		fmt.Fprintln(stderr, "mem4j hook:", err)

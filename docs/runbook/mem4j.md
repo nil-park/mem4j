@@ -71,6 +71,32 @@ mem4j event list -entity "Recallar 안드로이드 앱"
 mem4j event recall -query "앱 이름 변경"
 ```
 
+## Codex 훅 등록
+
+`mem4j`를 설치한 뒤 Codex 사용자 설정 디렉터리의 `hooks.json`에 다음 훅을 등록한다. 기본 경로는 `~/.codex/hooks.json`이다.
+이미 등록한 훅이 있다면 `hooks.SessionStart` 배열에 아래 항목을 추가한다.
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "mem4j hook codex-session-start",
+            "timeout": 15,
+            "additionalContextLimit": 5000
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Codex CLI의 `/hooks`에서 명령을 검토하고 신뢰한 뒤 새 세션을 연다. Codex가 `PATH`에서 `mem4j`를 찾지 못하면 `command`에 실행 파일의 절대 경로를 지정한다. [Codex 훅 문서](https://learn.chatgpt.com/docs/hooks.md)
+
 ## 훅 동작 확인과 로그 점검
 
 - 훅은 `~/.config/mem4j/config.json`에서 기본 스코프와 워크스페이스 매핑을 읽는다.
@@ -81,6 +107,7 @@ echo '{"cwd":"C:/Git/mem4j","source":"startup"}' | mem4j hook claude-session-sta
 echo '{"cwd":"C:/Git/mem4j","prompt":"응"}' | mem4j hook claude-user-prompt
 echo '{"workspacePaths":["C:/Git/mem4j"]}' | mem4j hook agy-session-start
 echo '{"conversationId":"smoke-1","workspacePaths":["C:/Git/mem4j"],"lastUserInput":"변경 사항 커밋하고 PR 올려줘"}' | mem4j hook agy-pre-invocation
+echo '{"session_id":"codex-smoke","cwd":"C:/Git/mem4j","source":"startup"}' | mem4j hook codex-session-start
 ```
 
 - 훅과 워커의 실행 이력은 세션별 파일 `~/.config/mem4j/logs/<세션 ID>.jsonl`에 JSONL 형식으로 누적된다.

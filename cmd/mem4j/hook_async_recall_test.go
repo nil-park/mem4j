@@ -77,7 +77,7 @@ func TestPostToolUseDeliversAsyncRecallAndFiltersInjected(t *testing.T) {
 		t.Fatalf("claude-post-tool-use failed: %v (stderr=%q)", err, stderr.String())
 	}
 
-	var parsed claudeHookOutput
+	var parsed hookContextOutput
 	if err := json.Unmarshal(stdout.Bytes(), &parsed); err != nil {
 		t.Fatalf("invalid PostToolUse output %q: %v", stdout.String(), err)
 	}
@@ -142,7 +142,7 @@ func TestPostToolUseQueueFreshnessDedupAndLegacyRemoval(t *testing.T) {
 		t.Fatalf("claude-post-tool-use failed: %v (stderr=%q)", err, stderr.String())
 	}
 
-	var parsed claudeHookOutput
+	var parsed hookContextOutput
 	if err := json.Unmarshal(stdout.Bytes(), &parsed); err != nil {
 		t.Fatalf("invalid PostToolUse output %q: %v", stdout.String(), err)
 	}
@@ -236,7 +236,7 @@ func TestUserPromptDeliversPreviousTurnAsyncRecallOnShortPromptAndNormalDrain(t 
 		t.Fatalf("claude-user-prompt failed: %v (stderr=%q)", err, stderr.String())
 	}
 
-	var parsed claudeHookOutput
+	var parsed hookContextOutput
 	if err := json.Unmarshal(stdout.Bytes(), &parsed); err != nil {
 		t.Fatalf("invalid UserPromptSubmit output %q: %v", stdout.String(), err)
 	}

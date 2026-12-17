@@ -54,7 +54,7 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 			entry.Reason = "short_prompt"
 			return
 		}
-		if err := writeClaudeHookOutput(stdout, "UserPromptSubmit", out); err != nil {
+		if err := writeHookAdditionalContext(stdout, "UserPromptSubmit", out); err != nil {
 			entry.Status = "error"
 			appendEntryError(entry, err)
 			fmt.Fprintln(stderr, "mem4j hook:", err)
@@ -71,7 +71,7 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 		failOpenHook(false, entry, stdout, stderr, err)
 		asyncBlock := drainPromptAsyncRecall(statePath, entry, stderr)
 		if out := prependNotificationBlock(notifBlock, asyncBlock); out != "" {
-			_ = writeClaudeHookOutput(stdout, "UserPromptSubmit", out)
+			_ = writeHookAdditionalContext(stdout, "UserPromptSubmit", out)
 		}
 		return
 	}
@@ -82,7 +82,7 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 		failOpenHook(false, entry, stdout, stderr, err)
 		asyncBlock := drainPromptAsyncRecall(statePath, entry, stderr)
 		if out := prependNotificationBlock(notifBlock, asyncBlock); out != "" {
-			_ = writeClaudeHookOutput(stdout, "UserPromptSubmit", out)
+			_ = writeHookAdditionalContext(stdout, "UserPromptSubmit", out)
 		}
 		return
 	}
@@ -123,7 +123,7 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 	asyncBlock := drainPromptAsyncRecall(statePath, entry, stderr)
 	promptMsg := formatPromptContext(activeScopes, newR, outcome.keptStatements, outcome.keptEvents)
 	out := prependNotificationBlock(notifBlock, prependNotificationBlock(promptMsg, asyncBlock))
-	if err := writeClaudeHookOutput(stdout, "UserPromptSubmit", out); err != nil {
+	if err := writeHookAdditionalContext(stdout, "UserPromptSubmit", out); err != nil {
 		entry.Status = "error"
 		appendEntryError(entry, err)
 		fmt.Fprintln(stderr, "mem4j hook:", err)

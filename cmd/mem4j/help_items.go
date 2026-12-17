@@ -13,7 +13,7 @@ var resourceHelpItems = []helpItem{
 	{"statement", "Manage current facts linked to entities with embedding recall"},
 	{"event", "Manage timestamped history linked to entities with embedding recall"},
 	{"graph", "Run read-only Cypher queries against the Neo4j graph"},
-	{"hook", "Handle Claude Code and agy CLI hook events"},
+	{"hook", "Handle Claude Code, agy, and Codex CLI hook events"},
 	{"view", "Serve a local live web view of a Claude Code session's mem4j activity"},
 }
 
@@ -83,5 +83,6 @@ var actionHelpItems = map[string][]helpItem{
 		{"claude-session-end", "Mark session ended and trigger background gathering on Claude Code SessionEnd"},
 		{"agy-session-start", "Inject active instructions and scope list on agy SessionStart"},
 		{"agy-pre-invocation", "Inject matching reminders, statements, and events on agy PreInvocation (once per user turn)"},
+		{"codex-session-start", "Inject active instructions and scope list on Codex SessionStart"},
 	},
 }

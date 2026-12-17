@@ -14,13 +14,13 @@ import (
 // additionalContext truncation limit.
 const claudeSessionSoftLimit = 9000
 
-type claudeHookSpecificOutput struct {
+type hookSpecificContext struct {
 	HookEventName     string `json:"hookEventName"`
 	AdditionalContext string `json:"additionalContext"`
 }
 
-type claudeHookOutput struct {
-	HookSpecificOutput claudeHookSpecificOutput `json:"hookSpecificOutput"`
+type hookContextOutput struct {
+	HookSpecificOutput hookSpecificContext `json:"hookSpecificOutput"`
 }
 
 type agySystemMessageInner struct {
@@ -149,12 +149,12 @@ func writeJSONLine(w io.Writer, v any) error {
 	return err
 }
 
-func writeClaudeHookOutput(w io.Writer, eventName, additionalContext string) error {
+func writeHookAdditionalContext(w io.Writer, eventName, additionalContext string) error {
 	if additionalContext == "" {
 		return nil
 	}
-	return writeJSONLine(w, claudeHookOutput{
-		HookSpecificOutput: claudeHookSpecificOutput{
+	return writeJSONLine(w, hookContextOutput{
+		HookSpecificOutput: hookSpecificContext{
 			HookEventName:     eventName,
 			AdditionalContext: additionalContext,
 		},

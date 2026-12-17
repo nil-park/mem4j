@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-type claudeSessionStartInput struct {
+type sessionStartJSONInput struct {
 	SessionID     string `json:"session_id"`
 	ScratchpadDir string `json:"scratchpad_dir"`
 	Cwd           string `json:"cwd"`
@@ -39,16 +39,16 @@ func parseSessionStartHook(action string, args []string, stdin io.Reader) (parse
 		return parsedCommand{}, err
 	}
 	opts := hookOptions{configPath: *cfgPath, credPath: *cred, logPath: *logPath, stateDir: *stateDir}
-	isAgy := action == "agy-session-start"
 	return parsedCommand{
 		execNoStore: func(stdout, stderr io.Writer) error {
-			runSessionStartHook(action, isAgy, opts, stdin, stdout, stderr)
+			runSessionStartHook(action, opts, stdin, stdout, stderr)
 			return nil
 		},
 	}, nil
 }
 
-func runSessionStartHook(action string, isAgy bool, opts hookOptions, stdin io.Reader, stdout, stderr io.Writer) {
+func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdout, stderr io.Writer) {
+	isAgy := action == "agy-session-start"
 	start := time.Now()
 	entry := hookLogEntry{Event: action, Status: "ok"}
 	sessionID := ""
@@ -57,7 +57,7 @@ func runSessionStartHook(action string, isAgy bool, opts hookOptions, stdin io.R
 		appendHookLog(opts.logPath, sessionID, entry)
 	}()
 
-	in, err := decodeSessionStartInput(isAgy, stdin)
+	in, err := decodeSessionStartInput(action, stdin)
 	if err != nil {
 		failOpenHook(isAgy, &entry, stdout, stderr, fmt.Errorf("decode stdin: %w", err))
 		return
@@ -128,9 +128,9 @@ func runSessionStartHook(action string, isAgy bool, opts hookOptions, stdin io.R
 	}
 	defer closeStore()
 
-	maxRunes := claudeSessionSoftLimit
-	if isAgy {
-		maxRunes = 0
+	maxRunes := 0
+	if action == "claude-session-start" {
+		maxRunes = claudeSessionSoftLimit
 	}
 	text, err := fetchSessionContext(ctx, s, activeScopes, statePath, maxRunes)
 	if err != nil {
@@ -140,7 +140,7 @@ func runSessionStartHook(action string, isAgy bool, opts hookOptions, stdin io.R
 	if isAgy {
 		err = writeAgySessionOutput(stdout, text)
 	} else {
-		err = writeClaudeHookOutput(stdout, "SessionStart", text)
+		err = writeHookAdditionalContext(stdout, "SessionStart", text)
 	}
 	if err != nil {
 		entry.Status = "error"
@@ -162,8 +162,8 @@ func fetchSessionContext(ctx context.Context, s *store, activeScopes []string, s
 	return formatSessionContext(activeScopes, statePath, merged, allScopes, maxRunes), nil
 }
 
-func decodeSessionStartInput(isAgy bool, stdin io.Reader) (sessionStartInput, error) {
-	if isAgy {
+func decodeSessionStartInput(action string, stdin io.Reader) (sessionStartInput, error) {
+	if action == "agy-session-start" {
 		var in agySessionStartInput
 		if err := json.NewDecoder(stdin).Decode(&in); err != nil {
 			return sessionStartInput{}, err
@@ -174,7 +174,7 @@ func decodeSessionStartInput(isAgy bool, stdin io.Reader) (sessionStartInput, er
 			sessionID:  in.ConversationID,
 		}, nil
 	}
-	var in claudeSessionStartInput
+	var in sessionStartJSONInput
 	if err := json.NewDecoder(stdin).Decode(&in); err != nil {
 		return sessionStartInput{}, err
 	}
@@ -182,9 +182,13 @@ func decodeSessionStartInput(isAgy bool, stdin io.Reader) (sessionStartInput, er
 	if in.Cwd != "" {
 		workDirs = []string{in.Cwd}
 	}
+	var sessionDir string
+	if action == "claude-session-start" {
+		sessionDir = in.ScratchpadDir
+	}
 	return sessionStartInput{
 		workDirs:   workDirs,
-		sessionDir: in.ScratchpadDir,
+		sessionDir: sessionDir,
 		sessionID:  in.SessionID,
 		source:     in.Source,
 		model:      in.Model,

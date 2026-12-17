@@ -28,11 +28,13 @@
     - `PostToolUse`에서 `claude-post-tool-use`를, `Stop`에서 `claude-stop`을 실행한다.
     - `PreCompact`에서 `claude-pre-compact`를, `SessionEnd`에서 `claude-session-end`를 실행한다.
   - `agy`: `SessionStart`에서 `agy-session-start`를, `PreInvocation`에서 `agy-pre-invocation`을 실행한다.
+  - Codex는 `SessionStart`에서 `codex-session-start`를 실행한다. 컨텍스트를 압축한 뒤에도 상시 지침을 다시 불러온다.
 - 머신별 기본 활성 스코프는 `~/.config/mem4j/config.json`에서 읽는다.
   - `scopes`: 모든 세션에서 활성화하는 기본 스코프 목록(예: 사용자 스코프, `계정@호스트` 형식의 PC 환경 스코프)
   - `workspaces`: 작업 디렉터리 경로별 추가 스코프 매핑(세션의 작업 디렉터리가 등록 경로와 같거나 그 하위 디렉터리일 때 합산)
-- 세션별 활성 스코프는 세션 전용 상태 파일(`mem4j-state.json`)에 유지한다.
+- 세션별 활성 스코프는 세션 전용 상태 파일에 유지한다.
   - Claude Code는 `<scratchpad_dir>/mem4j-state.json`을, `agy`는 `<artifactDirectoryPath>/scratch/mem4j-state.json`을 사용한다.
+  - Codex는 `~/.config/mem4j/state/<세션 ID>.json`을 사용한다.
   - 세션 시작 시 기본 스코프와 워크스페이스 스코프를 상태 파일에 기록하고, 메인 세션이 `mem4j instruction recall -state <경로> -scope <이름>`을 호출하면 새 스코프가 상태 파일에 누적된다.
   - 프롬프트 시점 훅은 상태 파일의 활성 스코프로 `Reminder`를 조회하고, 같은 쿼리 임베딩으로 관련 `Statement`와 `Event`도 함께 조회해 주입한다.
 - 프롬프트 시점 훅은 최소 길이 기준을 통과한 입력에만 임베딩과 그래프 조회를 실행한다.

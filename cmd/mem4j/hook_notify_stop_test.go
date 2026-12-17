@@ -32,7 +32,7 @@ func TestNotificationsAppendConsumeAndShortPromptDelivery(t *testing.T) {
 	); err != nil {
 		t.Fatalf("claude-user-prompt failed: %v", err)
 	}
-	var parsed claudeHookOutput
+	var parsed hookContextOutput
 	if err := json.Unmarshal(stdout.Bytes(), &parsed); err != nil {
 		t.Fatalf("invalid hook output %q: %v", stdout.String(), err)
 	}
@@ -86,7 +86,7 @@ func TestUserPromptEmitsNotificationsWhenStateLockHeld(t *testing.T) {
 	); err != nil {
 		t.Fatalf("claude-user-prompt failed: %v", err)
 	}
-	var parsed claudeHookOutput
+	var parsed hookContextOutput
 	if err := json.Unmarshal(stdout.Bytes(), &parsed); err != nil {
 		t.Fatalf("expected notification output despite held lock, got %q (err=%v)", stdout.String(), err)
 	}

@@ -7,6 +7,7 @@
 - 지침 계열(`Scope`, `Instruction`, `Reminder`)과 백데이터 계열(`Entity`, `Statement`, `Event`)을 그래프에 저장한다.
 - 활성 스코프 교집합 기준으로 상시 지침을 조립하고, 임베딩 유사도로 리마인더와 사실·이력을 회상한다.
 - Claude Code와 `agy` 훅에 연동해 세션 시작과 프롬프트마다 관련 기억을 자동으로 주입한다.
+- Codex는 세션을 시작하거나 다시 열 때 상시 지침과 전체 스코프 목록을 받는다.
 - 백그라운드 워커가 보강 검색과 대화 정제를 수행해 기억을 갱신한다.
 - 로컬 웹 뷰어(`mem4j view`)로 세션 트랜스크립트와 훅·워커 실행 로그를 함께 확인한다.
 
@@ -34,6 +35,7 @@ make install
 
 - Claude Code와 `agy` 훅 연동은 [claude-workflow-kit](https://github.com/nil-park/claude-workflow-kit)의 `user-tools-bootstrap` 플러그인으로 설정한다.
 - 플러그인의 `bootstrap-mem4j` 스킬이 훅 등록, 설정 파일 작성, `CLAUDE.md` 지침 블록 추가를 함께 처리한다.
+- Codex에서는 [세션 시작 훅](docs/runbook/mem4j.md#codex-훅-등록)을 등록한다.
 
 ## 문서
 
