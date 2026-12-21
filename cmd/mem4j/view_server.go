@@ -75,7 +75,7 @@ func (s *viewServer) watcherForRequest(w http.ResponseWriter, r *http.Request) *
 	watcher := s.watchers[id]
 	if watcher == nil {
 		s.mu.Unlock()
-		session, err := findClaudeSessionByID(s.roots.ClaudeProjects, id)
+		session, err := findViewSessionByID(s.roots, id)
 		if err != nil {
 			http.NotFound(w, r)
 			return nil

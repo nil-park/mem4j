@@ -10,9 +10,10 @@ import (
 )
 
 type viewWatcher struct {
-	session          resolvedViewSession
-	transcriptTailer *lineTailer
-	hookLogTailer    *lineTailer
+	session              resolvedViewSession
+	transcriptTailer     *lineTailer
+	fullTranscriptTailer *lineTailer
+	hookLogTailer        *lineTailer
 
 	mu         sync.RWMutex
 	builder    *viewStateBuilder
@@ -23,32 +24,62 @@ type viewWatcher struct {
 
 func newViewWatcher(session resolvedViewSession) *viewWatcher {
 	s := &viewWatcher{
-		session:          session,
-		transcriptTailer: newLineTailer(session.TranscriptPath),
-		hookLogTailer:    newLineTailer(session.HookLogPath),
-		builder:          newViewStateBuilder(),
-		clients:          make(map[chan []byte]struct{}),
+		session: session,
+		clients: make(map[chan []byte]struct{}),
 	}
+	s.resetLocked()
 	s.rebuildLocked()
 	return s
+}
+
+func newBuilderForSession(session resolvedViewSession) *viewStateBuilder {
+	b := newViewStateBuilder()
+	b.harness = session.Harness
+	b.cwd = session.CWD
+	return b
+}
+
+func (s *viewWatcher) resetLocked() {
+	s.builder = newBuilderForSession(s.session)
+	s.transcriptTailer = newLineTailer(s.session.TranscriptPath)
+	s.hookLogTailer = newLineTailer(s.session.HookLogPath)
+	s.fullTranscriptTailer = nil
+	if s.session.FullTranscriptPath != "" {
+		s.fullTranscriptTailer = newLineTailer(s.session.FullTranscriptPath)
+	}
+}
+
+func (s *viewWatcher) readAllLocked() (trLines, fullLines, logLines []string, reset bool) {
+	trLines, trReset, _ := s.transcriptTailer.readAppendedLines()
+	logLines, logReset, _ := s.hookLogTailer.readAppendedLines()
+	fullReset := false
+	if s.fullTranscriptTailer != nil {
+		fullLines, fullReset, _ = s.fullTranscriptTailer.readAppendedLines()
+	}
+	return trLines, fullLines, logLines, trReset || logReset || fullReset
 }
 
 func (s *viewWatcher) pollOnce() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	trLines, trReset, _ := s.transcriptTailer.readAppendedLines()
-	logLines, logReset, _ := s.hookLogTailer.readAppendedLines()
+	trLines, fullLines, logLines, reset := s.readAllLocked()
 	changed := false
-	if trReset || logReset {
-		s.builder = newViewStateBuilder()
-		s.transcriptTailer = newLineTailer(s.session.TranscriptPath)
-		s.hookLogTailer = newLineTailer(s.session.HookLogPath)
-		trLines, _, _ = s.transcriptTailer.readAppendedLines()
-		logLines, _, _ = s.hookLogTailer.readAppendedLines()
+	if reset {
+		s.resetLocked()
+		trLines, fullLines, logLines, _ = s.readAllLocked()
 		changed = true
 	}
+	ingestTranscript := s.builder.ingestTranscriptLine
+	if s.builder.harness == "agy" {
+		ingestTranscript = s.builder.ingestAgyTranscriptLine
+	}
+	for _, line := range fullLines {
+		if s.builder.ingestAgyFullTranscriptLine(line) {
+			changed = true
+		}
+	}
 	for _, line := range trLines {
-		if s.builder.ingestTranscriptLine(line) {
+		if ingestTranscript(line) {
 			changed = true
 		}
 	}

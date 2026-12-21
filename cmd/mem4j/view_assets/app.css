@@ -472,6 +472,12 @@ a.session-card:focus-visible {
   box-shadow: 0 2px 8px #d9775726;
 }
 
+a.session-card:has(.ribbon-agy):hover,
+a.session-card:has(.ribbon-agy):focus-visible {
+  border-color: #3186ff;
+  box-shadow: 0 2px 8px #3186ff26;
+}
+
 .session-ribbon {
   display: flex;
   align-items: center;

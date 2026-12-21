@@ -14,6 +14,11 @@ import (
 // additionalContext truncation limit.
 const claudeSessionSoftLimit = 9000
 
+const (
+	mem4jSessionContextHeader = "다음은 사용자 공유 기억 저장소(mem4j)에서 현재 세션의 활성 스코프 기준으로 조회한 정보이다."
+	mem4jPromptContextHeader  = "다음은 사용자 공유 기억 저장소(mem4j)에서 현재 프롬프트와 관련해 조회한 기억이다."
+)
+
 type hookSpecificContext struct {
 	HookEventName     string `json:"hookEventName"`
 	AdditionalContext string `json:"additionalContext"`
@@ -49,7 +54,7 @@ func formatSessionContext(activeScopes []string, statePath string, insts []Instr
 
 func buildSessionContext(activeScopes []string, statePath string, insts []Instruction, allScopes []Scope, omittedInstructions bool) string {
 	var b strings.Builder
-	b.WriteString("다음은 사용자 공유 기억 저장소(mem4j)에서 현재 세션의 활성 스코프 기준으로 조회한 정보이다.\n")
+	b.WriteString(mem4jSessionContextHeader + "\n")
 	fmt.Fprintf(&b, "활성 스코프: %s\n", strings.Join(activeScopes, ", "))
 	if statePath != "" {
 		fmt.Fprintf(&b, "세션 상태 파일: %s\n", filepath.ToSlash(statePath))
@@ -80,7 +85,7 @@ func formatScopeFlags(scopes []string) string {
 }
 
 func formatPromptContext(activeScopes []string, reminders []Reminder, statements []Statement, events []Event) string {
-	header := "다음은 사용자 공유 기억 저장소(mem4j)에서 현재 프롬프트와 관련해 조회한 기억이다.\n" +
+	header := mem4jPromptContextHeader + "\n" +
 		"현재 프롬프트만 비교해 조회했으므로 현재 작업과 무관한 항목이 포함될 수 있다.\n"
 	return formatPromptBody(header, activeScopes, reminders, statements, events)
 }
