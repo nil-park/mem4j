@@ -414,26 +414,72 @@
     return svg;
   }
 
+  const copyIconShapes = {
+    copy: [
+      ["rect", { x: "9", y: "9", width: "13", height: "13", rx: "2" }],
+      [
+        "path",
+        { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" },
+      ],
+    ],
+    copied: [["path", { d: "M20 6 9 17l-5-5" }]],
+    failed: [
+      ["path", { d: "M18 6 6 18" }],
+      ["path", { d: "M6 6l12 12" }],
+    ],
+  };
+
+  function createCopyIcon(state) {
+    const svgNS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNS, "svg");
+    const attrs = {
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "2",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true",
+      focusable: "false",
+    };
+    for (const [name, value] of Object.entries(attrs))
+      svg.setAttribute(name, value);
+    for (const [tag, shapeAttrs] of copyIconShapes[state]) {
+      const shape = document.createElementNS(svgNS, tag);
+      for (const [name, value] of Object.entries(shapeAttrs))
+        shape.setAttribute(name, value);
+      svg.appendChild(shape);
+    }
+    return svg;
+  }
+
   function createCopySessionButton(sessionId) {
-    const button = createEl("button", "copy-session-btn", "Copy");
+    const button = createEl("button", "copy-session-btn");
     button.type = "button";
-    button.setAttribute("aria-label", "Copy session ID " + sessionId);
+    const setState = (state, title, ariaLabel) => {
+      if (state === "copy") delete button.dataset.state;
+      else button.dataset.state = state;
+      button.title = title;
+      button.setAttribute("aria-label", ariaLabel);
+      button.replaceChildren(createCopyIcon(state));
+    };
+    const reset = () =>
+      setState("copy", "Copy session ID", "Copy session ID " + sessionId);
+    reset();
     let resetTimer = 0;
-    const showResult = (label) => {
-      button.textContent = label;
+    const showResult = (state, label) => {
+      setState(state, label, label);
       clearTimeout(resetTimer);
-      resetTimer = setTimeout(() => {
-        button.textContent = "Copy";
-      }, 1500);
+      resetTimer = setTimeout(reset, 1500);
     };
     button.addEventListener("click", () => {
       if (!navigator.clipboard) {
-        showResult("Failed");
+        showResult("failed", "Failed to copy");
         return;
       }
       navigator.clipboard.writeText(sessionId).then(
-        () => showResult("Copied"),
-        () => showResult("Failed"),
+        () => showResult("copied", "Copied"),
+        () => showResult("failed", "Failed to copy"),
       );
     });
     return button;
@@ -459,36 +505,41 @@
       const logo = createHarnessLogo(session.harness);
       if (logo) badge.appendChild(logo);
       badge.appendChild(createEl("span", "harness-label", session.harness));
+      ribbon.appendChild(badge);
+      const idGroup = createEl("span", "session-id-group");
+      idGroup.appendChild(createEl("span", "session-id", session.sessionId));
+      idGroup.appendChild(createCopySessionButton(session.sessionId));
+      ribbon.appendChild(idGroup);
+      card.appendChild(ribbon);
+      let meta;
       if (session.clickable) {
-        const link = createEl("a", "session-card-link");
+        const link = createEl("a", "session-card-link session-list-meta");
         link.href = "?session=" + encodeURIComponent(session.sessionId);
         link.setAttribute(
           "aria-label",
           "Open " + session.harness + " session " + session.sessionId,
         );
         link.addEventListener("click", (event) => navigate(event, link.href));
-        link.appendChild(badge);
-        ribbon.appendChild(link);
+        meta = link;
       } else {
         card.setAttribute("aria-disabled", "true");
-        ribbon.appendChild(badge);
+        meta = createEl("div", "session-list-meta");
       }
-      ribbon.appendChild(createEl("span", "session-id", session.sessionId));
-      ribbon.appendChild(createCopySessionButton(session.sessionId));
-      card.appendChild(ribbon);
-      const meta = createEl("div", "session-list-meta");
       const pairs = [
         ["Directory", session.dirName || "-", session.cwd],
         ["Model", session.model || "-"],
-        ["Started", formatLocalDateTime(session.startedAt)],
         ["Last", formatLocalDateTime(session.lastAt)],
+        ["Started", formatLocalDateTime(session.startedAt)],
         ["Prompts", "#" + session.promptCount],
       ];
       for (const [label, value, tooltip] of pairs) {
         const pair = createEl("div", "session-list-field");
         pair.appendChild(createEl("span", "meta-label", label));
         const val = createEl("span", "meta-val", value);
-        if (tooltip) val.title = tooltip;
+        if (tooltip) {
+          val.title = tooltip;
+          val.classList.add("session-dir-val");
+        }
         pair.appendChild(val);
         meta.appendChild(pair);
       }
