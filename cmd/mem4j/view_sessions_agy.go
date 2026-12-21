@@ -40,21 +40,25 @@ func agyWorkspacePath(value string) string {
 	return ""
 }
 
-func readAgySessionMetadata(path string) map[string]agySessionMetadata {
-	result := make(map[string]agySessionMetadata)
+func openAgySQLiteReadOnly(path string) (*sql.DB, error) {
 	if _, err := os.Stat(path); err != nil {
-		return result
+		return nil, err
 	}
 	absolute, err := filepath.Abs(path)
 	if err != nil {
-		return result
+		return nil, err
 	}
 	uriPath := filepath.ToSlash(absolute)
 	if !strings.HasPrefix(uriPath, "/") {
 		uriPath = "/" + uriPath
 	}
 	dsn := url.URL{Scheme: "file", Path: uriPath, RawQuery: "mode=ro&_pragma=busy_timeout%28500%29"}
-	db, err := sql.Open("sqlite", dsn.String())
+	return sql.Open("sqlite", dsn.String())
+}
+
+func readAgySessionMetadata(path string) map[string]agySessionMetadata {
+	result := make(map[string]agySessionMetadata)
+	db, err := openAgySQLiteReadOnly(path)
 	if err != nil {
 		return result
 	}
@@ -76,6 +80,22 @@ func readAgySessionMetadata(path string) map[string]agySessionMetadata {
 	return result
 }
 
+func readAgySessionMetadataByID(path, conversationID string) agySessionMetadata {
+	db, err := openAgySQLiteReadOnly(path)
+	if err != nil {
+		return agySessionMetadata{}
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var workspace, parent sql.NullString
+	row := db.QueryRowContext(ctx, `SELECT workspace_uris, parent_conversation_id FROM conversation_summaries WHERE conversation_id = ? LIMIT 1`, conversationID)
+	if row.Scan(&workspace, &parent) != nil {
+		return agySessionMetadata{}
+	}
+	return agySessionMetadata{cwd: agyWorkspacePath(workspace.String), parentID: parent.String}
+}
+
 func scanAgySessions(roots viewSessionRoots, add func(viewSessionEntry)) {
 	metadata := readAgySessionMetadata(roots.AgyDB)
 	dirs, _ := os.ReadDir(roots.AgyBrain)
@@ -88,7 +108,7 @@ func scanAgySessions(roots viewSessionRoots, add func(viewSessionEntry)) {
 		if meta.parentID != "" {
 			continue
 		}
-		entry := viewSessionEntry{Harness: "agy", SessionID: id, CWD: meta.cwd}
+		entry := viewSessionEntry{Harness: "agy", SessionID: id, CWD: meta.cwd, Clickable: true}
 		path := filepath.Join(roots.AgyBrain, id, ".system_generated", "logs", "transcript.jsonl")
 		scanJSONLLines(path, func(line []byte) {
 			var raw struct {

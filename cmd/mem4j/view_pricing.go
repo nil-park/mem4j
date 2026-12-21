@@ -55,6 +55,8 @@ var (
 	priceHaiku55Large = modelPrice{
 		InputPerM: 0.50, CacheWrite5mPerM: 0.625, CacheWrite1hPerM: 1.00, CacheReadPerM: 0.05, OutputPerM: 2.50,
 	}
+	priceGemini4Neon  = modelPrice{InputPerM: 3, CacheReadPerM: 0.15, OutputPerM: 15}
+	priceGeminiHelium = modelPrice{InputPerM: 1.50, CacheReadPerM: 0.075, OutputPerM: 7.50}
 )
 
 const haikuLargePromptThreshold = 100_000
@@ -73,6 +75,10 @@ func lookupModelPrice(model string, promptTokens int, forceOver100K bool) (model
 			return priceHaiku55Large, true
 		}
 		return priceHaiku55Small, true
+	case m == "gemini-4-neon" || strings.HasPrefix(m, "gemini-4-neon-"):
+		return priceGemini4Neon, true
+	case m == "gemini-helium" || strings.HasPrefix(m, "gemini-helium-"):
+		return priceGeminiHelium, true
 	default:
 		return modelPrice{}, false
 	}

@@ -187,9 +187,9 @@
   - 파일 수정 시각과 관계없이 트랜스크립트에 기록된 마지막 활동 시각의 내림차순으로 정렬한다.
   - 하네스마다 세션 ID 리본의 색을 달리하며 디렉터리별로 묶지 않는다.
   - 각 카드에 디렉터리 이름, 모델, 시작 및 마지막 활동 날짜와 시각, 프롬프트 수를 표시한다.
-- Claude Code 카드를 클릭하면 상세 화면으로 이동하고 `Sessions` 링크를 누르면 목록으로 돌아간다.
-  - `agy`와 Codex는 목록에서만 볼 수 있다.
-  - 여러 브라우저 탭에서 서로 다른 Claude Code 세션을 열 수 있다.
+- Claude Code와 `agy` 카드를 클릭하면 상세 화면으로 이동하고 `Sessions` 링크를 누르면 목록으로 돌아간다.
+  - Codex는 목록에서만 볼 수 있다.
+  - 여러 브라우저 탭에서 서로 다른 세션을 열 수 있다.
   - 상세 화면의 상태, SSE, 주입 본문 요청에는 세션 ID를 지정한다.
 - 상세 화면에서는 트랜스크립트와 `~/.config/mem4j/logs/<세션 ID>.jsonl`의 크기를 1초마다 확인한다.
   - 새로 추가된 줄만 읽어 SSE(`/events?session=<세션 ID>`)로 브라우저에 보낸다.
@@ -223,10 +223,20 @@
     - `PostToolUse` 훅 행 자체가 숨겨지는 경우에도 오래된 비동기 결과 버림 행은 표시한다.
   - 타임라인 행의 비용은 해당 행 배지와 같은 글자색으로 표시한다.
   - 판정 행에는 판정 모델이 버린 키와 중복으로 제외한 키를 함께 표시하며, 판정 없이 중복 키만 있으면 훅 행에 표시한다.
+- `agy` 상세 화면은 `transcript.jsonl`, `transcript_full.jsonl`, 훅 로그를 함께 읽는다.
+  - `source`가 `USER_EXPLICIT`인 `USER_INPUT`만 프롬프트로 센다.
+  - 훅 로그에는 턴 번호가 없으므로 훅 행과 주입 본문은 시각이 같거나 앞선 마지막 프롬프트가 속한 턴에 배치한다.
+  - `agy-pre-invocation`의 `duplicate_turn` 건너뜀 행은 숨기고, 매칭 없이 끝난 정상 실행에는 `no match`를 붙인다.
+  - 매칭 키가 있으면 `inject` 행에 최고 점수, 유형별 건수(`R/S/E`), 키 목록을 표시한다.
+  - 주입 본문은 mem4j 헤더로 시작하는 `SYSTEM_SDK` `SYSTEM_MESSAGE`에서 읽는다.
+    - `transcript.jsonl`은 본문을 잘라 기록하므로 `transcript_full.jsonl`의 전문을 우선 사용한다.
+    - 컴팩트한 뒤 다시 주입한 세션 지침은 `SessionStart` 주입 행으로 따로 표시한다.
+  - `CHECKPOINT`는 토큰을 집계하지 않는 `compaction checkpoint` 훅 행으로 표시한다.
 - 비용은 모델별 API 단가표로 추산하며, `judge`는 `judgeCostUsd`를, 신규 `claude-augment-worker`는 `augmentCostUsd`를 그대로 사용한다.
   - 과거 `claude-rewrite-worker` 로그와 `rewrite*` 필드도 `augment` 카테고리로 계속 읽고 `augment` 배지로 표시한다.
     - 이 과거 행에는 100K 초과 `haiku` 단가 추산을 유지한다.
   - 과거 로그의 `cacheCreation` 단일 필드는 1시간 단가로 계산한다.
+  - `agy`가 기록한 `gemini-4-neon`과 `gemini-helium` 응답은 Gemini API 입력, 캐시 읽기, 출력 단가로 추산한다.
   - 단가표에 없는 모델은 토큰 수만 표시하고 비용은 출력하지 않는다.
 
 ## 훅 스모크 테스트

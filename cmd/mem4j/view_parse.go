@@ -39,6 +39,7 @@ type viewItem struct {
 }
 
 type viewStateBuilder struct {
+	harness               string
 	cwd                   string
 	model                 string
 	startedAt             string
@@ -51,6 +52,8 @@ type viewStateBuilder struct {
 	userPromptActiveTurns map[int]bool
 	seenMsgIDs            map[string]bool
 	pendingEnqueues       map[string][]string
+	agyFullBodies         map[int]string
+	agyStepAttach         map[int]int
 	nextSeq               int
 }
 
@@ -60,6 +63,8 @@ func newViewStateBuilder() *viewStateBuilder {
 		userPromptActiveTurns: make(map[int]bool),
 		seenMsgIDs:            make(map[string]bool),
 		pendingEnqueues:       make(map[string][]string),
+		agyFullBodies:         make(map[int]string),
+		agyStepAttach:         make(map[int]int),
 	}
 }
 
@@ -271,6 +276,8 @@ func (b *viewStateBuilder) ingestHookLogLine(line string) bool {
 		e.AugmentTokens = raw.LegacyRewriteTokens
 	}
 	switch e.Event {
+	case "agy-session-start", "agy-pre-invocation":
+		return b.ingestAgyHookLog(e)
 	case "claude-user-prompt":
 		return b.ingestUserPromptHook(e)
 	case "claude-post-tool-use":

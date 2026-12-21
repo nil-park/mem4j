@@ -228,7 +228,15 @@ func computeSummary(items []viewItem) viewSummary {
 }
 
 func buildSnapshot(b *viewStateBuilder, sessionID string) viewSnapshot {
-	mappedPrompts, mappedItems, mappedAttachments := alignViewState(b.prompts, b.items, b.attachments, b.userPromptLogs)
+	var mappedPrompts []viewPrompt
+	var mappedItems []viewItem
+	var mappedAttachments []viewInjectAttachment
+	if b.harness == "agy" {
+		mappedPrompts = b.prompts
+		mappedItems, mappedAttachments = alignAgyState(b.prompts, b.items, b.attachments)
+	} else {
+		mappedPrompts, mappedItems, mappedAttachments = alignViewState(b.prompts, b.items, b.attachments, b.userPromptLogs)
+	}
 	linkedItems := linkInjectAttachments(mappedItems, mappedAttachments, b.userPromptActiveTurns, b.nextSeq)
 	itemsByTurn := make(map[int][]viewItem)
 	maxTurn := 0
