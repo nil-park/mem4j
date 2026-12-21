@@ -1,0 +1,264 @@
+package main
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func writeViewFixture(t *testing.T, path, data string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestViewCommandAndDirBaseName(t *testing.T) {
+	if _, err := parseViewCommand(nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"-session", "id"}, {"id"}} {
+		if _, err := parseViewCommand(args); err == nil {
+			t.Fatalf("accepted %v", args)
+		}
+	}
+	for in, want := range map[string]string{`C:\Git\repo\`: "repo", `/home/repo/`: "repo", `C:/Git/repo`: "repo", `/`: "", `C:\`: "", "": "", "repo": "repo"} {
+		if got := dirBaseName(in); got != want {
+			t.Errorf("dirBaseName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestViewSessionScansClaudeAndCodex(t *testing.T) {
+	root := t.TempDir()
+	roots := viewSessionRoots{ClaudeProjects: filepath.Join(root, "claude"), CodexSessions: filepath.Join(root, "codex")}
+	writeViewFixture(t, filepath.Join(roots.ClaudeProjects, "project", "claude-id.jsonl"), strings.Join([]string{
+		`{"type":"user","timestamp":"2026-12-03T12:00:00+09:00","cwd":"C:\\Git\\repo","message":{"content":"hello"}}`,
+		`{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-03T03:00:01Z","content":"queued"}`,
+		`{"type":"queue-operation","operation":"remove","timestamp":"2026-12-03T03:00:02Z","content":"queued"}`,
+		`{"type":"user","timestamp":"2026-12-03T03:00:03Z","message":{"content":[{"type":"tool_result","content":"` + strings.Repeat("x", 100000) + `"}]}}`,
+		`{"type":"assistant","timestamp":"2026-12-03T03:00:04Z","message":{"model":"claude-test"}}`,
+		`{"type":"ai-title","title":"new title"}`, `{"type":"mode"}`, `{"timestamp":"invalid"}`, `{"type":`,
+	}, "\n"))
+	writeViewFixture(t, filepath.Join(roots.CodexSessions, "2026", "12", "03", "rollout-main.jsonl"), strings.Join([]string{
+		`{"type":"session_meta","timestamp":"2026-12-03T03:00:00Z","payload":{"id":"codex-id","cwd":"/home/repo"}}`,
+		`{"type":"turn_context","timestamp":"2026-12-03T03:00:01Z","payload":{"model":"gpt-test"}}`,
+		`{"type":"event_msg","timestamp":"2026-12-03T03:00:02Z","payload":{"type":"task_started","turn_attribution":{"turn_trigger":"user"}}}`,
+		`{"type":"event_msg","timestamp":"2026-12-03T03:00:05Z","payload":{"type":"task_started","turn_attribution":{"turn_trigger":"agent"}}}`,
+	}, "\n"))
+	writeViewFixture(t, filepath.Join(roots.CodexSessions, "rollout-child.jsonl"), `{"type":"session_meta","timestamp":"2026-12-04T03:00:00Z","payload":{"id":"child","parent_thread_id":"codex-id"}}`)
+	writeViewFixture(t, filepath.Join(roots.ClaudeProjects, "project", "no-time.jsonl"), `{"type":"ai-title"}`)
+	got := scanViewSessions(roots)
+	if len(got) != 2 {
+		t.Fatalf("sessions = %+v", got)
+	}
+	codex, claude := got[0], got[1]
+	if claude.Harness != "claude" || claude.DirName != "repo" || claude.Model != "claude-test" || claude.PromptCount != 2 || !claude.Clickable || claude.StartedAt.Format(time.RFC3339) != "2026-12-03T03:00:00Z" || claude.LastAt.Format(time.RFC3339) != "2026-12-03T03:00:04Z" {
+		t.Fatalf("Claude = %+v", claude)
+	}
+	if codex.SessionID != "codex-id" || codex.DirName != "repo" || codex.Model != "gpt-test" || codex.PromptCount != 1 || codex.Clickable || codex.LastAt.Format(time.RFC3339) != "2026-12-03T03:00:05Z" {
+		t.Fatalf("Codex = %+v", codex)
+	}
+}
+
+func TestViewAgySessionsWAL(t *testing.T) {
+	root := t.TempDir()
+	roots := viewSessionRoots{AgyBrain: filepath.Join(root, "brain"), AgyDB: filepath.Join(root, "conversation_summaries.db")}
+	db, err := sql.Open("sqlite", roots.AgyDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, stmt := range []string{
+		`PRAGMA journal_mode=WAL`,
+		`CREATE TABLE conversation_summaries (conversation_id TEXT, workspace_uris TEXT, parent_conversation_id TEXT, last_modified_time INTEGER)`,
+		`INSERT INTO conversation_summaries VALUES ('main','["file:///c%3A/Git/mem4j"]',NULL,1), ('child','[]','main',2)`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"main", "child", "missing"} {
+		writeViewFixture(t, filepath.Join(roots.AgyBrain, id, ".system_generated", "logs", "transcript.jsonl"), strings.Join([]string{
+			`{"type":"USER_INPUT","source":"USER_EXPLICIT","created_at":"2026-12-03T03:00:00Z"}`,
+			`{"type":"USER_INPUT","source":"OTHER","created_at":"2026-12-03T03:00:01Z"}`,
+			`{"type":"PLANNER_RESPONSE","model":"gemini-test","created_at":"2026-12-03T03:00:02Z"}`,
+		}, "\n"))
+	}
+	if _, err := os.Stat(roots.AgyDB + "-wal"); err != nil {
+		t.Fatalf("WAL: %v", err)
+	}
+	sessions := scanViewSessions(roots)
+	if len(sessions) != 2 || sessions[0].SessionID != "main" || sessions[0].CWD != "c:/Git/mem4j" || sessions[0].DirName != "mem4j" || sessions[0].Model != "gemini-test" || sessions[0].PromptCount != 1 || sessions[1].SessionID != "missing" || sessions[1].CWD != "" {
+		t.Fatalf("agy sessions: %+v", sessions)
+	}
+	roots.AgyDB = filepath.Join(root, "missing.db")
+	if got := scanViewSessions(roots); len(got) != 3 {
+		t.Fatalf("missing db: %+v", got)
+	}
+}
+
+func TestViewSessionLimitAndWatcherEviction(t *testing.T) {
+	root := t.TempDir()
+	baseTime := time.Date(2026, 12, 3, 3, 0, 0, 0, time.UTC)
+	for i := 0; i < 22; i++ {
+		ts := baseTime.Add(time.Duration(i) * time.Minute).Format(time.RFC3339)
+		writeViewFixture(t, filepath.Join(root, "project", fmt.Sprintf("sess-%02d.jsonl", i)), fmt.Sprintf(`{"type":"user","timestamp":%q,"message":{"content":"hi"}}`, ts)+"\n")
+	}
+	vs := newViewServer(viewSessionRoots{ClaudeProjects: root})
+	vs.resolveHookLog = func(_, _ string) (string, bool, error) { return "", false, nil }
+	handler := vs.handler()
+	request := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		return rec
+	}
+	var list struct {
+		Sessions []viewSessionEntry `json:"sessions"`
+	}
+	rec := request("/api/sessions")
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &list) != nil || len(list.Sessions) != 20 {
+		t.Fatalf("list: %d %s", rec.Code, rec.Body.String())
+	}
+	for i, entry := range list.Sessions {
+		wantID := fmt.Sprintf("sess-%02d", 21-i)
+		wantTime := baseTime.Add(time.Duration(21-i) * time.Minute)
+		if entry.SessionID != wantID || !entry.LastAt.Equal(wantTime) {
+			t.Fatalf("session %d = %+v, want %s at %s", i, entry, wantID, wantTime)
+		}
+	}
+
+	for _, path := range []string{"/api/state", "/events", "/api/inject/id", "/api/state?session=..", "/api/state?session=a%2Fb"} {
+		if got := request(path).Code; got != 400 {
+			t.Errorf("%s = %d", path, got)
+		}
+	}
+	for _, path := range []string{"/api/state?session=missing", "/events?session=missing", "/api/inject/id?session=missing", "/api/inject/id?session=sess-00"} {
+		if got := request(path).Code; got != 404 {
+			t.Errorf("%s = %d", path, got)
+		}
+	}
+	for _, id := range []string{"sess-00", "sess-01"} {
+		var snap viewSnapshot
+		rec := request("/api/state?session=" + id)
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &snap) != nil || snap.SessionID != id {
+			t.Fatalf("state %s: %s", id, rec.Body.String())
+		}
+	}
+	active := vs.watchers["sess-00"]
+	ch, _ := active.subscribe()
+	vs.pollWatchers(time.Now().Add(viewWatcherIdleTimeout + time.Second))
+	if len(vs.watchers) != 1 || vs.watchers["sess-00"] != active {
+		t.Fatalf("watchers: %v", vs.watchers)
+	}
+	active.unsubscribe(ch)
+}
+
+func TestViewSessionSpecificInjectAndSSE(t *testing.T) {
+	root := t.TempDir()
+	projects := filepath.Join(root, "projects")
+	for _, id := range []string{"a", "b"} {
+		writeViewFixture(t, filepath.Join(projects, "project", id+".jsonl"),
+			`{"type":"user","timestamp":"2026-12-03T03:00:00Z","message":{"content":"hello"}}`+"\n"+
+				fmt.Sprintf(`{"type":"attachment","uuid":"shared-inject","timestamp":"2026-12-03T03:00:01Z","attachment":{"type":"hook_additional_context","hookEvent":"UserPromptSubmit","content":[%q]}}`, id)+"\n")
+		writeViewFixture(t, filepath.Join(root, id+".jsonl"), `{"ts":"2026-12-03T03:00:01Z","event":"claude-user-prompt","turn":1,"status":"ok"}`+"\n")
+	}
+	vs := newViewServer(viewSessionRoots{ClaudeProjects: projects})
+	vs.resolveHookLog = func(_, id string) (string, bool, error) { return filepath.Join(root, id+".jsonl"), false, nil }
+	h := vs.handler()
+	for _, id := range []string{"a", "b"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/inject/shared-inject?session="+id, nil))
+		if rec.Code != 200 || rec.Body.String() != id {
+			t.Fatalf("inject %s: %d %s", id, rec.Code, rec.Body.String())
+		}
+	}
+	a, b := vs.watchers["a"], vs.watchers["b"]
+	chA, initialA := a.subscribe()
+	defer a.unsubscribe(chA)
+	chB, initialB := b.subscribe()
+	defer b.unsubscribe(chB)
+	for id, payload := range map[string][]byte{"a": initialA, "b": initialB} {
+		var snapshot viewSnapshot
+		if err := json.Unmarshal(payload, &snapshot); err != nil || snapshot.SessionID != id {
+			t.Fatalf("SSE %s: %s", id, payload)
+		}
+	}
+	f, err := os.OpenFile(filepath.Join(projects, "project", "a.jsonl"), os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteString(`{"type":"user","timestamp":"2026-12-03T03:00:02Z","message":{"content":"second"}}` + "\n")
+	if closeErr := f.Close(); err != nil || closeErr != nil {
+		t.Fatalf("append: %v %v", err, closeErr)
+	}
+	vs.pollWatchers(time.Now())
+	select {
+	case payload := <-chA:
+		var snapshot viewSnapshot
+		if err := json.Unmarshal(payload, &snapshot); err != nil || snapshot.SessionID != "a" || len(snapshot.Turns) != 2 {
+			t.Fatalf("SSE update: %s", payload)
+		}
+	default:
+		t.Fatal("missing update for a")
+	}
+	select {
+	case payload := <-chB:
+		t.Fatalf("unexpected update for b: %s", payload)
+	default:
+	}
+}
+
+func TestViewWatcherResolutionDoesNotBlockOtherSessions(t *testing.T) {
+	root := t.TempDir()
+	for _, id := range []string{"slow", "fast"} {
+		writeViewFixture(t, filepath.Join(root, "project", id+".jsonl"), `{"type":"user","timestamp":"2026-12-03T03:00:00Z","message":{"content":"hi"}}`+"\n")
+	}
+	vs := newViewServer(viewSessionRoots{ClaudeProjects: root})
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	vs.resolveHookLog = func(_, id string) (string, bool, error) {
+		if id == "slow" {
+			close(entered)
+			<-release
+		}
+		return "", false, nil
+	}
+	handler := vs.handler()
+	request := func(id string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/state?session="+id, nil))
+		return rec
+	}
+	slow := make(chan *httptest.ResponseRecorder, 1)
+	go func() { slow <- request("slow") }()
+	defer func() {
+		close(release)
+		<-slow
+	}()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("slow resolver did not start")
+	}
+	fast := make(chan *httptest.ResponseRecorder, 1)
+	go func() { fast <- request("fast") }()
+	select {
+	case rec := <-fast:
+		if rec.Code != http.StatusOK {
+			t.Fatalf("fast request: %d %s", rec.Code, rec.Body.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("fast request blocked by slow resolver")
+	}
+}

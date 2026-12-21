@@ -175,14 +175,24 @@
 
 ## 로컬 세션 뷰어(`mem4j view`)
 
-- `mem4j view [-session <세션 ID>]`는 `127.0.0.1`의 빈 포트에 로컬 HTTP 서버를 열고 URL을 출력한다.
+- `mem4j view`는 `127.0.0.1:17474`에 로컬 HTTP 서버를 열고 URL을 출력한다.
   - URL을 출력한 직후 기본 브라우저로 연다.
   - 브라우저를 실행하지 못하면 표준 오류에 한 줄을 출력하고 서버를 계속 실행한다.
-  - 종료 신호를 받을 때까지 실행되며 Claude Code 세션만 지원한다.
-- `-session`을 생략하면 현재 작업 디렉터리를 `~/.claude/projects/` 규칙(비영숫자를 `-`로 치환)으로 인코딩해 수정 시각이 가장 최근인 `*.jsonl`을 고른다.
-  - 해당 폴더가 없으면 상위 디렉터리로 올라가며 찾는다.
-  - 실행 중 같은 프로젝트 폴더에 새 세션이 생기면 보던 세션을 유지하고 화면 상단에 안내를 표시한다.
-- 서버는 트랜스크립트와 `~/.config/mem4j/logs/<세션 ID>.jsonl`의 크기를 1초마다 확인해 새로 추가된 줄만 읽어 SSE(`/events`)로 브라우저에 보낸다.
+  - 종료 신호를 받을 때까지 실행한다.
+- 목록에는 Claude Code, `agy`, Codex의 최근 세션을 최대 20개까지 표시한다.
+  - 각 하네스가 저장한 트랜스크립트를 직접 읽는다.
+  - `agy`는 작업 디렉터리와 부모 세션 ID를 `conversation_summaries.db`에서 읽는다.
+    - SQLite를 읽기 전용으로 열고 WAL에 기록된 변경 사항도 읽는다.
+  - `agy`와 Codex에서 부모 세션 ID가 있는 서브에이전트 세션은 제외한다.
+  - 파일 수정 시각과 관계없이 트랜스크립트에 기록된 마지막 활동 시각의 내림차순으로 정렬한다.
+  - 하네스마다 세션 ID 리본의 색을 달리하며 디렉터리별로 묶지 않는다.
+  - 각 카드에 디렉터리 이름, 모델, 시작 및 마지막 활동 날짜와 시각, 프롬프트 수를 표시한다.
+- Claude Code 카드를 클릭하면 상세 화면으로 이동하고 `Sessions` 링크를 누르면 목록으로 돌아간다.
+  - `agy`와 Codex는 목록에서만 볼 수 있다.
+  - 여러 브라우저 탭에서 서로 다른 Claude Code 세션을 열 수 있다.
+  - 상세 화면의 상태, SSE, 주입 본문 요청에는 세션 ID를 지정한다.
+- 상세 화면에서는 트랜스크립트와 `~/.config/mem4j/logs/<세션 ID>.jsonl`의 크기를 1초마다 확인한다.
+  - 새로 추가된 줄만 읽어 SSE(`/events?session=<세션 ID>`)로 브라우저에 보낸다.
   - 메인 세션 응답은 `message.id` 기준으로 중복을 제거해 한 번만 집계한다.
   - 트랜스크립트에서는 사용자가 직접 입력한 프롬프트와 큐 주입(`queue-operation` `remove`)만 프롬프트로 센다.
     - 요청 중단 표시(`[Request interrupted by user`), `<cross-session-message>` 블록, `<task-notification>` 블록은 제외한다.
@@ -203,7 +213,7 @@
   - 사유가 `peer_prompt`나 `task_notification`인 `skipped` 상태의 `UserPromptSubmit` 훅 행도 표시하지 않는다.
   - 같은 메시지가 연속되는 `PostToolUse` 항목은 하나로 묶어 횟수와 평균 소요 시간을 표시한다.
   - 주입(`inject`) 행의 버튼으로 mem4j가 메인 세션에 실제로 주입한 본문을 펼쳐 볼 수 있다.
-    - 본문은 처음 펼칠 때 `/api/inject/<ID>`로 불러온다.
+    - 본문은 처음 펼칠 때 `/api/inject/<ID>?session=<세션 ID>`로 불러온다.
     - `SessionStart`와 `PostToolUse`는 mem4j `hook_success` 첨부의 `stdout` JSON에서 본문을 읽는다.
     - `UserPromptSubmit`은 `hook_additional_context` 첨부에서 읽는다.
       - 같은 턴에 `skipped`가 아닌 `claude-user-prompt` 로그가 있을 때만 표시한다.

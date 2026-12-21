@@ -27,14 +27,13 @@ type viewTurnGroup struct {
 }
 
 type viewSnapshot struct {
-	SessionID      string          `json:"sessionId"`
-	CWD            string          `json:"cwd"`
-	Model          string          `json:"model"`
-	StartedAt      string          `json:"startedAt"`
-	LastAt         string          `json:"lastAt"`
-	NewerSessionID string          `json:"newerSessionId,omitempty"`
-	Summary        viewSummary     `json:"summary"`
-	Turns          []viewTurnGroup `json:"turns"`
+	SessionID string          `json:"sessionId"`
+	CWD       string          `json:"cwd"`
+	Model     string          `json:"model"`
+	StartedAt string          `json:"startedAt"`
+	LastAt    string          `json:"lastAt"`
+	Summary   viewSummary     `json:"summary"`
+	Turns     []viewTurnGroup `json:"turns"`
 }
 
 // mergeMainItems combines all Category=="main" items in a turn into one item
@@ -228,7 +227,7 @@ func computeSummary(items []viewItem) viewSummary {
 	}
 }
 
-func buildSnapshot(b *viewStateBuilder, sessionID, newerSessionID string) viewSnapshot {
+func buildSnapshot(b *viewStateBuilder, sessionID string) viewSnapshot {
 	mappedPrompts, mappedItems, mappedAttachments := alignViewState(b.prompts, b.items, b.attachments, b.userPromptLogs)
 	linkedItems := linkInjectAttachments(mappedItems, mappedAttachments, b.userPromptActiveTurns, b.nextSeq)
 	itemsByTurn := make(map[int][]viewItem)
@@ -294,13 +293,12 @@ func buildSnapshot(b *viewStateBuilder, sessionID, newerSessionID string) viewSn
 	}
 
 	return viewSnapshot{
-		SessionID:      sessionID,
-		CWD:            b.cwd,
-		Model:          b.model,
-		StartedAt:      b.startedAt,
-		LastAt:         b.lastAt,
-		NewerSessionID: newerSessionID,
-		Summary:        computeSummary(b.items),
-		Turns:          turns,
+		SessionID: sessionID,
+		CWD:       b.cwd,
+		Model:     b.model,
+		StartedAt: b.startedAt,
+		LastAt:    b.lastAt,
+		Summary:   computeSummary(b.items),
+		Turns:     turns,
 	}
 }

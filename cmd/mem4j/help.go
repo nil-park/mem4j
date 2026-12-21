@@ -35,7 +35,7 @@ func rootHelp() string {
 	b.WriteString("mem4j manages shared agent memory in a Neo4j graph.\n\n")
 	b.WriteString("Usage:\n")
 	b.WriteString("  mem4j <resource> <action> [flags]\n")
-	b.WriteString("  mem4j view [-session <id>]\n")
+	b.WriteString("  mem4j view\n")
 	b.WriteString("  mem4j help [resource [action]]\n\n")
 	b.WriteString("Resources:\n")
 	writeHelpItems(&b, resourceHelpItems)

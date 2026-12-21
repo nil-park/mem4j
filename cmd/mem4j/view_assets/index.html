@@ -8,45 +8,67 @@
   </head>
   <body>
     <main class="container">
-      <div id="newer-notice" class="notice hidden" role="status"></div>
-
-      <section class="card header-card" aria-label="Session metadata">
-        <div id="session-meta" class="meta-line">Loading session...</div>
-        <div id="live-status" class="live-pill">
-          <span class="live-dot"></span>
-          <span id="live-label">Connecting</span>
-        </div>
+      <section id="session-list-view" aria-label="Recent sessions">
+        <header class="card list-header">
+          <h1>mem4j view</h1>
+          <span id="session-count" role="status"></span>
+          <button id="refresh-sessions" type="button" class="load-more-btn">
+            Refresh
+          </button>
+        </header>
+        <div id="session-list-error" class="notice hidden" role="alert"></div>
+        <div id="session-list" class="session-list"></div>
       </section>
+      <div id="session-detail-view" class="hidden">
+        <section class="card header-card" aria-label="Session metadata">
+          <a id="back-to-sessions" href="/" class="back-link"
+            >&larr; Sessions</a
+          >
+          <div id="session-meta" class="meta-line">Loading session...</div>
+          <div id="live-status" class="live-pill">
+            <span class="live-dot"></span>
+            <span id="live-label">Connecting</span>
+          </div>
+        </section>
 
-      <section class="card summary-card" aria-label="Token and cost summary">
-        <div class="table-wrap">
-          <table class="summary-table">
-            <thead>
-              <tr>
-                <th class="col-left">Category</th>
-                <th>Input</th>
-                <th>Cache Write (5m)</th>
-                <th>Cache Write (1h)</th>
-                <th>Cache Read</th>
-                <th>Output</th>
-                <th>API price estimate (USD)</th>
-                <th>Latency p50</th>
-                <th>Latency p90</th>
-              </tr>
-            </thead>
-            <tbody id="summary-body"></tbody>
-          </table>
+        <section class="card summary-card" aria-label="Token and cost summary">
+          <div class="table-wrap">
+            <table class="summary-table">
+              <thead>
+                <tr>
+                  <th class="col-left">Category</th>
+                  <th>Input</th>
+                  <th>Cache Write (5m)</th>
+                  <th>Cache Write (1h)</th>
+                  <th>Cache Read</th>
+                  <th>Output</th>
+                  <th>API price estimate (USD)</th>
+                  <th>Latency p50</th>
+                  <th>Latency p90</th>
+                </tr>
+              </thead>
+              <tbody id="summary-body"></tbody>
+            </table>
+          </div>
+          <div class="ratio-bar">
+            <span class="ratio-label">Background / main cost ratio</span>
+            <span id="ratio-value" class="ratio-value">-</span>
+          </div>
+        </section>
+
+        <section
+          id="timeline"
+          class="timeline"
+          aria-label="Prompt timeline"
+        ></section>
+
+        <div id="load-more-wrap" class="load-more-wrap hidden">
+          <button
+            id="load-more-btn"
+            type="button"
+            class="load-more-btn"
+          ></button>
         </div>
-        <div class="ratio-bar">
-          <span class="ratio-label">Background / main cost ratio</span>
-          <span id="ratio-value" class="ratio-value">-</span>
-        </div>
-      </section>
-
-      <section id="timeline" class="timeline" aria-label="Prompt timeline"></section>
-
-      <div id="load-more-wrap" class="load-more-wrap hidden">
-        <button id="load-more-btn" type="button" class="load-more-btn"></button>
       </div>
     </main>
 
