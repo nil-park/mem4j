@@ -231,10 +231,14 @@ func buildSnapshot(b *viewStateBuilder, sessionID string) viewSnapshot {
 	var mappedPrompts []viewPrompt
 	var mappedItems []viewItem
 	var mappedAttachments []viewInjectAttachment
-	if b.harness == "agy" {
+	switch b.harness {
+	case "agy":
 		mappedPrompts = b.prompts
-		mappedItems, mappedAttachments = alignAgyState(b.prompts, b.items, b.attachments)
-	} else {
+		mappedItems, mappedAttachments = alignByTimestamp(b.prompts, b.items, b.attachments)
+	case "codex":
+		mappedPrompts = b.prompts
+		mappedItems, mappedAttachments = alignCodexState(b.prompts, b.items, b.attachments)
+	default:
 		mappedPrompts, mappedItems, mappedAttachments = alignViewState(b.prompts, b.items, b.attachments, b.userPromptLogs)
 	}
 	linkedItems := linkInjectAttachments(mappedItems, mappedAttachments, b.userPromptActiveTurns, b.nextSeq)

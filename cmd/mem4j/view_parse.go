@@ -27,6 +27,7 @@ type viewItem struct {
 	Category   string      `json:"category,omitempty"`
 	Event      string      `json:"event,omitempty"`
 	HookEvent  string      `json:"-"`
+	HookStatus string      `json:"-"`
 	Message    string      `json:"message"`
 	Detail     string      `json:"detail,omitempty"`
 	Tokens     *viewTokens `json:"tokens,omitempty"`
@@ -54,6 +55,8 @@ type viewStateBuilder struct {
 	pendingEnqueues       map[string][]string
 	agyFullBodies         map[int]string
 	agyStepAttach         map[int]int
+	codexTurnModel        string
+	codexPrompts          codexPromptTracker
 	nextSeq               int
 }
 
@@ -276,8 +279,8 @@ func (b *viewStateBuilder) ingestHookLogLine(line string) bool {
 		e.AugmentTokens = raw.LegacyRewriteTokens
 	}
 	switch e.Event {
-	case "agy-session-start", "agy-pre-invocation":
-		return b.ingestAgyHookLog(e)
+	case "agy-session-start", "agy-pre-invocation", "codex-session-start":
+		return b.ingestTimeAlignedHookLog(e)
 	case "claude-user-prompt":
 		return b.ingestUserPromptHook(e)
 	case "claude-post-tool-use":

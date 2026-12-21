@@ -187,8 +187,7 @@
   - 파일 수정 시각과 관계없이 트랜스크립트에 기록된 마지막 활동 시각의 내림차순으로 정렬한다.
   - 하네스마다 세션 ID 리본의 색을 달리하며 디렉터리별로 묶지 않는다.
   - 각 카드에 디렉터리 이름, 모델, 시작 및 마지막 활동 날짜와 시각, 프롬프트 수를 표시한다.
-- Claude Code와 `agy` 카드를 클릭하면 상세 화면으로 이동하고 `Sessions` 링크를 누르면 목록으로 돌아간다.
-  - Codex는 목록에서만 볼 수 있다.
+- Claude Code, `agy`, Codex 카드를 클릭하면 상세 화면으로 이동하고 `Sessions` 링크를 누르면 목록으로 돌아간다.
   - 여러 브라우저 탭에서 서로 다른 세션을 열 수 있다.
   - 상세 화면의 상태, SSE, 주입 본문 요청에는 세션 ID를 지정한다.
 - 상세 화면에서는 트랜스크립트와 `~/.config/mem4j/logs/<세션 ID>.jsonl`의 크기를 1초마다 확인한다.
@@ -232,11 +231,33 @@
     - `transcript.jsonl`은 본문을 잘라 기록하므로 `transcript_full.jsonl`의 전문을 우선 사용한다.
     - 컴팩트한 뒤 다시 주입한 세션 지침은 `SessionStart` 주입 행으로 따로 표시한다.
   - `CHECKPOINT`는 토큰을 집계하지 않는 `compaction checkpoint` 훅 행으로 표시한다.
+- Codex 상세 화면은 `~/.codex/sessions/**/rollout-*-<세션 ID>.jsonl`과 훅 로그를 함께 읽는다.
+  - 파일 첫 줄이 같은 ID의 `session_meta`이고 `parent_thread_id`가 비어 있을 때만 연다.
+    - `guardian` 같은 서브에이전트 세션이 쓴 토큰은 부모 세션 비용에 합산하지 않는다([#17](https://github.com/nil-park/mem4j/issues/17)).
+  - 프롬프트는 `event_msg`/`item_completed`의 `UserMessage`로 세며, 목록의 프롬프트 수도 같은 규칙을 따른다.
+    - 직전 `task_started`의 `turn_trigger`가 `user`이거나 비어 있는(0.177 미만) 턴의 메시지만 센다.
+    - 턴 도중에 추가한 메시지(steering)도 프롬프트로 센다.
+    - `queue` 턴은 피어 메시지로 보고 제외한다([#18](https://github.com/nil-park/mem4j/issues/18)).
+  - 턴의 첫 프롬프트에는 `task_started` 시각을 쓰고, steering 메시지에는 각자의 시각을 쓴다.
+    - Codex는 처음 시작할 때와 재개할 때 모두 턴 안에서 `SessionStart` 주입을 `UserMessage`보다 먼저 기록한다.
+    - 따라서 첫 `SessionStart` 주입도 `agy`처럼 `Prompt #1`에 배치한다([#19](https://github.com/nil-park/mem4j/issues/19)).
+  - 훅 행과 주입 본문은 `agy`와 같은 시각 기준으로 턴에 배치한다.
+    - 훅 로그 시각은 초 단위로 절삭되므로 `ok` 상태의 `codex-session-start` 로그를 주입 메시지와 순서대로 짝짓는다.
+    - 짝지은 훅 행에는 주입 메시지의 밀리초 시각을 부여해 두 행을 항상 같은 턴에 배치한다.
+  - 주입 본문은 mem4j 헤더로 시작하는 `developer` 메시지의 `input_text` 블록에서 읽고, `payload.id`를 주입 ID로 쓴다.
+  - 토큰은 `token_usage_record`를 `response_id` 기준으로 중복을 제거해 집계한다.
+    - 입력 토큰에서 캐시 읽기와 캐시 쓰기를 뺀 값을 비캐시 입력으로 표시한다.
+    - `output_tokens`에 추론 토큰이 이미 포함되어 있으므로 따로 더하지 않는다.
+    - `model`이 없는 0.177 미만 기록은 직전 `turn_context.model`로 단가를 찾는다.
+  - 최상위 `compacted`는 토큰을 집계하지 않는 `compaction checkpoint` 훅 행으로 표시한다.
+    - 같은 지점의 `ContextCompaction` 항목과 `compacted` 안의 토큰 기록은 읽지 않는다.
 - 비용은 모델별 API 단가표로 추산하며, `judge`는 `judgeCostUsd`를, 신규 `claude-augment-worker`는 `augmentCostUsd`를 그대로 사용한다.
   - 과거 `claude-rewrite-worker` 로그와 `rewrite*` 필드도 `augment` 카테고리로 계속 읽고 `augment` 배지로 표시한다.
     - 이 과거 행에는 100K 초과 `haiku` 단가 추산을 유지한다.
   - 과거 로그의 `cacheCreation` 단일 필드는 1시간 단가로 계산한다.
   - `agy`가 기록한 `gemini-4-neon`과 `gemini-helium` 응답은 Gemini API 입력, 캐시 읽기, 출력 단가로 추산한다.
+  - Codex가 기록한 `gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-6.1-terra`, `gpt-6-luna` 응답은 OpenAI API 단가로 추산한다.
+    - 입력이 272K 토큰을 넘는 요청에는 입력, 캐시 읽기, 출력 전체에 장문 컨텍스트 단가를 적용한다.
   - 단가표에 없는 모델은 토큰 수만 표시하고 비용은 출력하지 않는다.
 
 ## 훅 스모크 테스트

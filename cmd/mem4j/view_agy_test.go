@@ -233,7 +233,7 @@ func TestViewAgyHookLogAlignment(t *testing.T) {
 func TestViewAgyOutOfOrderPromptsAndZeroTokens(t *testing.T) {
 	prompts := []viewPrompt{{Turn: 1, Timestamp: "2026-12-03T03:00:10Z"}, {Turn: 2, Timestamp: "2026-12-03T03:00:05Z"}}
 	items := []viewItem{{Turn: -1, Timestamp: "2026-12-03T03:00:07Z"}, {Turn: -1, Timestamp: "2026-12-03T03:00:12Z"}, {Turn: -1, Timestamp: "2026-12-03T03:00:01Z"}}
-	got, _ := alignAgyState(prompts, items, nil)
+	got, _ := alignByTimestamp(prompts, items, nil)
 	if got[0].Turn != 2 || got[1].Turn != 1 || got[2].Turn != 0 {
 		t.Fatalf("turns = %d %d %d", got[0].Turn, got[1].Turn, got[2].Turn)
 	}
@@ -278,7 +278,7 @@ func TestViewAgyServerRouting(t *testing.T) {
 		writeViewFixture(t, filepath.Join(logs, "transcript.jsonl"), agyUserInput(t, 0, "2026-12-03T03:00:00Z", "hi")+"\n"+agySDKMessage(t, 1, "2026-12-03T03:00:01Z", "PreInvocation", body, true)+"\n")
 		writeViewFixture(t, filepath.Join(logs, "transcript_full.jsonl"), agySDKMessage(t, 1, "2026-12-03T03:00:01Z", "PreInvocation", body, false)+"\n")
 	}
-	writeViewFixture(t, filepath.Join(roots.CodexSessions, "rollout-codex.jsonl"), `{"type":"session_meta","timestamp":"2026-12-03T03:00:00Z","payload":{"id":"codex-id"}}`)
+	writeViewFixture(t, filepath.Join(roots.CodexSessions, "rollout-2026-12-03T03-00-00-codex-id.jsonl"), `{"type":"session_meta","timestamp":"2026-12-03T03:00:00Z","payload":{"id":"codex-id","cwd":"C:/Git/codex"}}`+"\n")
 	hookLog := filepath.Join(root, "agy-main.jsonl")
 	writeViewFixture(t, hookLog, `{"ts":"2026-12-03T03:00:01Z","event":"agy-pre-invocation","status":"ok","matchedKeys":["statement:s1"],"durationMs":10}`+"\n")
 
@@ -301,7 +301,7 @@ func TestViewAgyServerRouting(t *testing.T) {
 	for _, s := range list.Sessions {
 		clickable[s.SessionID] = s.Clickable
 	}
-	if len(clickable) != 2 || !clickable["agy-main"] || clickable["codex-id"] {
+	if len(clickable) != 2 || !clickable["agy-main"] || !clickable["codex-id"] {
 		t.Fatalf("sessions = %+v", list.Sessions)
 	}
 
@@ -316,9 +316,11 @@ func TestViewAgyServerRouting(t *testing.T) {
 	if rec := request("/api/inject/agy-step-1?session=agy-main"); rec.Code != http.StatusOK || rec.Body.String() != body {
 		t.Fatalf("inject = %d %q", rec.Code, rec.Body.String())
 	}
-	for _, id := range []string{"agy-child", "codex-id"} {
-		if rec := request("/api/state?session=" + id); rec.Code != http.StatusNotFound {
-			t.Errorf("%s state = %d", id, rec.Code)
-		}
+	if rec := request("/api/state?session=agy-child"); rec.Code != http.StatusNotFound {
+		t.Errorf("agy-child state = %d", rec.Code)
+	}
+	var codexSnap viewSnapshot
+	if rec := request("/api/state?session=codex-id"); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &codexSnap) != nil || codexSnap.SessionID != "codex-id" || codexSnap.CWD != "C:/Git/codex" {
+		t.Errorf("codex-id state = %d %s", rec.Code, rec.Body.String())
 	}
 }
