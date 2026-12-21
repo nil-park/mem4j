@@ -29,7 +29,7 @@ func TestViewTurnAlignmentCancelledPromptGap(t *testing.T) {
 		b.ingestHookLogLine(line)
 	}
 
-	snap := buildSnapshot(b, "sess-gap", "")
+	snap := buildSnapshot(b, "sess-gap")
 	if len(snap.Turns) != 2 {
 		t.Fatalf("turns = %d, want 2: %+v", len(snap.Turns), snap.Turns)
 	}
@@ -86,7 +86,7 @@ func TestViewTurnAlignmentQueuedPromptUsesEnqueueTime(t *testing.T) {
 		b.ingestHookLogLine(line)
 	}
 
-	snap := buildSnapshot(b, "sess-queued", "")
+	snap := buildSnapshot(b, "sess-queued")
 	want := map[int]struct{ text, kind, hookTS string }{
 		1: {"first prompt", "user", "2026-12-05T10:00:05Z"},
 		2: {"queued old form", "queued", "2026-12-05T10:00:30Z"},
@@ -140,7 +140,7 @@ func TestViewTurnAlignmentQueuedDuplicateTextAndNonUserEnqueue(t *testing.T) {
 		b.ingestHookLogLine(line)
 	}
 
-	snap := buildSnapshot(b, "sess-queued-dup", "")
+	snap := buildSnapshot(b, "sess-queued-dup")
 	if len(snap.Turns) != 2 {
 		t.Fatalf("turns = %d, want 2: %+v", len(snap.Turns), snap.Turns)
 	}
@@ -187,7 +187,7 @@ func TestViewTurnAlignmentSkipsCancelledPromptLog(t *testing.T) {
 		b.ingestHookLogLine(line)
 	}
 
-	snap := buildSnapshot(b, "sess-cancelled-log", "")
+	snap := buildSnapshot(b, "sess-cancelled-log")
 	if len(snap.Turns) != 2 {
 		t.Fatalf("turns = %d, want 2: %+v", len(snap.Turns), snap.Turns)
 	}
@@ -247,7 +247,7 @@ func TestViewTurnAlignmentOldPeerPromptLogsAttachToPreviousTurn(t *testing.T) {
 		b.ingestHookLogLine(line)
 	}
 
-	snap := buildSnapshot(b, "sess-old-peer", "")
+	snap := buildSnapshot(b, "sess-old-peer")
 	if len(snap.Turns) != 2 {
 		t.Fatalf("turns = %d, want 2 (turns 3 and 1): %+v", len(snap.Turns), snap.Turns)
 	}
@@ -310,7 +310,7 @@ func TestViewTurnAlignmentFallbackWithoutLogsAndPrePromptRows(t *testing.T) {
 		b.ingestHookLogLine(line)
 	}
 
-	snap := buildSnapshot(b, "sess-fallback", "")
+	snap := buildSnapshot(b, "sess-fallback")
 	byTurn := make(map[int]viewTurnGroup)
 	for _, g := range snap.Turns {
 		byTurn[g.Turn] = g

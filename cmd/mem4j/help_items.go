@@ -14,7 +14,7 @@ var resourceHelpItems = []helpItem{
 	{"event", "Manage timestamped history linked to entities with embedding recall"},
 	{"graph", "Run read-only Cypher queries against the Neo4j graph"},
 	{"hook", "Handle Claude Code, agy, and Codex CLI hook events"},
-	{"view", "Serve a local live web view of a Claude Code session's mem4j activity"},
+	{"view", "List recent Claude Code, agy, and Codex sessions and view Claude Code sessions live"},
 }
 
 var actionHelpItems = map[string][]helpItem{

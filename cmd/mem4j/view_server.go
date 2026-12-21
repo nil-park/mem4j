@@ -4,10 +4,9 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
-	"fmt"
 	"io/fs"
+	"maps"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 )
@@ -15,28 +14,17 @@ import (
 //go:embed view_assets/*
 var viewAssetsFS embed.FS
 
-type viewServer struct {
-	session          resolvedViewSession
-	transcriptTailer *lineTailer
-	hookLogTailer    *lineTailer
+const viewWatcherIdleTimeout = 5 * time.Minute
 
-	mu             sync.RWMutex
-	builder        *viewStateBuilder
-	newerSessionID string
-	cachedJSON     []byte
-	clients        map[chan []byte]struct{}
+type viewServer struct {
+	roots          viewSessionRoots
+	resolveHookLog func(string, string) (string, bool, error)
+	mu             sync.Mutex
+	watchers       map[string]*viewWatcher
 }
 
-func newViewServer(session resolvedViewSession) *viewServer {
-	s := &viewServer{
-		session:          session,
-		transcriptTailer: newLineTailer(session.TranscriptPath),
-		hookLogTailer:    newLineTailer(session.HookLogPath),
-		builder:          newViewStateBuilder(),
-		clients:          make(map[chan []byte]struct{}),
-	}
-	s.rebuildLocked()
-	return s
+func newViewServer(roots viewSessionRoots) *viewServer {
+	return &viewServer{roots: roots, resolveHookLog: resolveHookLogPath, watchers: make(map[string]*viewWatcher)}
 }
 
 func (s *viewServer) runPoller(ctx context.Context, interval time.Duration) {
@@ -46,182 +34,96 @@ func (s *viewServer) runPoller(ctx context.Context, interval time.Duration) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
-			s.pollOnce()
+		case now := <-ticker.C:
+			s.pollWatchers(now)
 		}
 	}
 }
 
-func (s *viewServer) pollOnce() bool {
-	trLines, trReset, _ := s.transcriptTailer.readAppendedLines()
-	logLines, logReset, _ := s.hookLogTailer.readAppendedLines()
-	latestSID := latestSessionIDInProjectDir(s.session.ProjectDir)
-
+func (s *viewServer) pollWatchers(now time.Time) {
 	s.mu.Lock()
-	changed := false
-	if trReset || logReset {
-		s.builder = newViewStateBuilder()
-		s.transcriptTailer = newLineTailer(s.session.TranscriptPath)
-		s.hookLogTailer = newLineTailer(s.session.HookLogPath)
-		trLines, _, _ = s.transcriptTailer.readAppendedLines()
-		logLines, _, _ = s.hookLogTailer.readAppendedLines()
-		changed = true
-	}
-	for _, line := range trLines {
-		if s.builder.ingestTranscriptLine(line) {
-			changed = true
-		}
-	}
-	for _, line := range logLines {
-		if s.builder.ingestHookLogLine(line) {
-			changed = true
-		}
-	}
-	if latestSID != "" && latestSID != s.session.SessionID && latestSID != s.newerSessionID {
-		s.newerSessionID = latestSID
-		changed = true
-	}
-
-	var payload []byte
-	var subscribers []chan []byte
-	if changed {
-		s.rebuildLocked()
-		payload = s.cachedJSON
-		subscribers = make([]chan []byte, 0, len(s.clients))
-		for ch := range s.clients {
-			subscribers = append(subscribers, ch)
-		}
-	}
+	watchers := maps.Clone(s.watchers)
 	s.mu.Unlock()
-
-	for _, ch := range subscribers {
-		select {
-		case ch <- payload:
-		default:
-			select {
-			case <-ch:
-			default:
-			}
-			select {
-			case ch <- payload:
-			default:
+	active := make([]*viewWatcher, 0, len(watchers))
+	for id, watcher := range watchers {
+		hasSubscribers := watcher.hasSubscribers()
+		s.mu.Lock()
+		if s.watchers[id] == watcher {
+			if hasSubscribers {
+				if now.After(watcher.lastUsed) {
+					watcher.lastUsed = now
+				}
+				active = append(active, watcher)
+			} else if now.Sub(watcher.lastUsed) >= viewWatcherIdleTimeout {
+				delete(s.watchers, id)
 			}
 		}
+		s.mu.Unlock()
 	}
-	return changed
-}
-
-func (s *viewServer) rebuildLocked() {
-	snap := buildSnapshot(s.builder, s.session.SessionID, s.newerSessionID)
-	data, err := json.Marshal(snap)
-	if err == nil {
-		s.cachedJSON = data
+	for _, watcher := range active {
+		watcher.pollOnce()
 	}
 }
 
-func (s *viewServer) currentPayload() []byte {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.cachedJSON
-}
-
-func (s *viewServer) subscribe() (chan []byte, []byte) {
-	ch := make(chan []byte, 1)
+func (s *viewServer) watcherForRequest(w http.ResponseWriter, r *http.Request) *viewWatcher {
+	id := r.URL.Query().Get("session")
+	if !validViewSessionID(id) {
+		http.Error(w, "missing or invalid session", http.StatusBadRequest)
+		return nil
+	}
 	s.mu.Lock()
-	s.clients[ch] = struct{}{}
-	initial := s.cachedJSON
+	watcher := s.watchers[id]
+	if watcher == nil {
+		s.mu.Unlock()
+		session, err := findClaudeSessionByID(s.roots.ClaudeProjects, id)
+		if err != nil {
+			http.NotFound(w, r)
+			return nil
+		}
+		session.HookLogPath, _, err = s.resolveHookLog("", id)
+		if err != nil {
+			http.Error(w, "resolve hook log: "+err.Error(), http.StatusInternalServerError)
+			return nil
+		}
+		candidate := newViewWatcher(session)
+		s.mu.Lock()
+		watcher = s.watchers[id]
+		if watcher == nil {
+			watcher = candidate
+			s.watchers[id] = watcher
+		}
+	}
+	watcher.lastUsed = time.Now()
 	s.mu.Unlock()
-	return ch, initial
-}
-
-func (s *viewServer) unsubscribe(ch chan []byte) {
-	s.mu.Lock()
-	delete(s.clients, ch)
-	s.mu.Unlock()
+	if !watcher.hasSubscribers() {
+		watcher.pollOnce()
+	}
+	return watcher
 }
 
 func (s *viewServer) handler() http.Handler {
 	mux := http.NewServeMux()
 	assets, _ := fs.Sub(viewAssetsFS, "view_assets")
-	fileServer := http.FileServer(http.FS(assets))
-
-	mux.HandleFunc("/api/state", s.handleState)
-	mux.HandleFunc("/api/inject/", s.handleInject)
-	mux.HandleFunc("/events", s.handleEvents)
-	mux.Handle("/", fileServer)
+	mux.HandleFunc("GET /api/sessions", s.handleSessions)
+	mux.HandleFunc("GET /api/state", s.withWatcher((*viewWatcher).handleState))
+	mux.HandleFunc("GET /api/inject/", s.withWatcher((*viewWatcher).handleInject))
+	mux.HandleFunc("GET /events", s.withWatcher((*viewWatcher).handleEvents))
+	mux.Handle("GET /", http.FileServer(http.FS(assets)))
 	return mux
 }
 
-func (s *viewServer) handleState(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(s.currentPayload())
-}
-
-func (s *viewServer) handleInject(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	id := strings.TrimPrefix(r.URL.Path, "/api/inject/")
-	if id == "" || strings.Contains(id, "/") {
-		http.NotFound(w, r)
-		return
-	}
-	s.mu.RLock()
-	body, ok := s.builder.injectBody(id)
-	s.mu.RUnlock()
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write([]byte(body))
-}
-
-func (s *viewServer) handleEvents(w http.ResponseWriter, r *http.Request) {
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-
-	ch, initial := s.subscribe()
-	defer s.unsubscribe(ch)
-
-	if err := writeSSEState(w, initial); err != nil {
-		return
-	}
-	flusher.Flush()
-
-	heartbeat := time.NewTicker(15 * time.Second)
-	defer heartbeat.Stop()
-
-	for {
-		select {
-		case <-r.Context().Done():
-			return
-		case payload := <-ch:
-			if err := writeSSEState(w, payload); err != nil {
-				return
-			}
-			flusher.Flush()
-		case <-heartbeat.C:
-			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
-				return
-			}
-			flusher.Flush()
+func (s *viewServer) withWatcher(handle func(*viewWatcher, http.ResponseWriter, *http.Request)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if watcher := s.watcherForRequest(w, r); watcher != nil {
+			handle(watcher, w, r)
 		}
 	}
 }
 
-func writeSSEState(w http.ResponseWriter, payload []byte) error {
-	if _, err := fmt.Fprintf(w, "event: state\ndata: %s\n\n", payload); err != nil {
-		return err
-	}
-	return nil
+func (s *viewServer) handleSessions(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(struct {
+		Sessions []viewSessionEntry `json:"sessions"`
+	}{scanViewSessions(s.roots)})
 }

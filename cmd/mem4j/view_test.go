@@ -13,61 +13,6 @@ import (
 	"time"
 )
 
-func TestEncodeClaudeProjectPathAndParentFallback(t *testing.T) {
-	cases := []struct {
-		in   string
-		want string
-	}{
-		{`C:\Git\claude-workflow-kit`, "C--Git-claude-workflow-kit"},
-		{`C:\Git\claude-workflow-kit\`, "C--Git-claude-workflow-kit"},
-		{"/home/user/repo", "-home-user-repo"},
-		{"/home/user/repo/", "-home-user-repo"},
-		{"/home/user/my.repo_1", "-home-user-my-repo-1"},
-	}
-	for _, tc := range cases {
-		if got := encodeClaudeProjectPath(tc.in); got != tc.want {
-			t.Errorf("encodeClaudeProjectPath(%q) = %q, want %q", tc.in, got, tc.want)
-		}
-	}
-
-	root := t.TempDir()
-	parentDir := filepath.Join(root, "repo")
-	childDir := filepath.Join(parentDir, "sub", "deep")
-	projectsRoot := filepath.Join(root, "projects")
-	projFolder := filepath.Join(projectsRoot, encodeClaudeProjectPath(parentDir))
-	if err := os.MkdirAll(projFolder, 0o700); err != nil {
-		t.Fatal(err)
-	}
-
-	older := filepath.Join(projFolder, "sess-old.jsonl")
-	newer := filepath.Join(projFolder, "sess-new.jsonl")
-	if err := os.WriteFile(older, []byte("{}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(newer, []byte("{}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	now := time.Now()
-	_ = os.Chtimes(older, now.Add(-10*time.Minute), now.Add(-10*time.Minute))
-	_ = os.Chtimes(newer, now, now)
-
-	got, err := findLatestSessionInDir(projectsRoot, childDir)
-	if err != nil {
-		t.Fatalf("findLatestSessionInDir failed: %v", err)
-	}
-	if got.SessionID != "sess-new" || got.TranscriptPath != newer || got.ProjectDir != projFolder {
-		t.Fatalf("unexpected resolved session: %+v", got)
-	}
-
-	byID, err := findSessionByID(projectsRoot, childDir, "sess-old")
-	if err != nil || byID.TranscriptPath != older || byID.ProjectDir != projFolder {
-		t.Fatalf("findSessionByID unexpected: got=%+v err=%v", byID, err)
-	}
-	if _, err := findSessionByID(projectsRoot, childDir, "missing-session"); err == nil || !strings.Contains(err.Error(), "missing-session") {
-		t.Fatalf("expected error naming missing-session, got %v", err)
-	}
-}
-
 func TestViewParsingDedupAndPricing(t *testing.T) {
 	b := newViewStateBuilder()
 
@@ -105,7 +50,7 @@ func TestViewParsingDedupAndPricing(t *testing.T) {
 		b.ingestHookLogLine(line)
 	}
 
-	snap := buildSnapshot(b, "sess-1", "")
+	snap := buildSnapshot(b, "sess-1")
 	if snap.CWD != `C:\Git\repo` || snap.Model != "claude-opus-5-5" {
 		t.Fatalf("unexpected meta: cwd=%q model=%q", snap.CWD, snap.Model)
 	}
@@ -165,7 +110,7 @@ func TestUnknownModelLeavesCostEmpty(t *testing.T) {
 	}
 	b := newViewStateBuilder()
 	b.ingestTranscriptLine(`{"type":"assistant","timestamp":"2026-12-03T12:00:05Z","message":{"id":"m1","model":"custom-model","usage":{"input_tokens":500,"output_tokens":100}}}`)
-	snap := buildSnapshot(b, "s", "")
+	snap := buildSnapshot(b, "s")
 	if snap.Summary.Rows[0].Tokens.Input != 500 || snap.Summary.Rows[0].CostUSD != nil {
 		t.Fatalf("expected tokens present and cost nil for unknown model, got %+v", snap.Summary.Rows[0])
 	}
@@ -294,7 +239,7 @@ func TestViewInjectAttachmentParsingAndLinking(t *testing.T) {
 		b.ingestHookLogLine(line)
 	}
 
-	snap := buildSnapshot(b, "sess-1", "")
+	snap := buildSnapshot(b, "sess-1")
 	rawSnap, err := json.Marshal(snap)
 	if err != nil {
 		t.Fatalf("marshal snapshot: %v", err)
@@ -367,7 +312,7 @@ func TestViewInjectKeyFiltering(t *testing.T) {
 		b.ingestHookLogLine(line)
 	}
 
-	snap := buildSnapshot(b, "sess-filter", "")
+	snap := buildSnapshot(b, "sess-filter")
 	injectByTurn := make(map[int][]viewItem)
 	for _, g := range snap.Turns {
 		for _, it := range g.Items {
@@ -409,7 +354,7 @@ func TestViewJudgeAndHookDroppedKeyMessages(t *testing.T) {
 		b.ingestHookLogLine(line)
 	}
 
-	snap := buildSnapshot(b, "sess-drop", "")
+	snap := buildSnapshot(b, "sess-drop")
 	byTurn := make(map[int][]viewItem)
 	for _, g := range snap.Turns {
 		byTurn[g.Turn] = g.Items
@@ -473,7 +418,7 @@ func TestViewMergeMainItems(t *testing.T) {
 	b.ingestHookLogLine(`{"ts":"2026-12-03T12:00:01Z","event":"claude-user-prompt","turn":1,"status":"ok","durationMs":10}`)
 	b.ingestHookLogLine(`{"ts":"2026-12-03T12:01:01Z","event":"claude-user-prompt","turn":2,"status":"ok","durationMs":10}`)
 
-	snap := buildSnapshot(b, "sess-merge", "")
+	snap := buildSnapshot(b, "sess-merge")
 	byTurn := make(map[int][]viewItem)
 	for _, g := range snap.Turns {
 		byTurn[g.Turn] = g.Items
@@ -551,7 +496,7 @@ func TestViewHideInactiveHookRows(t *testing.T) {
 		b.ingestHookLogLine(line)
 	}
 
-	snap := buildSnapshot(b, "sess-hide", "")
+	snap := buildSnapshot(b, "sess-hide")
 	byTurn := make(map[int][]viewItem)
 	for _, g := range snap.Turns {
 		byTurn[g.Turn] = g.Items
@@ -617,7 +562,7 @@ func TestViewSkipsInterruptedPromptLines(t *testing.T) {
 		t.Fatalf("second prompt = %+v, want turn=2 text=second prompt", b.prompts[1])
 	}
 
-	snap := buildSnapshot(b, "sess-interrupt", "")
+	snap := buildSnapshot(b, "sess-interrupt")
 	var turn2 *viewTurnGroup
 	for i := range snap.Turns {
 		if snap.Turns[i].Turn == 2 {
@@ -645,7 +590,7 @@ func TestViewInjectRowModes(t *testing.T) {
 	b.ingestTranscriptLine(`{"type":"user","timestamp":"2026-12-04T00:01:00Z","message":{"content":"turn 2"}}`)
 	b.ingestTranscriptLine(`{"type":"attachment","uuid":"att-post-unlinked","timestamp":"2026-12-04T00:01:01Z","attachment":{"type":"hook_success","hookEvent":"PostToolUse","command":"mem4j hook claude-post-tool-use","stdout":"{\"hookSpecificOutput\":{\"additionalContext\":\"async body\"}}"}}`)
 
-	snap := buildSnapshot(b, "sess-inject-mode", "")
+	snap := buildSnapshot(b, "sess-inject-mode")
 	byTurn := make(map[int][]viewItem)
 	for _, g := range snap.Turns {
 		byTurn[g.Turn] = g.Items
@@ -700,7 +645,7 @@ func TestViewDistillDisplayNames(t *testing.T) {
 		b.ingestHookLogLine(line)
 	}
 
-	snap := buildSnapshot(b, "sess-distill", "")
+	snap := buildSnapshot(b, "sess-distill")
 
 	var distillRow *viewCategoryRow
 	for i := range snap.Summary.Rows {
@@ -761,7 +706,7 @@ func TestViewAugmentLegacyAndNewLogs(t *testing.T) {
 		b.ingestHookLogLine(line)
 	}
 
-	snap := buildSnapshot(b, "sess-augment-compat", "")
+	snap := buildSnapshot(b, "sess-augment-compat")
 
 	var augRow *viewCategoryRow
 	for i := range snap.Summary.Rows {
@@ -858,7 +803,11 @@ func TestLineTailerOffsetsAndPartialLines(t *testing.T) {
 }
 
 func TestViewServerEndpointsAndSSE(t *testing.T) {
-	dir := t.TempDir()
+	root := t.TempDir()
+	dir := filepath.Join(root, "project")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
 	trPath := filepath.Join(dir, "sess-1.jsonl")
 	logPath := filepath.Join(dir, "sess-1-log.jsonl")
 	_ = os.WriteFile(trPath, []byte(
@@ -867,13 +816,8 @@ func TestViewServerEndpointsAndSSE(t *testing.T) {
 	), 0o600)
 	_ = os.WriteFile(logPath, []byte(`{"ts":"2026-12-03T12:00:01Z","event":"claude-user-prompt","turn":1,"status":"ok","durationMs":10}`+"\n"), 0o600)
 
-	vs := newViewServer(resolvedViewSession{
-		SessionID:      "sess-1",
-		TranscriptPath: trPath,
-		ProjectDir:     dir,
-		HookLogPath:    logPath,
-	})
-	vs.pollOnce()
+	vs := newViewServer(viewSessionRoots{ClaudeProjects: root})
+	vs.resolveHookLog = func(_, _ string) (string, bool, error) { return logPath, false, nil }
 
 	h := vs.handler()
 
@@ -884,14 +828,14 @@ func TestViewServerEndpointsAndSSE(t *testing.T) {
 	}
 
 	recState := httptest.NewRecorder()
-	h.ServeHTTP(recState, httptest.NewRequest(http.MethodGet, "/api/state", nil))
+	h.ServeHTTP(recState, httptest.NewRequest(http.MethodGet, "/api/state?session=sess-1", nil))
 	var snap viewSnapshot
 	if err := json.Unmarshal(recState.Body.Bytes(), &snap); err != nil || snap.SessionID != "sess-1" || len(snap.Turns) != 1 {
 		t.Fatalf("GET /api/state unexpected: err=%v snap=%+v", err, snap)
 	}
 
 	recInject := httptest.NewRecorder()
-	h.ServeHTTP(recInject, httptest.NewRequest(http.MethodGet, "/api/inject/inj-1", nil))
+	h.ServeHTTP(recInject, httptest.NewRequest(http.MethodGet, "/api/inject/inj-1?session=sess-1", nil))
 	if recInject.Code != http.StatusOK {
 		t.Fatalf("GET /api/inject/inj-1 code = %d, want 200", recInject.Code)
 	}
@@ -906,13 +850,13 @@ func TestViewServerEndpointsAndSSE(t *testing.T) {
 	}
 
 	recMissing := httptest.NewRecorder()
-	h.ServeHTTP(recMissing, httptest.NewRequest(http.MethodGet, "/api/inject/does-not-exist", nil))
+	h.ServeHTTP(recMissing, httptest.NewRequest(http.MethodGet, "/api/inject/does-not-exist?session=sess-1", nil))
 	if recMissing.Code != http.StatusNotFound {
 		t.Fatalf("GET /api/inject/does-not-exist code = %d, want 404", recMissing.Code)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	req := httptest.NewRequest(http.MethodGet, "/events", nil).WithContext(ctx)
+	req := httptest.NewRequest(http.MethodGet, "/events?session=sess-1", nil).WithContext(ctx)
 	recSSE := httptest.NewRecorder()
 	done := make(chan struct{})
 	go func() {
@@ -936,7 +880,7 @@ func TestViewPromptAsyncInjectAndStaleAsyncRows(t *testing.T) {
 	// PostToolUse with status=ok and no injected keys (hook row hidden), but with a stale async recall entry.
 	b.ingestHookLogLine(`{"ts":"2026-12-07T00:00:03Z","event":"claude-post-tool-use","turn":1,"status":"ok","reason":"stale_async_recall","toolName":"Bash","staleAsyncRecalls":[{"turn":0,"query":"old tool query","keys":["statement:s-stale2"]}],"durationMs":5}`)
 
-	snap := buildSnapshot(b, "sess-view-async", "")
+	snap := buildSnapshot(b, "sess-view-async")
 	if len(snap.Turns) != 1 {
 		t.Fatalf("turns = %d, want 1", len(snap.Turns))
 	}

@@ -6,8 +6,10 @@
   --border-light: #e5e7eb;
   --text: #1f2328;
   --text-muted: #59636e;
-  --mono: ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, Menlo, monospace;
-  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", sans-serif;
+  --mono:
+    ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, Menlo, monospace;
+  --sans:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", sans-serif;
   --cost-green: #1a7f37;
   --cost-warn: #9a6700;
   --cost-high: #cf222e;
@@ -420,4 +422,135 @@ body {
 
 .load-more-btn:hover {
   background: var(--surface-muted);
+}
+
+#session-list-view,
+#session-detail-view {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.list-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 18px 24px;
+}
+
+.list-header h1 {
+  font-size: 26px;
+  margin: 0;
+  flex: 1;
+}
+
+#session-count {
+  color: var(--text-muted);
+}
+
+.session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.session-card {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  cursor: default;
+}
+
+a.session-card {
+  cursor: pointer;
+}
+
+a.session-card:hover,
+a.session-card:focus-visible {
+  border-color: #d97757;
+  box-shadow: 0 2px 8px #d9775726;
+}
+
+.session-ribbon {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 10px 24px;
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.ribbon-claude {
+  background: #fdf0eb;
+  color: #a64628;
+}
+
+.ribbon-claude .harness-logo {
+  color: #d97757;
+}
+
+.ribbon-agy {
+  background: #ebf3ff;
+  color: #1558b8;
+}
+
+.ribbon-agy .harness-logo {
+  color: #3186ff;
+}
+
+.ribbon-codex {
+  background: #e7f6f2;
+  color: #0b6e56;
+}
+
+.ribbon-codex .harness-logo {
+  color: #10a37f;
+}
+
+.harness-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.harness-logo {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  display: block;
+}
+
+.harness-label {
+  font-weight: 700;
+}
+
+.session-list-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 36px;
+  padding: 18px 24px;
+}
+
+.session-list-field {
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.session-list-field .meta-label {
+  font-size: 16px;
+}
+
+.back-link {
+  color: var(--badge-main-color);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.back-link:hover {
+  text-decoration: underline;
 }

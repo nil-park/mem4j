@@ -14,56 +14,31 @@ import (
 	"time"
 )
 
+const viewListenAddr = "127.0.0.1:17474"
+
 func parseViewCommand(args []string) (parsedCommand, error) {
 	fs := flag.NewFlagSet("view", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	sessionID := fs.String("session", "", "Claude Code session ID (defaults to latest session in current directory)")
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	sid := *sessionID
 	return parsedCommand{
 		execNoStore: func(stdout, stderr io.Writer) error {
-			return runViewCommand(sid, stdout, stderr)
+			return runViewCommand(stdout, stderr)
 		},
 	}, nil
 }
 
-func runViewCommand(sessionID string, stdout, stderr io.Writer) error {
-	projectsRoot, err := defaultClaudeProjectsDir()
+func runViewCommand(stdout, stderr io.Writer) error {
+	roots, err := defaultViewSessionRoots()
 	if err != nil {
 		return err
 	}
-	cwd, err := os.Getwd()
+	vs := newViewServer(roots)
+
+	ln, err := net.Listen("tcp", viewListenAddr)
 	if err != nil {
-		return fmt.Errorf("resolve working directory: %w", err)
-	}
-
-	var resolved resolvedViewSession
-	if sessionID != "" {
-		resolved, err = findSessionByID(projectsRoot, cwd, sessionID)
-		if err != nil {
-			return err
-		}
-	} else {
-		resolved, err = findLatestSessionInDir(projectsRoot, cwd)
-		if err != nil {
-			return err
-		}
-	}
-
-	hookLogPath, _, err := resolveHookLogPath("", resolved.SessionID)
-	if err != nil {
-		return err
-	}
-	resolved.HookLogPath = hookLogPath
-
-	vs := newViewServer(resolved)
-	vs.pollOnce()
-
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return fmt.Errorf("listen on 127.0.0.1:0: %w", err)
+		return fmt.Errorf("listen on %s: %w", viewListenAddr, err)
 	}
 	defer ln.Close()
 
@@ -75,13 +50,11 @@ func runViewCommand(sessionID string, stdout, stderr io.Writer) error {
 	srv := &http.Server{
 		Handler:           vs.handler(),
 		ReadHeaderTimeout: 5 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
 
-	url := fmt.Sprintf("http://%s", ln.Addr().String())
+	url := "http://" + viewListenAddr
 	fmt.Fprintf(stdout, "%s\n", url)
-	if stderr != nil {
-		fmt.Fprintf(stderr, "mem4j view: session %s\n", resolved.SessionID)
-	}
 
 	errCh := make(chan error, 1)
 	go func() {
