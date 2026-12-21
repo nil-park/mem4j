@@ -414,6 +414,31 @@
     return svg;
   }
 
+  function createCopySessionButton(sessionId) {
+    const button = createEl("button", "copy-session-btn", "Copy");
+    button.type = "button";
+    button.setAttribute("aria-label", "Copy session ID " + sessionId);
+    let resetTimer = 0;
+    const showResult = (label) => {
+      button.textContent = label;
+      clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => {
+        button.textContent = "Copy";
+      }, 1500);
+    };
+    button.addEventListener("click", () => {
+      if (!navigator.clipboard) {
+        showResult("Failed");
+        return;
+      }
+      navigator.clipboard.writeText(sessionId).then(
+        () => showResult("Copied"),
+        () => showResult("Failed"),
+      );
+    });
+    return button;
+  }
+
   function renderSessionList(sessions) {
     sessionListEl.replaceChildren();
     sessionCountEl.textContent =
@@ -425,16 +450,7 @@
       return;
     }
     for (const session of sessions) {
-      const card = createEl(
-        session.clickable ? "a" : "article",
-        "card session-card",
-      );
-      if (session.clickable) {
-        card.href = "?session=" + encodeURIComponent(session.sessionId);
-        card.addEventListener("click", (event) => navigate(event, card.href));
-      } else {
-        card.setAttribute("aria-disabled", "true");
-      }
+      const card = createEl("article", "card session-card");
       const ribbon = createEl(
         "div",
         "session-ribbon ribbon-" + session.harness,
@@ -443,8 +459,22 @@
       const logo = createHarnessLogo(session.harness);
       if (logo) badge.appendChild(logo);
       badge.appendChild(createEl("span", "harness-label", session.harness));
-      ribbon.appendChild(badge);
+      if (session.clickable) {
+        const link = createEl("a", "session-card-link");
+        link.href = "?session=" + encodeURIComponent(session.sessionId);
+        link.setAttribute(
+          "aria-label",
+          "Open " + session.harness + " session " + session.sessionId,
+        );
+        link.addEventListener("click", (event) => navigate(event, link.href));
+        link.appendChild(badge);
+        ribbon.appendChild(link);
+      } else {
+        card.setAttribute("aria-disabled", "true");
+        ribbon.appendChild(badge);
+      }
       ribbon.appendChild(createEl("span", "session-id", session.sessionId));
+      ribbon.appendChild(createCopySessionButton(session.sessionId));
       card.appendChild(ribbon);
       const meta = createEl("div", "session-list-meta");
       const pairs = [
