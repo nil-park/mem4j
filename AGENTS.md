@@ -7,7 +7,7 @@
 ## 필독 문서
 
 - [README.md](README.md): 전체 개요와 문서 목록을 담고 있으므로 가장 먼저 읽는다.
-- [docs/architecture/mem4j-key-ideas.md](docs/architecture/mem4j-key-ideas.md): 최상위 설계 문서이며 사용자 확인 없이 수정하지 않는다.
+- [docs/architecture/key-ideas.md](docs/architecture/key-ideas.md): 최상위 설계 문서이며 사용자 확인 없이 수정하지 않는다.
 - [docs/setup/agent-docs.md](docs/setup/agent-docs.md): Claude Code, agy, Codex의 공식 문서와 원문 조회 방법을 안내한다.
   - 훅 처리 코드, `internal/claudecli/`의 `claude -p` 호출 또는 `AGENTS.md`를 고치기 전에 해당하는 원문을 읽는다.
 

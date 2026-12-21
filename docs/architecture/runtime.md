@@ -1,6 +1,6 @@
 # mem4j 실행 구조
 
-`mem4j`가 실행 시점에 기억을 전달하고 기록하며 정정하는 구조다. 최상위 설계는 [mem4j 핵심 아이디어](mem4j-key-ideas.md)를, 그래프 스키마와 기억 구성은 [mem4j 기억 그래프](mem4j-memory-graph.md)를 따른다.
+`mem4j`가 실행 시점에 기억을 전달하고 기록하며 정정하는 구조다. 최상위 설계는 [mem4j 핵심 아이디어](key-ideas.md)를, 그래프 스키마와 기억 구성은 [mem4j 기억 그래프](memory-graph.md)를 따른다.
 
 ## 역할
 

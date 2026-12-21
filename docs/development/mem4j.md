@@ -1,6 +1,6 @@
 # mem4j 개발
 
-이 문서는 `mem4j`의 개발 전제와 플랫폼 제약을 정리한다. 아키텍처는 [mem4j 기억 그래프](../architecture/mem4j-memory-graph.md)와 [mem4j 실행 구조](../architecture/mem4j-runtime.md)에서 다룬다.
+이 문서는 `mem4j`의 개발 전제와 플랫폼 제약을 정리한다. 아키텍처는 [mem4j 기억 그래프](../architecture/memory-graph.md)와 [mem4j 실행 구조](../architecture/runtime.md)에서 다룬다.
 
 ## 환경별 접근 방식
 
@@ -54,7 +54,7 @@
   - 공용 `hook.log`는 5MB를 넘으면 `hook.log.1`로 교체하며, 세션별 로그 파일에는 회전과 크기 상한을 적용하지 않는다.
     - 로그 쓰기가 실패해도 훅 동작은 중단하지 않는다.
   - 이벤트, 턴 번호, 필터 통과 여부, 활성 스코프, 매칭 키 목록, 최고 유사도 점수, 소요 시간, 오류를 남겨 `threshold` 조정 근거로 사용한다.
-    - 프롬프트 길이 필터 기준은 [실행 구조 문서](../architecture/mem4j-runtime.md#훅-연동과-로컬-설정)를 참고한다.
+    - 프롬프트 길이 필터 기준은 [실행 구조 문서](../architecture/runtime.md#훅-연동과-로컬-설정)를 참고한다.
 - 타임아웃과 장애 허용
   - `mem4j hook`은 그래프 저장소 연결과 회상(임베딩 포함)에 10초 타임아웃을 적용해, 외부 API가 지연되더라도 세션 입력 대기가 길어지지 않게 제한한다.
     - Claude Code 프롬프트 훅의 판정 모델 호출은 이 타임아웃과 별도로 20초 타임아웃을 적용하므로, 최대 대기 시간은 두 타임아웃을 더한 약 30초다.
@@ -151,7 +151,7 @@
 
 ## 워커 세션 분기
 
-- 아래 전제는 [워커 세션 분기 실험](../experiments/mem4j-worker-fork-cache.md)의 측정 결과에 근거한다.
+- 아래 전제는 [워커 세션 분기 실험](../experiments/worker-fork-cache.md)의 측정 결과에 근거한다.
 - 워커는 `claude -p --resume <메인 세션 ID> --fork-session`으로 메인 세션을 분기해 실행한다.
   - 메인 세션과 같은 모델로 실행하면 메인 세션의 프롬프트 캐시를 읽는다.
   - 모델을 바꾸면 캐시가 무효화된다.

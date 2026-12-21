@@ -120,7 +120,7 @@ tail -n 20 ~/.config/mem4j/hook.log
 
 ## Neo4j Aura 콘솔에서 조회
 
-- Aura 콘솔 `Queries` 탭의 Saved Cypher 업로드 기능으로 [mem4j-aura-queries.csv](mem4j-aura-queries.csv)를 올려 사용한다.
+- Aura 콘솔 `Queries` 탭의 Saved Cypher 업로드 기능으로 [aura-queries.csv](aura-queries.csv)를 올려 사용한다.
 - 업로드하면 `mem4j` 폴더 아래에 아래 여덟 쿼리가 등록된다.
   - `전체 스코프 노드 보기`: 등록된 모든 `Scope` 노드를 이름순으로 조회한다.
   - `듀오 세션 지침 표로 보기`: 특정 스코프에 연결된 `Instruction`을 표로 출력한다.

@@ -41,9 +41,9 @@ make install
 
 ### 아키텍처
 
-- [docs/architecture/mem4j-key-ideas.md](docs/architecture/mem4j-key-ideas.md): 백그라운드 워커와 훅 주입 중심의 최상위 설계 아이디어
-- [docs/architecture/mem4j-memory-graph.md](docs/architecture/mem4j-memory-graph.md): Neo4j 그래프 스키마와 기억 구성
-- [docs/architecture/mem4j-runtime.md](docs/architecture/mem4j-runtime.md): 조회, 훅 연동, 백그라운드 워커 실행 구조
+- [docs/architecture/key-ideas.md](docs/architecture/key-ideas.md): 백그라운드 워커와 훅 주입 중심의 최상위 설계 아이디어
+- [docs/architecture/memory-graph.md](docs/architecture/memory-graph.md): Neo4j 그래프 스키마와 기억 구성
+- [docs/architecture/runtime.md](docs/architecture/runtime.md): 조회, 훅 연동, 백그라운드 워커 실행 구조
 
 ### 개발·운영·설정
 
@@ -55,5 +55,5 @@ make install
 
 ### 실험 기록
 
-- [docs/experiments/mem4j-prompt-hook-source.md](docs/experiments/mem4j-prompt-hook-source.md): 프롬프트 훅 입력 출처 확인
-- [docs/experiments/mem4j-worker-fork-cache.md](docs/experiments/mem4j-worker-fork-cache.md): 워커 세션 분기와 프롬프트 캐시 재사용 측정
+- [docs/experiments/prompt-hook-source.md](docs/experiments/prompt-hook-source.md): 프롬프트 훅 입력 출처 확인
+- [docs/experiments/worker-fork-cache.md](docs/experiments/worker-fork-cache.md): 워커 세션 분기와 프롬프트 캐시 재사용 측정
