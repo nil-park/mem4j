@@ -130,6 +130,9 @@ func TestViewSessionLimitAndWatcherEviction(t *testing.T) {
 	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &list) != nil || len(list.Sessions) != 20 {
 		t.Fatalf("list: %d %s", rec.Code, rec.Body.String())
 	}
+	if icon := request("/agy-icon.png"); icon.Code != http.StatusOK || !strings.HasPrefix(icon.Header().Get("Content-Type"), "image/png") || icon.Body.Len() == 0 {
+		t.Fatalf("agy icon: %d %q %d bytes", icon.Code, icon.Header().Get("Content-Type"), icon.Body.Len())
+	}
 	for i, entry := range list.Sessions {
 		wantID := fmt.Sprintf("sess-%02d", 21-i)
 		wantTime := baseTime.Add(time.Duration(21-i) * time.Minute)
