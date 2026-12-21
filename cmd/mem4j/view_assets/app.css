@@ -495,6 +495,13 @@ body {
   outline-color: #3186ff;
 }
 
+.session-card:has(.ribbon-codex):has(.session-card-link):hover,
+.session-card:has(.ribbon-codex):has(.session-card-link:focus-visible) {
+  border-color: #10a37f;
+  box-shadow: 0 2px 8px #10a37f26;
+  outline-color: #10a37f;
+}
+
 .session-ribbon {
   display: flex;
   align-items: center;

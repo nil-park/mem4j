@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,17 +66,27 @@ func findViewSessionByID(roots viewSessionRoots, sessionID string) (resolvedView
 	if session, err := findClaudeSessionByID(roots.ClaudeProjects, sessionID); err == nil {
 		return session, nil
 	}
+	if session, ok := findAgySessionByID(roots, sessionID); ok {
+		return session, nil
+	}
+	if session, ok := findCodexSessionByID(roots.CodexSessions, sessionID); ok {
+		return session, nil
+	}
+	return resolvedViewSession{}, fmt.Errorf("session %q not found", sessionID)
+}
+
+func findAgySessionByID(roots viewSessionRoots, sessionID string) (resolvedViewSession, bool) {
 	if roots.AgyBrain == "" {
-		return resolvedViewSession{}, fmt.Errorf("session %q not found", sessionID)
+		return resolvedViewSession{}, false
 	}
 	logsDir := filepath.Join(roots.AgyBrain, sessionID, ".system_generated", "logs")
 	path := filepath.Join(logsDir, "transcript.jsonl")
 	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
-		return resolvedViewSession{}, fmt.Errorf("session %q not found", sessionID)
+		return resolvedViewSession{}, false
 	}
 	meta := readAgySessionMetadataByID(roots.AgyDB, sessionID)
 	if meta.parentID != "" {
-		return resolvedViewSession{}, fmt.Errorf("agy session %q is a subagent", sessionID)
+		return resolvedViewSession{}, false
 	}
 	return resolvedViewSession{
 		SessionID:          sessionID,
@@ -82,5 +94,43 @@ func findViewSessionByID(roots viewSessionRoots, sessionID string) (resolvedView
 		TranscriptPath:     path,
 		FullTranscriptPath: filepath.Join(logsDir, "transcript_full.jsonl"),
 		CWD:                meta.cwd,
-	}, nil
+	}, true
+}
+
+// findCodexSessionByID finds rollout-*-<id>.jsonl and accepts it only when its
+// first line is the session_meta of a main session with the same ID.
+func findCodexSessionByID(root, sessionID string) (resolvedViewSession, bool) {
+	if root == "" {
+		return resolvedViewSession{}, false
+	}
+	suffix := "-" + sessionID + ".jsonl"
+	var found resolvedViewSession
+	ok := false
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() || !strings.HasPrefix(d.Name(), "rollout-") || !strings.HasSuffix(d.Name(), suffix) {
+			return nil
+		}
+		meta, valid := readCodexSessionMeta(path)
+		if !valid || meta.Payload.ID != sessionID || meta.Payload.ParentThreadID != "" {
+			return nil
+		}
+		found = resolvedViewSession{SessionID: sessionID, Harness: "codex", TranscriptPath: path, CWD: strings.TrimSpace(meta.Payload.CWD)}
+		ok = true
+		return fs.SkipAll
+	})
+	return found, ok
+}
+
+func readCodexSessionMeta(path string) (codexRolloutLine, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return codexRolloutLine{}, false
+	}
+	defer f.Close()
+	line, err := bufio.NewReader(f).ReadBytes('\n')
+	if err != nil && len(line) == 0 {
+		return codexRolloutLine{}, false
+	}
+	raw, ok := parseCodexRolloutLine(line)
+	return raw, ok && raw.Type == "session_meta"
 }

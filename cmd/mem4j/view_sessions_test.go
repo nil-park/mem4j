@@ -54,7 +54,12 @@ func TestViewSessionScansClaudeAndCodex(t *testing.T) {
 		`{"type":"session_meta","timestamp":"2026-12-03T03:00:00Z","payload":{"id":"codex-id","cwd":"/home/repo"}}`,
 		`{"type":"turn_context","timestamp":"2026-12-03T03:00:01Z","payload":{"model":"gpt-test"}}`,
 		`{"type":"event_msg","timestamp":"2026-12-03T03:00:02Z","payload":{"type":"task_started","turn_attribution":{"turn_trigger":"user"}}}`,
-		`{"type":"event_msg","timestamp":"2026-12-03T03:00:05Z","payload":{"type":"task_started","turn_attribution":{"turn_trigger":"agent"}}}`,
+		`{"type":"event_msg","timestamp":"2026-12-03T03:00:02Z","payload":{"type":"item_completed","item":{"type":"UserMessage","content":[{"type":"text","text":"first"}]}}}`,
+		`{"type":"event_msg","timestamp":"2026-12-03T03:00:03Z","payload":{"type":"item_completed","item":{"type":"UserMessage","content":[{"type":"text","text":"steer"}]}}}`,
+		`{"type":"event_msg","timestamp":"2026-12-03T03:00:03Z","payload":{"type":"item_completed","item":{"type":"UserMessage","content":[{"type":"text","text":" "}]}}}`,
+		`{"type":"token_usage_record","timestamp":"2026-12-03T03:00:04Z","payload":{"response_id":"r1","model":"gpt-record","usage":{"input_tokens":10,"output_tokens":1}}}`,
+		`{"type":"event_msg","timestamp":"2026-12-03T03:00:05Z","payload":{"type":"task_started","turn_attribution":{"turn_trigger":"queue"}}}`,
+		`{"type":"event_msg","timestamp":"2026-12-03T03:00:05Z","payload":{"type":"item_completed","item":{"type":"UserMessage","content":[{"type":"text","text":"peer"}]}}}`,
 	}, "\n"))
 	writeViewFixture(t, filepath.Join(roots.CodexSessions, "rollout-child.jsonl"), `{"type":"session_meta","timestamp":"2026-12-04T03:00:00Z","payload":{"id":"child","parent_thread_id":"codex-id"}}`)
 	writeViewFixture(t, filepath.Join(roots.ClaudeProjects, "project", "no-time.jsonl"), `{"type":"ai-title"}`)
@@ -66,7 +71,7 @@ func TestViewSessionScansClaudeAndCodex(t *testing.T) {
 	if claude.Harness != "claude" || claude.DirName != "repo" || claude.Model != "claude-test" || claude.PromptCount != 2 || !claude.Clickable || claude.StartedAt.Format(time.RFC3339) != "2026-12-03T03:00:00Z" || claude.LastAt.Format(time.RFC3339) != "2026-12-03T03:00:04Z" {
 		t.Fatalf("Claude = %+v", claude)
 	}
-	if codex.SessionID != "codex-id" || codex.DirName != "repo" || codex.Model != "gpt-test" || codex.PromptCount != 1 || codex.Clickable || codex.LastAt.Format(time.RFC3339) != "2026-12-03T03:00:05Z" {
+	if codex.SessionID != "codex-id" || codex.DirName != "repo" || codex.Model != "gpt-record" || codex.PromptCount != 2 || !codex.Clickable || codex.LastAt.Format(time.RFC3339) != "2026-12-03T03:00:05Z" {
 		t.Fatalf("Codex = %+v", codex)
 	}
 }

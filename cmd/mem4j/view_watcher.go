@@ -70,8 +70,11 @@ func (s *viewWatcher) pollOnce() bool {
 		changed = true
 	}
 	ingestTranscript := s.builder.ingestTranscriptLine
-	if s.builder.harness == "agy" {
+	switch s.builder.harness {
+	case "agy":
 		ingestTranscript = s.builder.ingestAgyTranscriptLine
+	case "codex":
+		ingestTranscript = s.builder.ingestCodexTranscriptLine
 	}
 	for _, line := range fullLines {
 		if s.builder.ingestAgyFullTranscriptLine(line) {

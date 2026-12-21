@@ -2,13 +2,12 @@ package main
 
 import (
 	"fmt"
-	"slices"
-	"sort"
 	"strings"
-	"time"
 )
 
-func (b *viewStateBuilder) ingestAgyHookLog(e hookLogEntry) bool {
+// ingestTimeAlignedHookLog records agy and Codex hook rows. Their logs carry no
+// turn number, so the rows keep Turn -1 until alignByTimestamp places them.
+func (b *viewStateBuilder) ingestTimeAlignedHookLog(e hookLogEntry) bool {
 	name := "SessionStart hook"
 	var extras []string
 	if e.Event == "agy-pre-invocation" {
@@ -31,6 +30,7 @@ func (b *viewStateBuilder) ingestAgyHookLog(e hookLogEntry) bool {
 		Badge:      "hook",
 		Mode:       "sync",
 		Event:      e.Event,
+		HookStatus: e.Status,
 		Message:    formatHookStatusWithExtra(name, e.Status, e.Reason, strings.Join(extras, ", "), e.DurationMs),
 		DurationMs: e.DurationMs,
 	})
@@ -73,44 +73,4 @@ func formatAgyRecallMessage(e hookLogEntry) string {
 		msg += " (" + strings.Join(details, ", ") + ")"
 	}
 	return msg + " [" + strings.Join(e.MatchedKeys, ", ") + "]"
-}
-
-// alignAgyState assigns hook log rows and mem4j attachments (Turn -1) to the
-// last prompt created at or before their time. agy hook logs carry no turn
-// number, and a prompt queued during a turn is written to the transcript after
-// the recall it triggered.
-func alignAgyState(prompts []viewPrompt, items []viewItem, attachments []viewInjectAttachment) ([]viewItem, []viewInjectAttachment) {
-	type promptTime struct {
-		turn int
-		at   time.Time
-	}
-	times := make([]promptTime, 0, len(prompts))
-	for _, p := range prompts {
-		if t, ok := parseViewTimestamp(p.Timestamp); ok {
-			times = append(times, promptTime{turn: p.Turn, at: t})
-		}
-	}
-	slices.SortStableFunc(times, func(a, b promptTime) int { return a.at.Compare(b.at) })
-	turnAt := func(turn int, ts string) int {
-		if turn >= 0 {
-			return turn
-		}
-		if t, ok := parseViewTimestamp(ts); ok {
-			if n := sort.Search(len(times), func(k int) bool { return times[k].at.After(t) }); n > 0 {
-				return times[n-1].turn
-			}
-		}
-		return 0
-	}
-	outItems := make([]viewItem, len(items))
-	for i, it := range items {
-		it.Turn = turnAt(it.Turn, it.Timestamp)
-		outItems[i] = it
-	}
-	outAtts := make([]viewInjectAttachment, len(attachments))
-	for i, att := range attachments {
-		att.Turn = turnAt(att.Turn, att.Timestamp)
-		outAtts[i] = att
-	}
-	return outItems, outAtts
 }

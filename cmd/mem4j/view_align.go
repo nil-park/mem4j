@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"sort"
 	"time"
 )
 
@@ -113,4 +114,44 @@ func alignViewState(
 	}
 
 	return mappedPrompts, mappedItems, mappedAttachments
+}
+
+// alignByTimestamp assigns hook log rows and mem4j attachments (Turn -1) to the
+// last prompt created at or before their time. agy and Codex hook logs carry
+// no turn number, and an agy prompt queued during a turn is written to the
+// transcript after the recall it triggered.
+func alignByTimestamp(prompts []viewPrompt, items []viewItem, attachments []viewInjectAttachment) ([]viewItem, []viewInjectAttachment) {
+	type promptTime struct {
+		turn int
+		at   time.Time
+	}
+	times := make([]promptTime, 0, len(prompts))
+	for _, p := range prompts {
+		if t, ok := parseViewTimestamp(p.Timestamp); ok {
+			times = append(times, promptTime{turn: p.Turn, at: t})
+		}
+	}
+	slices.SortStableFunc(times, func(a, b promptTime) int { return a.at.Compare(b.at) })
+	turnAt := func(turn int, ts string) int {
+		if turn >= 0 {
+			return turn
+		}
+		if t, ok := parseViewTimestamp(ts); ok {
+			if n := sort.Search(len(times), func(k int) bool { return times[k].at.After(t) }); n > 0 {
+				return times[n-1].turn
+			}
+		}
+		return 0
+	}
+	outItems := make([]viewItem, len(items))
+	for i, it := range items {
+		it.Turn = turnAt(it.Turn, it.Timestamp)
+		outItems[i] = it
+	}
+	outAtts := make([]viewInjectAttachment, len(attachments))
+	for i, att := range attachments {
+		att.Turn = turnAt(att.Turn, att.Timestamp)
+		outAtts[i] = att
+	}
+	return outItems, outAtts
 }
