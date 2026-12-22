@@ -30,20 +30,25 @@ func TestShouldRecallPrompt(t *testing.T) {
 
 func TestResolveConfiguredScopeSets(t *testing.T) {
 	cfg := hookConfig{
-		Scopes: []string{"박광석", "kwang@NilPark-A520M-K"},
-		Workspaces: map[string][]string{
-			"C:/Git/claude-workflow-kit": {"claude-workflow-kit 리포지토리"},
+		Default: dirConfig{Scopes: []string{"박광석", "kwang@NilPark-A520M-K"}},
+		Dirs: map[string]dirConfig{
+			"C:/Git/claude-workflow-kit": {Scopes: []string{"claude-workflow-kit 리포지토리"}},
 		},
 	}
 
-	got, excl := resolveConfiguredScopeSets(cfg, []string{`C:\Git\claude-workflow-kit\mem4j`})
+	got, excl := resolveConfiguredScopeSets(cfg, []string{`C:\Git\claude-workflow-kit`})
 	want := []string{"claude-workflow-kit 리포지토리", "kwang@NilPark-A520M-K", "박광석"}
 	if !slices.Equal(got, want) || len(excl) != 0 {
-		t.Fatalf("subdir match = (%v, %v), want (%v, nil)", got, excl, want)
+		t.Fatalf("exact match = (%v, %v), want (%v, nil)", got, excl, want)
+	}
+
+	wantBase := []string{"kwang@NilPark-A520M-K", "박광석"}
+	gotSub, exclSub := resolveConfiguredScopeSets(cfg, []string{`C:\Git\claude-workflow-kit\mem4j`})
+	if !slices.Equal(gotSub, wantBase) || len(exclSub) != 0 {
+		t.Fatalf("subdir must not match: got (%v, %v), want (%v, nil)", gotSub, exclSub, wantBase)
 	}
 
 	gotSibling, exclSibling := resolveConfiguredScopeSets(cfg, []string{`C:\Git\claude-workflow-kit-2`})
-	wantBase := []string{"kwang@NilPark-A520M-K", "박광석"}
 	if !slices.Equal(gotSibling, wantBase) || len(exclSibling) != 0 {
 		t.Fatalf("sibling prefix must not match: got (%v, %v), want (%v, nil)", gotSibling, exclSibling, wantBase)
 	}

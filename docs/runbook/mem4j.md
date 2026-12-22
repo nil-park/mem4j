@@ -100,19 +100,22 @@ Codex CLI의 `/hooks`에서 명령을 검토하고 신뢰한 뒤 새 세션을 �
 
 ## 훅 동작 확인과 로그 점검
 
-- 훅은 `~/.config/mem4j/config.json`에서 기본 스코프, 워크스페이스 스코프, 기본 `Entity` 매핑을 읽는다.
+- 훅은 `~/.config/mem4j/config.json`에서 기본 설정과 디렉터리별 `scopes`, `entities` 매핑을 읽는다.
   - 특정 디렉터리에서 기본 스코프를 빼려면 이름 앞에 `-`를 붙인다.
-  - `workspaceEntities`에 등록된 디렉터리만 `Statement`와 `Event` 검색 대상을 제한한다.
+  - `entities`를 지정한 항목만 `Statement`와 `Event` 검색 대상을 제한한다.
+  - 세부 규칙은 [실행 구조 문서](../architecture/runtime.md#훅-연동과-로컬-설정)를 따른다.
 
 ```json
 {
-  "scopes": ["<사용자>", "<계정>@<호스트>"],
-  "workspaces": {
-    "C:/Git/mem4j": ["mem4j 리포지토리", "GitHub 리포지토리"],
-    "C:/Git/other-domain": ["-<사용자>"]
+  "default": {
+    "scopes": ["<사용자>", "<계정>@<호스트>"]
   },
-  "workspaceEntities": {
-    "C:/Git/other-domain": ["other-domain"]
+  "C:/Git/mem4j": {
+    "scopes": ["mem4j 리포지토리", "GitHub 리포지토리"]
+  },
+  "C:/Git/other-domain": {
+    "scopes": ["-<사용자>"],
+    "entities": ["other-domain"]
   }
 }
 ```

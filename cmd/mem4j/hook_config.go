@@ -3,17 +3,23 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 )
 
+type dirConfig struct {
+	Scopes   []string
+	Entities []string
+}
+
 type hookConfig struct {
-	Scopes            []string            `json:"scopes"`
-	Workspaces        map[string][]string `json:"workspaces"`
-	WorkspaceEntities map[string][]string `json:"workspaceEntities,omitempty"`
-	Memory            *bool               `json:"memory,omitempty"`
+	Default dirConfig
+	Dirs    map[string]dirConfig
+	Memory  *bool
 }
 
 func (c hookConfig) memoryEnabled() bool {
@@ -82,11 +88,95 @@ func loadHookConfig(path string) (hookConfig, error) {
 	if err != nil {
 		return hookConfig{}, fmt.Errorf("read hook config %s: %w", path, err)
 	}
-	var cfg hookConfig
-	if err := json.Unmarshal(raw, &cfg); err != nil {
+	return parseHookConfig(raw, path)
+}
+
+func parseHookConfig(raw []byte, path string) (hookConfig, error) {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil {
 		return hookConfig{}, fmt.Errorf("parse hook config %s: %w", path, err)
 	}
+	var cfg hookConfig
+	seenDirs := make(map[string]string)
+	for _, key := range slices.Sorted(maps.Keys(top)) {
+		val := top[key]
+		if key == "default" {
+			dc, mem, err := parseDirConfig(val, key, path, true)
+			if err != nil {
+				return hookConfig{}, err
+			}
+			cfg.Default = dc
+			cfg.Memory = mem
+			continue
+		}
+		if !isConfigDirPath(key) {
+			return hookConfig{}, fmt.Errorf("parse hook config %s: unknown top-level key %q", path, key)
+		}
+		norm := normalizeDirPath(key)
+		if prev, dup := seenDirs[norm]; dup {
+			return hookConfig{}, fmt.Errorf("parse hook config %s: duplicate directory keys %q and %q", path, prev, key)
+		}
+		seenDirs[norm] = key
+		dc, _, err := parseDirConfig(val, key, path, false)
+		if err != nil {
+			return hookConfig{}, err
+		}
+		if cfg.Dirs == nil {
+			cfg.Dirs = make(map[string]dirConfig)
+		}
+		cfg.Dirs[key] = dc
+	}
 	return cfg, nil
+}
+
+func parseDirConfig(raw json.RawMessage, parentKey, path string, allowMemory bool) (dirConfig, *bool, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return dirConfig{}, nil, fmt.Errorf("parse hook config %s: key %q: %w", path, parentKey, err)
+	}
+	var dc dirConfig
+	var memory *bool
+	for _, key := range slices.Sorted(maps.Keys(fields)) {
+		val := fields[key]
+		switch key {
+		case "scopes":
+			if err := json.Unmarshal(val, &dc.Scopes); err != nil {
+				return dirConfig{}, nil, fmt.Errorf("parse hook config %s: key %q.%s: %w", path, parentKey, key, err)
+			}
+		case "entities":
+			if err := json.Unmarshal(val, &dc.Entities); err != nil {
+				return dirConfig{}, nil, fmt.Errorf("parse hook config %s: key %q.%s: %w", path, parentKey, key, err)
+			}
+		case "memory":
+			if !allowMemory {
+				return dirConfig{}, nil, fmt.Errorf("parse hook config %s: unknown key %q in %q", path, key, parentKey)
+			}
+			if err := json.Unmarshal(val, &memory); err != nil {
+				return dirConfig{}, nil, fmt.Errorf("parse hook config %s: key %q.%s: %w", path, parentKey, key, err)
+			}
+		default:
+			return dirConfig{}, nil, fmt.Errorf("parse hook config %s: unknown key %q in %q", path, key, parentKey)
+		}
+	}
+	return dc, memory, nil
+}
+
+func isConfigDirPath(p string) bool {
+	s := strings.ReplaceAll(strings.TrimSpace(p), "\\", "/")
+	if strings.HasPrefix(s, "/") {
+		return true
+	}
+	return len(s) >= 3 && (('a' <= s[0] && s[0] <= 'z') || ('A' <= s[0] && s[0] <= 'Z')) && s[1] == ':' && s[2] == '/'
+}
+
+func claudeWorkDirs(cwd string) []string {
+	if projectDir := strings.TrimSpace(os.Getenv("CLAUDE_PROJECT_DIR")); projectDir != "" {
+		return []string{projectDir}
+	}
+	if cwd != "" {
+		return []string{cwd}
+	}
+	return nil
 }
 
 func shouldRecallPrompt(prompt string) bool {

@@ -87,7 +87,7 @@ func TestNonUserPromptReason(t *testing.T) {
 func TestNonUserPromptsLeaveStateUntouchedAndNextUserPromptAdvancesTurn(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(cfgPath, []byte(`{"scopes":["박광석"]}`), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte(`{"default":{"scopes":["박광석"]}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	scratchDir := filepath.Join(dir, "scratch")

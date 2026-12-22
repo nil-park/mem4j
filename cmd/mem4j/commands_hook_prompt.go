@@ -203,12 +203,8 @@ func decodePromptInput(isAgy bool, stdin io.Reader) (promptHookInput, error) {
 	if err := json.NewDecoder(stdin).Decode(&in); err != nil {
 		return promptHookInput{}, err
 	}
-	var workDirs []string
-	if in.Cwd != "" {
-		workDirs = []string{in.Cwd}
-	}
 	return promptHookInput{
-		prompt: in.Prompt, workDirs: workDirs, sessionDir: in.ScratchpadDir,
+		prompt: in.Prompt, workDirs: claudeWorkDirs(in.Cwd), sessionDir: in.ScratchpadDir,
 		sessionID: in.SessionID, transcriptPath: in.TranscriptPath,
 	}, nil
 }

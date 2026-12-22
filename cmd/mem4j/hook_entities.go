@@ -22,33 +22,46 @@ type sessionEntityContext struct {
 }
 
 func resolveConfiguredEntityFilter(cfg hookConfig, workDirs []string) (restricted bool, defaults []string) {
+	hasDefault := cfg.Default.Entities != nil
+	total := make(map[string]struct{})
+	for _, raw := range cfg.Default.Entities {
+		if name := strings.TrimSpace(normalizeText(raw)); name != "" {
+			total[name] = struct{}{}
+		}
+	}
+
 	normDirs := make([]string, 0, len(workDirs))
 	for _, d := range workDirs {
 		if nd := normalizeDirPath(d); nd != "" {
 			normDirs = append(normDirs, nd)
 		}
 	}
-	if len(normDirs) == 0 || len(cfg.WorkspaceEntities) == 0 {
+	if len(normDirs) == 0 && !hasDefault {
 		return false, nil
 	}
 
-	total := make(map[string]struct{})
-	for _, dir := range normDirs {
-		matchedDir := false
-		for wsPath, wsEntities := range cfg.WorkspaceEntities {
-			normWS := normalizeDirPath(wsPath)
-			if normWS == "" || !matchesWorkspace(normWS, dir) {
-				continue
-			}
-			matchedDir = true
-			for _, raw := range wsEntities {
-				if name := strings.TrimSpace(normalizeText(raw)); name != "" {
-					total[name] = struct{}{}
-				}
-			}
+	entitiesByDir := make(map[string][]string, len(cfg.Dirs))
+	for wsPath, wsCfg := range cfg.Dirs {
+		if wsCfg.Entities == nil {
+			continue
 		}
-		if !matchedDir {
-			return false, nil
+		if normWS := normalizeDirPath(wsPath); normWS != "" {
+			entitiesByDir[normWS] = wsCfg.Entities
+		}
+	}
+
+	for _, dir := range normDirs {
+		wsEntities, ok := entitiesByDir[dir]
+		if !ok {
+			if !hasDefault {
+				return false, nil
+			}
+			continue
+		}
+		for _, raw := range wsEntities {
+			if name := strings.TrimSpace(normalizeText(raw)); name != "" {
+				total[name] = struct{}{}
+			}
 		}
 	}
 	if len(total) == 0 {

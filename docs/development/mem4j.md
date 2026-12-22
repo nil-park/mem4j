@@ -46,7 +46,8 @@
   - 선택한 스코프는 `mem4j instruction recall -state <상태 파일> -scope <이름>`으로 활성화한다.
   - 플랫폼 전제와 제약:
     - CLI는 세션의 작업 디렉터리를 알 수 없으므로 `config.json`을 읽지 않는다.
-    - Claude Code의 작업 디렉터리는 세션 도중 바뀔 수 있다.
+    - Claude Code 훅 입력의 `cwd`는 세션 중 `cd`를 따라 바뀐다.
+      - `CLAUDE_PROJECT_DIR`은 세션을 띄운 디렉터리로 유지된다.
     - Codex에는 프롬프트 훅이 없으므로 설정 변경은 다음 `SessionStart`에서 반영된다.
 - 기본 `Entity` 필터와 확장 전제
   - 동작 규칙은 [실행 구조 문서](../architecture/runtime.md#훅-연동과-로컬-설정)를 따른다.
@@ -54,9 +55,6 @@
   - `Entity`는 개수 제한 없이 확장된다.
     - `claude-session-start`는 상시 지침 본문을 생략한 뒤에도 9,000자를 넘을 때에만 인라인 이름 목록을 생략한다.
     - 이때에도 `mem4j entity list`와 `mem4j entity recall` 안내는 남긴다.
-  - 알려진 한계:
-    - Claude Code 세션이 미등록 디렉터리에서 시작해 도중에 등록 디렉터리로 `cwd`를 바꾸면, 필터는 즉시 적용되지만 다음 `SessionStart` 전까지 `Entity` 절 안내를 받지 못한다.
-    - Claude Code 세션 도중 `cwd`가 바뀌면 분기된 정제 워커 컨텍스트의 기본 `Entity` 목록이 이전 디렉터리 기준일 수 있다.
 - 프롬프트 단독 질의의 한계
   - 프롬프트 훅은 현재 프롬프트만 임베딩해 질의로 사용한다.
   - "이거 왜 안됨?"처럼 앞선 대화에 의존하는 프롬프트에는 대상을 가리키는 어휘가 없어, 트랜스크립트에서 맥락을 추출하지 않으면 관련 기억을 조회할 수 없다.
@@ -133,7 +131,7 @@
     - `claude-post-tool-use`: `staleAsyncRecalls`
     - `claude-augment-worker`: `turn`, `augmentedQuery`, `judgeCandidates`, `judgeKept`, `judgeDropped`, `resultWritten`, `augmentMs`, `augmentModel`, `augmentTokens`, `augmentCostUsd`, `recallMs`, `judgeMs`, `judgeModel`, `judgeTokens`, `judgeCostUsd`
 - `config.json` 비활성화 스위치
-  - `memory`(기본값 참): 거짓이면 Claude Code와 `agy`의 모든 훅과 숨김 워커가 빈 응답과 `memory_disabled` 로그만 남기고 즉시 종료한다.
+  - `default.memory`(기본값 참): 거짓이면 Claude Code, `agy`, Codex의 모든 훅과 숨김 워커가 빈 응답과 `memory_disabled` 로그만 남기고 즉시 종료한다.
 - Claude Code 정제 워커
   - `claude-stop`은 턴 기록만 저장하고, `claude-pre-compact`와 `claude-session-end`는 턴을 기록하지 않고 정제 워커를 시작한다.
   - 메인 모델 계열이 `opus` 또는 `fable`일 때에만 작업 파일(`mem4j-gather-job-<트리거>-*.json`)을 생성한다.

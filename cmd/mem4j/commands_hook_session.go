@@ -202,12 +202,12 @@ func decodeSessionStartInput(action string, stdin io.Reader) (sessionStartInput,
 		return sessionStartInput{}, err
 	}
 	var workDirs []string
-	if in.Cwd != "" {
-		workDirs = []string{in.Cwd}
-	}
 	var sessionDir string
 	if action == "claude-session-start" {
+		workDirs = claudeWorkDirs(in.Cwd)
 		sessionDir = in.ScratchpadDir
+	} else if in.Cwd != "" {
+		workDirs = []string{in.Cwd}
 	}
 	return sessionStartInput{
 		workDirs:   workDirs,

@@ -15,7 +15,7 @@ import (
 func TestMemoryDisabledSkipsEveryHookSubcommand(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(cfgPath, []byte(`{"scopes":["박광석"],"memory":false}`), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte(`{"default":{"scopes":["박광석"],"memory":false}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	scratchDir := filepath.Join(dir, "scratch")
@@ -147,7 +147,7 @@ func TestShouldStartGatherWorker(t *testing.T) {
 func TestWorkersExitImmediatelyWhenMemoryDisabled(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(cfgPath, []byte(`{"memory":false}`), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte(`{"default":{"memory":false}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var entry hookLogEntry

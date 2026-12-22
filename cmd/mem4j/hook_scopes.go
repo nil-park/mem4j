@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"errors"
 	"maps"
 	"path"
@@ -9,12 +8,6 @@ import (
 	"slices"
 	"strings"
 )
-
-type workspaceScopeEntry struct {
-	rawKey   string
-	normPath string
-	scopes   []string
-}
 
 func resolveConfiguredScopeSets(cfg hookConfig, workDirs []string) (add, excluded []string) {
 	normDirs := make([]string, 0, len(workDirs))
@@ -27,32 +20,21 @@ func resolveConfiguredScopeSets(cfg hookConfig, workDirs []string) (add, exclude
 		normDirs = []string{""}
 	}
 
-	wsEntries := make([]workspaceScopeEntry, 0, len(cfg.Workspaces))
-	for wsPath, wsScopes := range cfg.Workspaces {
-		normWS := normalizeDirPath(wsPath)
-		if normWS == "" {
-			continue
+	scopesByDir := make(map[string][]string, len(cfg.Dirs))
+	for wsPath, wsCfg := range cfg.Dirs {
+		if normWS := normalizeDirPath(wsPath); normWS != "" {
+			scopesByDir[normWS] = wsCfg.Scopes
 		}
-		wsEntries = append(wsEntries, workspaceScopeEntry{
-			rawKey:   wsPath,
-			normPath: normWS,
-			scopes:   wsScopes,
-		})
 	}
-	slices.SortFunc(wsEntries, func(a, b workspaceScopeEntry) int {
-		return cmp.Or(cmp.Compare(len(a.normPath), len(b.normPath)), strings.Compare(a.rawKey, b.rawKey))
-	})
 
 	totalAdd := make(map[string]struct{})
 	totalExcluded := make(map[string]struct{})
 	for _, dir := range normDirs {
 		active := make(map[string]struct{})
 		excl := make(map[string]struct{})
-		applyScopeEntries(cfg.Scopes, active, excl)
-		for _, ws := range wsEntries {
-			if matchesWorkspace(ws.normPath, dir) {
-				applyScopeEntries(ws.scopes, active, excl)
-			}
+		applyScopeEntries(cfg.Default.Scopes, active, excl)
+		if dir != "" {
+			applyScopeEntries(scopesByDir[dir], active, excl)
 		}
 		for s := range active {
 			totalAdd[s] = struct{}{}
@@ -93,10 +75,6 @@ func applyScopeEntries(entries []string, active, excluded map[string]struct{}) {
 		active[name] = struct{}{}
 		delete(excluded, name)
 	}
-}
-
-func matchesWorkspace(normWS, dir string) bool {
-	return dir == normWS || strings.HasPrefix(dir, normWS+"/")
 }
 
 func normalizeDirPath(p string) string {

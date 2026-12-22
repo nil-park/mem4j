@@ -29,7 +29,7 @@ make install
 
 - Neo4j 기본 자격 증명 경로는 `~/.config/mem4j/.secrets/neo4j.txt`다.
 - 임베딩 호출에 쓰는 GCP 기본 자격 증명 경로는 `~/.config/mem4j/.secrets/gcp.json`이다.
-- 훅 기본 스코프와 워크스페이스 매핑은 `~/.config/mem4j/config.json`에서 읽는다.
+- 훅 기본 설정과 디렉터리별 매핑은 `~/.config/mem4j/config.json`에서 읽는다.
 
 ### 훅 연동
 

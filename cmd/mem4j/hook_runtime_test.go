@@ -32,7 +32,7 @@ func TestFilterOutInjected(t *testing.T) {
 func TestSessionStartCompactResetsInjectedKeysAndSavesModel(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(cfgPath, []byte(`{"scopes":[]}`), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte(`{"default":{"scopes":[]}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	stateDir := filepath.Join(dir, "state")

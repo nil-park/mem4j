@@ -136,9 +136,9 @@ func TestHookConfigMemorySwitchAndAugmentStart(t *testing.T) {
 		raw     string
 		wantMem bool
 	}{
-		{"absent defaults", `{"scopes":["박광석"]}`, true},
-		{"memory false", `{"memory":false}`, false},
-		{"memory true", `{"memory":true}`, true},
+		{"absent defaults", `{"default":{"scopes":["박광석"]}}`, true},
+		{"memory false", `{"default":{"memory":false}}`, false},
+		{"memory true", `{"default":{"memory":true}}`, true},
 	}
 	for _, tc := range cases {
 		cfgPath := filepath.Join(dir, tc.name+".json")

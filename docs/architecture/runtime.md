@@ -29,22 +29,30 @@
     - `PreCompact`에서 `claude-pre-compact`를, `SessionEnd`에서 `claude-session-end`를 실행한다.
   - `agy`: `SessionStart`에서 `agy-session-start`를, `PreInvocation`에서 `agy-pre-invocation`을 실행한다.
   - Codex는 `SessionStart`에서 `codex-session-start`를 실행한다. 컨텍스트를 압축한 뒤에도 상시 지침을 다시 불러온다.
-- 머신별 기본 활성 스코프는 `~/.config/mem4j/config.json`에서 읽는다.
-  - `scopes`: 모든 세션에서 활성화하는 기본 스코프 목록(예: 사용자 스코프, `계정@호스트` 형식의 PC 환경 스코프)
-  - `workspaces`: 작업 디렉터리 경로별로 추가하거나 제외할 스코프 매핑
-    - 세션의 작업 디렉터리가 등록 경로와 같거나 하위 디렉터리일 때 적용한다.
+- 머신별 훅 설정은 `~/.config/mem4j/config.json`에서 읽는다.
+  - 최상위 키는 `default`와 절대 디렉터리 경로뿐이며, 그 외 키와 객체 안의 알 수 없는 키는 오류로 거부한다.
+  - 정규화한 뒤 같아지는 디렉터리 경로 키가 둘 이상이면 오류로 거부한다.
+  - `default`는 `scopes`와 `entities` 문자열 배열, `memory` 불리언을 선택적으로 가질 수 있는 객체다.
+  - 각 경로의 값은 `scopes`와 `entities` 문자열 배열만 선택적으로 가질 수 있는 객체다.
+  - `default.memory`는 훅과 워커 활성화 여부다(기본값 참). 세부 동작은 [개발 문서](../development/mem4j.md)를 따른다.
+  - 경로 항목은 세션을 시작한 디렉터리가 등록 경로와 정규화한 뒤 같을 때에만 적용한다.
+    - Claude Code 훅은 `CLAUDE_PROJECT_DIR` 환경 변수를 우선 사용하고, 값이 없으면 `cwd`를 사용한다.
+    - `agy` 훅은 `workspacePaths`를, Codex 훅은 `cwd`를 사용한다.
+  - `scopes`: 세션에서 추가하거나 제외할 스코프 목록
+    - `default.scopes`는 모든 세션에서 활성화한다(예: 사용자 스코프, `계정@호스트` 형식의 PC 환경 스코프).
     - 이름 앞에 `-`를 붙이면(예: `"-<사용자>"`) 해당 스코프를 제외한다.
-    - `scopes`와 `workspaces` 모두 앞뒤 공백과 `-` 뒤 공백을 제거한다.
+    - `default.scopes`와 경로별 `scopes` 모두 앞뒤 공백과 `-` 뒤 공백을 제거한다.
     - 이름이 비어 있는 항목(`"-"`, `"-   "`, `"   "`)은 무시한다.
     - `-`로 시작하는 스코프 이름은 `scope create`와 `instruction recall -scope`에서 거부한다.
-    - 매칭된 경로는 상위 경로부터 하위 경로 순으로, 같은 배열에서는 적힌 순서대로 적용한다.
+    - `default.scopes`를 먼저 적용하고, 같은 배열에서는 적힌 순서대로 적용한다.
     - 작업 디렉터리가 여럿이면 하나에서라도 제외된 스코프는 세션 전체에서 제외한다.
-  - `workspaceEntities`: 작업 디렉터리 경로별 기본 `Entity` 목록 매핑
-    - 세션의 작업 디렉터리가 등록 경로와 같거나 하위 디렉터리일 때 `Statement`와 `Event` 회상 대상을 제한한다.
-    - 매칭되는 키가 없으면 전체 `Statement`와 `Event`를 검색한다.
-    - 매칭되는 키가 있고 값이 빈 배열(`[]`)이나 공백 항목뿐이면 0건 검색으로 제한한다.
-    - 중첩 경로가 여럿 매칭되면 각 목록의 합집합을 사용한다.
-    - 작업 디렉터리가 여럿일 때 하나라도 매칭되지 않으면 세션 전체를 전체 검색으로 유지한다.
+  - `entities`: `Statement`와 `Event` 회상 대상을 제한할 기본 `Entity` 목록
+    - `entities` 키가 없거나 `null`인 항목은 `Entity` 제한을 적용하지 않으며 경로 매칭에서도 제외한다.
+    - 값이 빈 배열(`[]`)이거나 공백 항목뿐이면 제한을 켜되 추가하는 이름은 없다.
+    - `default.entities`가 있으면 모든 디렉터리에 적용한다.
+      - 등록하지 않은 디렉터리와 작업 디렉터리를 알 수 없는 경우에도 `default.entities`로 제한한다.
+      - 경로별 `entities` 목록은 `default.entities`에 합집합으로 더한다.
+    - `default.entities`가 없고 작업 디렉터리가 여럿일 때 하나라도 매칭되지 않으면 세션 전체를 전체 검색으로 유지한다.
     - `-` 빼기 접두 연산자는 지원하지 않는다.
 - 세션별 활성 스코프는 세션 전용 상태 파일에 유지한다.
   - Claude Code는 `<scratchpad_dir>/mem4j-state.json`을 사용한다.
@@ -52,11 +60,11 @@
   - Codex는 `~/.config/mem4j/state/<세션 ID>.json`을 사용한다.
   - 상태 파일은 누적한 `scopes`와 제외할 `excludedScopes`를 함께 저장한다.
   - 활성 스코프는 `(scopes ∪ 설정에서 추가한 스코프) − excludedScopes`로 계산한다.
-  - 세션 시작 시 기본 스코프와 워크스페이스 스코프를 상태 파일에 기록한다.
+  - 세션 시작 시 기본 스코프와 디렉터리별 스코프를 상태 파일에 기록한다.
   - `SessionStart`의 전체 스코프 목록에서는 제외 스코프를 뺀다.
   - `agy`의 `PreInvocation`과 Claude Code의 `UserPromptSubmit`은 `excludedScopes`를 최신 설정으로 갱신한다.
     - 짧은 프롬프트에서도 갱신하고, 설정을 읽지 못하면 기존 `excludedScopes`를 유지한다.
-  - `claude-user-prompt`는 워크스페이스 추가 스코프를 `scopes`에 저장하지 않는다.
+  - `claude-user-prompt`는 디렉터리별 추가 스코프를 `scopes`에 저장하지 않는다.
   - `mem4j instruction recall -state <경로> -scope <이름>` 호출 시 제외 스코프는 저장하지 않는다.
     - 제외한 스코프는 표준 오류로 알리고 나머지 스코프만 누적한다.
   - `-state` 없이 `mem4j instruction recall -scope <이름>`을 호출하면 제외 목록과 무관하게 조회한다.

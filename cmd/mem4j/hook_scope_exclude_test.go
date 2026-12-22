@@ -12,34 +12,42 @@ import (
 )
 
 func TestResolveConfiguredScopeSetsExclusionRules(t *testing.T) {
-	t.Run("exclude base scope and re-add in nested child", func(t *testing.T) {
+	t.Run("exact directory match excludes base scope and ignores subdirs", func(t *testing.T) {
 		cfg := hookConfig{
-			Scopes: []string{"박광석", "kwang@NilPark-A520M-K"},
-			Workspaces: map[string][]string{
-				"C:/Git":       {"-박광석"},
-				"C:/Git/mem4j": {"박광석", "mem4j 리포지토리"},
+			Default: dirConfig{Scopes: []string{"박광석", "kwang@NilPark-A520M-K"}},
+			Dirs: map[string]dirConfig{
+				"C:/Git":       {Scopes: []string{"-박광석"}},
+				"C:/Git/mem4j": {Scopes: []string{"mem4j 리포지토리"}},
 			},
 		}
-		add, excl := resolveConfiguredScopeSets(cfg, []string{`C:\Git\other`})
-		if !slices.Equal(add, []string{"kwang@NilPark-A520M-K"}) || !slices.Equal(excl, []string{"박광석"}) {
-			t.Fatalf("other = (%v, %v)", add, excl)
+		addRoot, exclRoot := resolveConfiguredScopeSets(cfg, []string{`C:\Git`})
+		if !slices.Equal(addRoot, []string{"kwang@NilPark-A520M-K"}) || !slices.Equal(exclRoot, []string{"박광석"}) {
+			t.Fatalf("root = (%v, %v)", addRoot, exclRoot)
 		}
-		addChild, exclChild := resolveConfiguredScopeSets(cfg, []string{`C:\Git\mem4j\cmd`})
+		addOther, exclOther := resolveConfiguredScopeSets(cfg, []string{`C:\Git\other`})
+		if !slices.Equal(addOther, []string{"kwang@NilPark-A520M-K", "박광석"}) || len(exclOther) != 0 {
+			t.Fatalf("other subdir = (%v, %v)", addOther, exclOther)
+		}
+		addChild, exclChild := resolveConfiguredScopeSets(cfg, []string{`C:\Git\mem4j`})
 		if !slices.Equal(addChild, []string{"kwang@NilPark-A520M-K", "mem4j 리포지토리", "박광석"}) || len(exclChild) != 0 {
 			t.Fatalf("child = (%v, %v)", addChild, exclChild)
+		}
+		addSub, exclSub := resolveConfiguredScopeSets(cfg, []string{`C:\Git\mem4j\cmd`})
+		if !slices.Equal(addSub, []string{"kwang@NilPark-A520M-K", "박광석"}) || len(exclSub) != 0 {
+			t.Fatalf("grandchild subdir = (%v, %v)", addSub, exclSub)
 		}
 	})
 
 	t.Run("order within same array", func(t *testing.T) {
 		cfgExcludeLast := hookConfig{
-			Workspaces: map[string][]string{"C:/Git/a": {"x", "-x"}},
+			Dirs: map[string]dirConfig{"C:/Git/a": {Scopes: []string{"x", "-x"}}},
 		}
 		add, excl := resolveConfiguredScopeSets(cfgExcludeLast, []string{"C:/Git/a"})
 		if len(add) != 0 || !slices.Equal(excl, []string{"x"}) {
 			t.Fatalf("[x, -x] = (%v, %v)", add, excl)
 		}
 		cfgAddLast := hookConfig{
-			Workspaces: map[string][]string{"C:/Git/a": {"-x", "x"}},
+			Dirs: map[string]dirConfig{"C:/Git/a": {Scopes: []string{"-x", "x"}}},
 		}
 		add2, excl2 := resolveConfiguredScopeSets(cfgAddLast, []string{"C:/Git/a"})
 		if !slices.Equal(add2, []string{"x"}) || len(excl2) != 0 {
@@ -47,29 +55,12 @@ func TestResolveConfiguredScopeSetsExclusionRules(t *testing.T) {
 		}
 	})
 
-	t.Run("duplicate normalized keys sort by raw key", func(t *testing.T) {
-		cfg := hookConfig{
-			Scopes: []string{"박광석"},
-			Workspaces: map[string][]string{
-				"C:/Git/x": {"-박광석"},
-				`C:\Git\x`: {"박광석"},
-			},
-		}
-		// "C:/Git/x" < "C:\Git\x" in ASCII byte order, so the latter re-adds the scope.
-		for range 10 {
-			add, excl := resolveConfiguredScopeSets(cfg, []string{`C:\Git\x`})
-			if !slices.Equal(add, []string{"박광석"}) || len(excl) != 0 {
-				t.Fatalf("duplicate key order not deterministic: (%v, %v)", add, excl)
-			}
-		}
-	})
-
 	t.Run("multi-root unions adds and excludes", func(t *testing.T) {
 		cfg := hookConfig{
-			Scopes: []string{"박광석", "kwang@NilPark-A520M-K"},
-			Workspaces: map[string][]string{
-				"C:/Git/legal": {"-박광석", "법률"},
-				"C:/Git/mem4j": {"mem4j 리포지토리"},
+			Default: dirConfig{Scopes: []string{"박광석", "kwang@NilPark-A520M-K"}},
+			Dirs: map[string]dirConfig{
+				"C:/Git/legal": {Scopes: []string{"-박광석", "법률"}},
+				"C:/Git/mem4j": {Scopes: []string{"mem4j 리포지토리"}},
 			},
 		}
 		add, excl := resolveConfiguredScopeSets(cfg, []string{"C:/Git/legal", "C:/Git/mem4j"})
@@ -85,7 +76,7 @@ func TestResolveConfiguredScopeSetsExclusionRules(t *testing.T) {
 
 	t.Run("empty workDirs evaluates base scopes including exclusions", func(t *testing.T) {
 		cfg := hookConfig{
-			Scopes: []string{"박광석", "kwang@NilPark-A520M-K", "-박광석"},
+			Default: dirConfig{Scopes: []string{"박광석", "kwang@NilPark-A520M-K", "-박광석"}},
 		}
 		add, excl := resolveConfiguredScopeSets(cfg, nil)
 		if !slices.Equal(add, []string{"kwang@NilPark-A520M-K"}) || !slices.Equal(excl, []string{"박광석"}) {
@@ -95,7 +86,7 @@ func TestResolveConfiguredScopeSetsExclusionRules(t *testing.T) {
 
 	t.Run("whitespace and empty entries", func(t *testing.T) {
 		cfg := hookConfig{
-			Scopes: []string{"박광석", "   ", "-", "-   ", "- 박광석"},
+			Default: dirConfig{Scopes: []string{"박광석", "   ", "-", "-   ", "- 박광석"}},
 		}
 		add, excl := resolveConfiguredScopeSets(cfg, nil)
 		if len(add) != 0 || !slices.Equal(excl, []string{"박광석"}) {
@@ -107,7 +98,7 @@ func TestResolveConfiguredScopeSetsExclusionRules(t *testing.T) {
 func TestAgySessionStartPersistsExcludedScopesWhenEmpty(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(cfgPath, []byte(`{"scopes":["박광석"],"workspaces":{"C:/Git/legal":["-박광석"]}}`), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte(`{"default":{"scopes":["박광석"]},"C:/Git/legal":{"scopes":["-박광석"]}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	brainDir := filepath.Join(dir, "brain", "c-empty")
@@ -136,10 +127,11 @@ func TestAgySessionStartPersistsExcludedScopesWhenEmpty(t *testing.T) {
 	}
 }
 
-func TestPromptHooksUpdateExcludedAndKeepScopesOnCwdChange(t *testing.T) {
+func TestPromptHooksReloadExcludedAndKeepScopes(t *testing.T) {
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	cfgBody := `{"scopes":["박광석","kwang@NilPark-A520M-K"],"workspaces":{"C:/Git/legal":["-박광석"],"C:/Git/other":["other repo"]}}`
+	cfgBody := `{"default":{"scopes":["박광석","kwang@NilPark-A520M-K"]},"C:/Git/legal":{"scopes":["-박광석"]}}`
 	if err := os.WriteFile(cfgPath, []byte(cfgBody), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -167,15 +159,19 @@ func TestPromptHooksUpdateExcludedAndKeepScopesOnCwdChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.Equal(st.Scopes, []string{"kwang@NilPark-A520M-K", "박광석"}) || !slices.Equal(st.ExcludedScopes, []string{"박광석"}) {
-		t.Fatalf("after legal cwd: state = %+v", st)
+		t.Fatalf("after legal config: state = %+v", st)
 	}
 	entry := readLastJSONLog(t, filepath.Join(dir, "logs", "s-cwd.jsonl"))
 	if !slices.Equal(entry.ActiveScopes, []string{"kwang@NilPark-A520M-K"}) || entry.Reason != "short_prompt" {
-		t.Fatalf("after legal cwd log = %+v", entry)
+		t.Fatalf("after legal config log = %+v", entry)
 	}
 
-	// Returning to a normal workspace restores recall without losing base scope.
-	runClaudePrompt("C:/Git/other", "응")
+	// Updating config for the same directory restores recall without losing base scope or persisting added scopes.
+	updatedCfg := `{"default":{"scopes":["박광석","kwang@NilPark-A520M-K"]},"C:/Git/legal":{"scopes":["other repo"]}}`
+	if err := os.WriteFile(cfgPath, []byte(updatedCfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runClaudePrompt("C:/Git/legal", "응")
 	st, err = loadSessionState(statePath)
 	if err != nil {
 		t.Fatal(err)
@@ -188,6 +184,10 @@ func TestPromptHooksUpdateExcludedAndKeepScopesOnCwdChange(t *testing.T) {
 	}
 
 	// Empty state path still resolves config scopes for claude-user-prompt.
+	emptyCfg := `{"default":{"scopes":["박광석","kwang@NilPark-A520M-K"]},"C:/Git/legal":{"scopes":["-박광석"]}}`
+	if err := os.WriteFile(cfgPath, []byte(emptyCfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	emptyLog := filepath.Join(dir, "empty-state.log")
 	var stdout, stderr bytes.Buffer
 	if err := run([]string{"hook", "claude-user-prompt", "-config", cfgPath, "-log", emptyLog}, strings.NewReader(`{"cwd":"C:/Git/legal","prompt":"응"}`), &stdout, &stderr); err != nil {
@@ -200,6 +200,7 @@ func TestPromptHooksUpdateExcludedAndKeepScopesOnCwdChange(t *testing.T) {
 }
 
 func TestClaudeShortPromptMissingConfigKeepsExcludedScopes(t *testing.T) {
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
 	dir := t.TempDir()
 	scratchDir := filepath.Join(dir, "scratch")
 	logPath := filepath.Join(dir, "hook.log")
@@ -224,13 +225,14 @@ func TestClaudeShortPromptMissingConfigKeepsExcludedScopes(t *testing.T) {
 }
 
 func TestClaudePromptLockFallbackAppliesExcludedScopes(t *testing.T) {
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
 	origWait := stateLockMaxWait
 	stateLockMaxWait = 40 * time.Millisecond
 	t.Cleanup(func() { stateLockMaxWait = origWait })
 
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(cfgPath, []byte(`{"scopes":["박광석","kwang@NilPark-A520M-K"],"workspaces":{"C:/Git/legal":["-박광석"]}}`), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte(`{"default":{"scopes":["박광석","kwang@NilPark-A520M-K"]},"C:/Git/legal":{"scopes":["-박광석"]}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	scratchDir := filepath.Join(dir, "scratch")
@@ -253,9 +255,10 @@ func TestClaudePromptLockFallbackAppliesExcludedScopes(t *testing.T) {
 }
 
 func TestSessionStartMergesAndExcludesScopesBeforeStoreConnect(t *testing.T) {
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(cfgPath, []byte(`{"scopes":["박광석","kwang@NilPark-A520M-K"],"workspaces":{"C:/Git/legal":["-박광석","법률"]}}`), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte(`{"default":{"scopes":["박광석","kwang@NilPark-A520M-K"]},"C:/Git/legal":{"scopes":["-박광석","법률"]}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	scratchDir := filepath.Join(dir, "scratch")
@@ -282,6 +285,7 @@ func TestSessionStartMergesAndExcludesScopesBeforeStoreConnect(t *testing.T) {
 }
 
 func TestShortPromptConfigErrorKeepsExcludedScopesAndErrorStatus(t *testing.T) {
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
 	dir := t.TempDir()
 	badCfg := filepath.Join(dir, "bad.json")
 	if err := os.WriteFile(badCfg, []byte(`{invalid`), 0o600); err != nil {
@@ -334,7 +338,7 @@ func TestShortPromptConfigErrorKeepsExcludedScopesAndErrorStatus(t *testing.T) {
 func TestAgyShortPromptUpdatesExcludedScopes(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(cfgPath, []byte(`{"scopes":["박광석","kwang@NilPark-A520M-K"],"workspaces":{"C:/Git/legal":["-박광석"]}}`), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte(`{"default":{"scopes":["박광석","kwang@NilPark-A520M-K"]},"C:/Git/legal":{"scopes":["-박광석"]}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	brainDir := filepath.Join(dir, "brain", "c-short")
@@ -363,7 +367,7 @@ func TestSessionStartLockFallbackAppliesExcludedScopes(t *testing.T) {
 
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(cfgPath, []byte(`{"scopes":["박광석"],"workspaces":{"C:/Git/legal":["-박광석"]}}`), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte(`{"default":{"scopes":["박광석"]},"C:/Git/legal":{"scopes":["-박광석"]}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	stateDir := filepath.Join(dir, "state")

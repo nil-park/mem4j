@@ -232,7 +232,8 @@ func TestUserPromptDeliversPreviousTurnAsyncRecallOnShortPromptAndNormalDrain(t 
 
 	var stdout, stderr bytes.Buffer
 	promptIn := `{"session_id":"sess-prompt-async","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"prompt":"응"}`
-	if err := run([]string{"hook", "claude-user-prompt", "-log", logPath}, strings.NewReader(promptIn), &stdout, &stderr); err != nil {
+	cfgPath := filepath.Join(filepath.Dir(statePath), "missing-config.json")
+	if err := run([]string{"hook", "claude-user-prompt", "-config", cfgPath, "-log", logPath}, strings.NewReader(promptIn), &stdout, &stderr); err != nil {
 		t.Fatalf("claude-user-prompt failed: %v (stderr=%q)", err, stderr.String())
 	}
 
@@ -330,7 +331,7 @@ func TestClaudeSessionStartClearsSessionEnded(t *testing.T) {
 	scratchDir := filepath.Join(dir, "scratch")
 	cfgPath := filepath.Join(dir, "config.json")
 	logPath := filepath.Join(dir, "hook.log")
-	if err := os.WriteFile(cfgPath, []byte(`{"scopes":[]}`), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte(`{"default":{"scopes":[]}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	statePath, _ := resolveSessionStatePath(false, scratchDir, "sess-resume", "")

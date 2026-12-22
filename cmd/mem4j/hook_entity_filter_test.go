@@ -13,13 +13,13 @@ import (
 
 func TestResolveConfiguredEntityFilter(t *testing.T) {
 	cfg := hookConfig{
-		WorkspaceEntities: map[string][]string{
-			"C:/Git":        {"공통"},
-			"C:/Git/parent": {"부모"},
-			"C:/Empty":      {},
-			"C:/Spaces":     {"   ", "\t"},
-			"C:/Git/a":      {"A", "  A  "},
-			"C:/Git/b":      {"B"},
+		Dirs: map[string]dirConfig{
+			"C:/Git":        {Entities: []string{"공통"}},
+			"C:/Git/parent": {Entities: []string{"부모"}},
+			"C:/Empty":      {Entities: []string{}},
+			"C:/Spaces":     {Entities: []string{"   ", "\t"}},
+			"C:/Git/a":      {Entities: []string{"A", "  A  "}},
+			"C:/Git/b":      {Entities: []string{"B"}},
 		},
 	}
 
@@ -29,8 +29,11 @@ func TestResolveConfiguredEntityFilter(t *testing.T) {
 	if restricted, defaults := resolveConfiguredEntityFilter(cfg, []string{"C:/Other/dir"}); restricted || len(defaults) != 0 {
 		t.Fatalf("unregistered = (%v, %v)", restricted, defaults)
 	}
-	if restricted, defaults := resolveConfiguredEntityFilter(cfg, []string{"C:/Git/parent/sub"}); !restricted || !slices.Equal(defaults, []string{"공통", "부모"}) {
-		t.Fatalf("nested union = (%v, %v)", restricted, defaults)
+	if restricted, defaults := resolveConfiguredEntityFilter(cfg, []string{"C:/Git/parent"}); !restricted || !slices.Equal(defaults, []string{"부모"}) {
+		t.Fatalf("exact parent = (%v, %v), want (true, [부모])", restricted, defaults)
+	}
+	if restricted, defaults := resolveConfiguredEntityFilter(cfg, []string{"C:/Git/parent/sub"}); restricted || len(defaults) != 0 {
+		t.Fatalf("subdir must not match = (%v, %v), want (false, nil)", restricted, defaults)
 	}
 	if restricted, defaults := resolveConfiguredEntityFilter(cfg, []string{"C:/Empty"}); !restricted || len(defaults) != 0 {
 		t.Fatalf("explicit empty array = (%v, %v), want (true, nil)", restricted, defaults)
@@ -38,8 +41,8 @@ func TestResolveConfiguredEntityFilter(t *testing.T) {
 	if restricted, defaults := resolveConfiguredEntityFilter(cfg, []string{"C:/Spaces"}); !restricted || len(defaults) != 0 {
 		t.Fatalf("whitespace-only array = (%v, %v), want (true, nil)", restricted, defaults)
 	}
-	if restricted, defaults := resolveConfiguredEntityFilter(cfg, []string{"C:/Git/a", "C:/Git/b"}); !restricted || !slices.Equal(defaults, []string{"A", "B", "공통"}) {
-		t.Fatalf("multi-root both registered = (%v, %v)", restricted, defaults)
+	if restricted, defaults := resolveConfiguredEntityFilter(cfg, []string{"C:/Git/a", "C:/Git/b"}); !restricted || !slices.Equal(defaults, []string{"A", "B"}) {
+		t.Fatalf("multi-root both registered = (%v, %v), want (true, [A B])", restricted, defaults)
 	}
 	if restricted, defaults := resolveConfiguredEntityFilter(cfg, []string{"C:/Git/a", "C:/Other/unregistered"}); restricted || len(defaults) != 0 {
 		t.Fatalf("multi-root partial match = (%v, %v), want (false, nil)", restricted, defaults)
@@ -227,9 +230,10 @@ func TestFormatSessionContextEntitySection(t *testing.T) {
 }
 
 func TestPromptHooksReplaceDefaultEntitiesAndPreserveAddedEntities(t *testing.T) {
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	cfgBody := `{"scopes":["박광석","kwang@NilPark-A520M-K"],"workspaces":{"C:/Git/legal":["-박광석"]},"workspaceEntities":{"C:/Git/legal":["other-domain"],"C:/Git/MemTopic":["MemTopic 리포지토리","박광석"]}}`
+	cfgBody := `{"default":{"scopes":["박광석","kwang@NilPark-A520M-K"]},"C:/Git/legal":{"scopes":["-박광석"],"entities":["other-domain"]}}`
 	if err := os.WriteFile(cfgPath, []byte(cfgBody), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -253,27 +257,36 @@ func TestPromptHooksReplaceDefaultEntitiesAndPreserveAddedEntities(t *testing.T)
 		return readLastJSONLog(t, filepath.Join(dir, "logs", "s-ent.jsonl"))
 	}
 
-	// Legal workspace restricts and keeps AddedEntities.
+	// Configured directory restricts and keeps AddedEntities.
 	e1 := runPrompt("C:/Git/legal")
 	if !e1.EntityFilter || !slices.Equal(e1.ActiveEntities, []string{"Codex CLI", "other-domain"}) {
 		t.Fatalf("legal log = %+v", e1)
 	}
-	// Switching to unregistered workspace clears restriction without dropping AddedEntities.
-	e2 := runPrompt("C:/Git/mem4j")
+	// Removing directory entities from config clears restriction without dropping AddedEntities.
+	if err := os.WriteFile(cfgPath, []byte(`{"default":{"scopes":["박광석","kwang@NilPark-A520M-K"]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e2 := runPrompt("C:/Git/legal")
 	if e2.EntityFilter || len(e2.ActiveEntities) != 0 {
-		t.Fatalf("unregistered log = %+v", e2)
+		t.Fatalf("cleared config log = %+v", e2)
 	}
 	st, _ := loadSessionState(statePath)
 	if st.EntityFilter || len(st.DefaultEntities) != 0 || !slices.Equal(st.AddedEntities, []string{"Codex CLI"}) {
-		t.Fatalf("unregistered state = %+v", st)
+		t.Fatalf("cleared config state = %+v", st)
 	}
-	// Switching to MemTopic replaces defaults cleanly without leaking other-domain.
-	e3 := runPrompt("C:/Git/MemTopic")
+	// Updating config replaces defaults cleanly without leaking other-domain.
+	if err := os.WriteFile(cfgPath, []byte(`{"default":{"scopes":["박광석","kwang@NilPark-A520M-K"]},"C:/Git/legal":{"entities":["MemTopic 리포지토리","박광석"]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e3 := runPrompt("C:/Git/legal")
 	if !e3.EntityFilter || !slices.Equal(e3.ActiveEntities, []string{"Codex CLI", "MemTopic 리포지토리", "박광석"}) {
-		t.Fatalf("MemTopic log = %+v", e3)
+		t.Fatalf("updated config log = %+v", e3)
 	}
 
 	// Empty state path still resolves entity filter from config.
+	if err := os.WriteFile(cfgPath, []byte(cfgBody), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	emptyLog := filepath.Join(dir, "empty.log")
 	var stdout, stderr bytes.Buffer
 	if err := run([]string{"hook", "claude-user-prompt", "-config", cfgPath, "-log", emptyLog}, strings.NewReader(`{"cwd":"C:/Git/legal","prompt":"응"}`), &stdout, &stderr); err != nil {
@@ -286,6 +299,7 @@ func TestPromptHooksReplaceDefaultEntitiesAndPreserveAddedEntities(t *testing.T)
 }
 
 func TestShortPromptConfigErrorAndLockFallbackKeepEntityFilter(t *testing.T) {
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
 	dir := t.TempDir()
 	badCfg := filepath.Join(dir, "bad.json")
 	if err := os.WriteFile(badCfg, []byte(`{invalid`), 0o600); err != nil {
@@ -326,7 +340,7 @@ func TestShortPromptConfigErrorAndLockFallbackKeepEntityFilter(t *testing.T) {
 
 	// agy valid config updates entity filter even on short prompt (use distinct prompt to avoid duplicate_turn).
 	goodCfg := filepath.Join(dir, "good.json")
-	if err := os.WriteFile(goodCfg, []byte(`{"scopes":["박광석"],"workspaceEntities":{"C:/Git/legal":["other-domain"]}}`), 0o600); err != nil {
+	if err := os.WriteFile(goodCfg, []byte(`{"default":{"scopes":["박광석"]},"C:/Git/legal":{"entities":["other-domain"]}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	stdout.Reset()
@@ -364,7 +378,7 @@ func TestShortPromptConfigErrorAndLockFallbackKeepEntityFilter(t *testing.T) {
 func TestSessionStartPersistsEntityFilterAndAugmentJobFields(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(cfgPath, []byte(`{"scopes":["박광석"],"workspaces":{"C:/Git/legal":["-박광석"]},"workspaceEntities":{"C:/Git/legal":["other-domain"]}}`), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte(`{"default":{"scopes":["박광석"]},"C:/Git/legal":{"scopes":["-박광석"],"entities":["other-domain"]}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	brainDir := filepath.Join(dir, "brain", "c-ent-empty")
@@ -391,7 +405,7 @@ func TestSessionStartPersistsEntityFilterAndAugmentJobFields(t *testing.T) {
 		t.Fatalf("codex no_scopes state lost entity filter: %+v", xSt)
 	}
 	cfgPath2 := filepath.Join(dir, "config2.json")
-	if err := os.WriteFile(cfgPath2, []byte(`{"scopes":["박광석"],"workspaceEntities":{"C:/Git/legal":["other-domain"]}}`), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath2, []byte(`{"default":{"scopes":["박광석"]},"C:/Git/legal":{"entities":["other-domain"]}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	stdout.Reset()
