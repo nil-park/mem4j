@@ -95,6 +95,7 @@ func TestFormatSessionContextFallsBackToActiveFetchOverLimit(t *testing.T) {
 		`C:\tmp\scratchpad\mem4j-state.json`,
 		[]Instruction{{Key: "k1", Title: "긴 지침", Scopes: []string{"박광석", "코드 작성"}, Body: longBody}},
 		[]Scope{{Name: "박광석", Description: "사용자"}},
+		sessionEntityContext{},
 		claudeSessionSoftLimit,
 	)
 	if strings.Contains(text, "<instruction") {
@@ -112,6 +113,7 @@ func TestFormatSessionContextFallsBackToActiveFetchOverLimit(t *testing.T) {
 		"",
 		[]Instruction{{Key: "k1", Title: "긴 지침", Scopes: []string{"박광석", "코드 작성"}, Body: longBody}},
 		[]Scope{{Name: "박광석", Description: "사용자"}},
+		sessionEntityContext{},
 		claudeSessionSoftLimit,
 	)
 	if !strings.Contains(noStateText, `mem4j instruction recall -scope "박광석" -scope "코드 작성"`) {

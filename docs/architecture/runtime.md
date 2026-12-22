@@ -39,6 +39,13 @@
     - `-`로 시작하는 스코프 이름은 `scope create`와 `instruction recall -scope`에서 거부한다.
     - 매칭된 경로는 상위 경로부터 하위 경로 순으로, 같은 배열에서는 적힌 순서대로 적용한다.
     - 작업 디렉터리가 여럿이면 하나에서라도 제외된 스코프는 세션 전체에서 제외한다.
+  - `workspaceEntities`: 작업 디렉터리 경로별 기본 `Entity` 목록 매핑
+    - 세션의 작업 디렉터리가 등록 경로와 같거나 하위 디렉터리일 때 `Statement`와 `Event` 회상 대상을 제한한다.
+    - 매칭되는 키가 없으면 전체 `Statement`와 `Event`를 검색한다.
+    - 매칭되는 키가 있고 값이 빈 배열(`[]`)이나 공백 항목뿐이면 0건 검색으로 제한한다.
+    - 중첩 경로가 여럿 매칭되면 각 목록의 합집합을 사용한다.
+    - 작업 디렉터리가 여럿일 때 하나라도 매칭되지 않으면 세션 전체를 전체 검색으로 유지한다.
+    - `-` 빼기 접두 연산자는 지원하지 않는다.
 - 세션별 활성 스코프는 세션 전용 상태 파일에 유지한다.
   - Claude Code는 `<scratchpad_dir>/mem4j-state.json`을 사용한다.
   - `agy`는 `<artifactDirectoryPath>/scratch/mem4j-state.json`을 사용한다.
@@ -55,6 +62,20 @@
   - `-state` 없이 `mem4j instruction recall -scope <이름>`을 호출하면 제외 목록과 무관하게 조회한다.
   - 프롬프트 시점 훅은 활성 스코프로 `Reminder`를 조회한다.
     - 같은 쿼리 임베딩으로 관련 `Statement`와 `Event`도 함께 조회해 주입한다.
+  - 상태 파일은 기본 `Entity` 제한 여부(`entityFilter`), 설정 기본 목록(`defaultEntities`), 세션 중 추가 목록(`addedEntities`)을 따로 저장한다.
+    - `entityFilter`가 거짓이면 `addedEntities`에 값이 있어도 전체 `Statement`와 `Event`를 검색한다.
+    - `entityFilter`가 참이면 `defaultEntities`와 `addedEntities`의 합집합 중 하나라도 연결된 항목을 검색한다(OR).
+    - `entityFilter`가 참이고 유효 목록이 비어 있으면 `Statement`와 `Event` 조회를 건너뛴다.
+    - 훅은 설정을 정상적으로 읽으면 `entityFilter`와 `defaultEntities`를 현재 디렉터리 결과로 교체하고 `addedEntities`는 유지한다.
+    - 프롬프트 시점에 설정을 읽지 못하면 기존 `entityFilter`와 `defaultEntities`를 유지한다.
+    - `entityFilter`가 참일 때에만 `SessionStart`(및 `agy` 컴팩션 재주입)가 그래프에서 전체 `Entity` 이름을 조회해 오타를 확인하고 안내 절을 출력한다.
+      - 설정 기본 목록 가운데 그래프에 없는 이름은 훅 로그(`missingEntities`), 표준 오류, `SessionStart` 주입 본문에 함께 알린다.
+      - `defaultEntities`가 비어 있지 않으면 새 기억(`Statement`, `Event`)을 해당하는 기본 `Entity` 하나 이상에도 함께 연결하라는 규칙을 넣는다.
+    - 에이전트는 작업이 다른 `Entity`와 관련될 때 사용자 요청 없이도 `mem4j entity use -state <경로> -name <Entity>`로 세션 목록을 확장할 수 있다.
+      - `instruction recall -state -scope`와 같은 예외이며, 그래프에 없는 이름이 하나라도 있으면 상태 파일을 바꾸지 않고 오류로 종료한다.
+      - 성공하면 즉시 조회에 쓸 `mem4j statement recall`과 `mem4j event recall` 명령을 안내한다.
+    - 보강 검색 워커는 작업 파일로 전달받은 `entityFilter`와 `activeEntities` 스냅숏으로 회상한다.
+    - Codex는 `SessionStart`에서 상태 저장, 오타 확인, 안내 절 출력(제한 세션 한정)과 `entity use` 실행만 적용된다.
 - 프롬프트 시점 훅은 최소 길이 기준을 통과한 입력에만 임베딩과 그래프 조회를 실행한다.
   - 한글을 포함한 입력은 공백과 끝 문장부호를 제외하고 4자 이상일 때 통과한다.
   - 한글이 없는 입력은 공백 기준 2단어 이상일 때 통과한다.
@@ -77,6 +98,7 @@
 ## 기억 작성과 수정
 
 - 정제 워커는 `Instruction`을 제외한 모든 노드 유형과 관계를 자율적으로 갱신한다.
+  - 세션 컨텍스트에 기본 `Entity` 연결 규칙이 있으면 새 `Statement`와 `Event`에도 같은 규칙을 적용한다.
 - 정제 워커가 `Reminder`를 작성하거나 수정할 때에는 프롬프트 임베딩이 잘 매칭되는지와 조건부 instant 지침으로 적절한지를 함께 판단한다.
   - `description`에는 사용자 프롬프트에 작업 의도가 드러나는 구체적인 시점을 적는다.
   - 셸 세부 문법처럼 사용자 프롬프트에 나타나지 않는 조건은 `Reminder`로 만들지 않는다.

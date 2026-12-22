@@ -10,9 +10,10 @@ import (
 )
 
 type hookConfig struct {
-	Scopes     []string            `json:"scopes"`
-	Workspaces map[string][]string `json:"workspaces"`
-	Memory     *bool               `json:"memory,omitempty"`
+	Scopes            []string            `json:"scopes"`
+	Workspaces        map[string][]string `json:"workspaces"`
+	WorkspaceEntities map[string][]string `json:"workspaceEntities,omitempty"`
+	Memory            *bool               `json:"memory,omitempty"`
 }
 
 func (c hookConfig) memoryEnabled() bool {

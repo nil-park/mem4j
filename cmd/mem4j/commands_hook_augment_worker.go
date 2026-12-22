@@ -32,6 +32,8 @@ type augmentJob struct {
 	Prompt         string   `json:"prompt"`
 	TurnIndex      int      `json:"turnIndex"`
 	ActiveScopes   []string `json:"activeScopes,omitempty"`
+	EntityFilter   bool     `json:"entityFilter,omitempty"`
+	ActiveEntities []string `json:"activeEntities,omitempty"`
 	LogPath        string   `json:"logPath,omitempty"`
 	StateDir       string   `json:"stateDir,omitempty"`
 	ConfigPath     string   `json:"configPath,omitempty"`
@@ -110,6 +112,8 @@ func runAugmentWorkerHook(jobPath string, stderr io.Writer) {
 	logPath, sessionID = job.LogPath, job.SessionID
 	entry.Turn = job.TurnIndex
 	entry.ActiveScopes = job.ActiveScopes
+	entityState := sessionEntityState{enabled: job.EntityFilter, active: job.ActiveEntities}
+	recordEntityFilterLog(&entry, entityState)
 	if !checkWorkerMemoryEnabled(job.ConfigPath, &entry) {
 		return
 	}
@@ -162,7 +166,7 @@ func runAugmentWorkerHook(jobPath string, stderr io.Writer) {
 	}
 	defer closeStore()
 
-	reminders, statements, events, err := recallPromptItems(ctx, s, opts, job.ActiveScopes, query)
+	reminders, statements, events, err := recallPromptItems(ctx, s, opts, job.ActiveScopes, entityState, query)
 	entry.RecallMs = time.Since(recallStart).Milliseconds()
 	if err != nil {
 		logWorkerError(&entry, stderr, err)

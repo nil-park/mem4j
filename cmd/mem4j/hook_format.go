@@ -41,18 +41,28 @@ type agyInjectOutput struct {
 	InjectSteps []agyInjectStep `json:"injectSteps"`
 }
 
-func formatSessionContext(activeScopes []string, statePath string, insts []Instruction, allScopes []Scope, maxRunes int) string {
-	if len(insts) == 0 && len(allScopes) == 0 {
+func formatSessionContext(activeScopes []string, statePath string, insts []Instruction, allScopes []Scope, entityCtx sessionEntityContext, maxRunes int) string {
+	if len(insts) == 0 && len(allScopes) == 0 && !entityCtx.enabled {
 		return ""
 	}
-	full := buildSessionContext(activeScopes, statePath, insts, allScopes, false)
-	if maxRunes <= 0 || len(insts) == 0 || utf8.RuneCountInString(full) <= maxRunes {
+	full := buildSessionContext(activeScopes, statePath, insts, allScopes, entityCtx, false, false)
+	if maxRunes <= 0 || utf8.RuneCountInString(full) <= maxRunes {
 		return full
 	}
-	return buildSessionContext(activeScopes, statePath, nil, allScopes, true)
+	if len(insts) > 0 {
+		noInst := buildSessionContext(activeScopes, statePath, nil, allScopes, entityCtx, true, false)
+		if utf8.RuneCountInString(noInst) <= maxRunes || !entityCtx.enabled {
+			return noInst
+		}
+		return buildSessionContext(activeScopes, statePath, nil, allScopes, entityCtx, true, true)
+	}
+	if entityCtx.enabled {
+		return buildSessionContext(activeScopes, statePath, nil, allScopes, entityCtx, false, true)
+	}
+	return full
 }
 
-func buildSessionContext(activeScopes []string, statePath string, insts []Instruction, allScopes []Scope, omittedInstructions bool) string {
+func buildSessionContext(activeScopes []string, statePath string, insts []Instruction, allScopes []Scope, entityCtx sessionEntityContext, omittedInstructions, omittedEntities bool) string {
 	var b strings.Builder
 	b.WriteString(mem4jSessionContextHeader + "\n")
 	fmt.Fprintf(&b, "활성 스코프: %s\n", strings.Join(activeScopes, ", "))
@@ -72,6 +82,10 @@ func buildSessionContext(activeScopes []string, statePath string, insts []Instru
 	if len(allScopes) > 0 {
 		b.WriteString("\n### 등록된 전체 스코프 목록\n\n")
 		writeScopes(&b, allScopes)
+	}
+	if sec := formatSessionEntitySection(entityCtx, statePath, omittedEntities); sec != "" {
+		out := strings.TrimRight(b.String(), "\n")
+		return out + "\n\n" + sec
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

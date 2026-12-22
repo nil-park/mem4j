@@ -5,8 +5,18 @@ import (
 	"sync"
 )
 
-func recallPromptContext(ctx context.Context, s *store, opts hookOptions, activeScopes []string, prompt string, entry *hookLogEntry) (string, error) {
-	reminders, statements, events, err := recallPromptItems(ctx, s, opts, activeScopes, prompt)
+func resolveEntityRecallQuery(entityState sessionEntityState) (shouldQuery bool, filter []string) {
+	if !entityState.enabled {
+		return true, nil
+	}
+	if len(entityState.active) == 0 {
+		return false, nil
+	}
+	return true, entityState.active
+}
+
+func recallPromptContext(ctx context.Context, s *store, opts hookOptions, activeScopes []string, entityState sessionEntityState, prompt string, entry *hookLogEntry) (string, error) {
+	reminders, statements, events, err := recallPromptItems(ctx, s, opts, activeScopes, entityState, prompt)
 	if err != nil {
 		return "", err
 	}
@@ -14,7 +24,7 @@ func recallPromptContext(ctx context.Context, s *store, opts hookOptions, active
 	return formatPromptContext(activeScopes, reminders, statements, events), nil
 }
 
-func recallPromptItems(ctx context.Context, s *store, opts hookOptions, activeScopes []string, prompt string) ([]Reminder, []Statement, []Event, error) {
+func recallPromptItems(ctx context.Context, s *store, opts hookOptions, activeScopes []string, entityState sessionEntityState, prompt string) ([]Reminder, []Statement, []Event, error) {
 	emb, err := newVertexEmbedder(ctx, opts.gcpCredPath)
 	if err != nil {
 		return nil, nil, nil, err
@@ -52,19 +62,21 @@ func recallPromptItems(ctx context.Context, s *store, opts hookOptions, activeSc
 			recordErr(err)
 		}()
 	}
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		var err error
-		statements, err = s.recallStatements(qCtx, nil, vec, opts.threshold, opts.limit)
-		recordErr(err)
-	}()
-	go func() {
-		defer wg.Done()
-		var err error
-		events, err = s.recallEvents(qCtx, nil, vec, opts.threshold, opts.limit)
-		recordErr(err)
-	}()
+	if shouldQuery, filter := resolveEntityRecallQuery(entityState); shouldQuery {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			var err error
+			statements, err = s.recallStatements(qCtx, filter, vec, opts.threshold, opts.limit)
+			recordErr(err)
+		}()
+		go func() {
+			defer wg.Done()
+			var err error
+			events, err = s.recallEvents(qCtx, filter, vec, opts.threshold, opts.limit)
+			recordErr(err)
+		}()
+	}
 	wg.Wait()
 
 	if firstErr != nil {
