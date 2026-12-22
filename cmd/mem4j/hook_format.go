@@ -25,7 +25,8 @@ type hookSpecificContext struct {
 }
 
 type hookContextOutput struct {
-	HookSpecificOutput hookSpecificContext `json:"hookSpecificOutput"`
+	SystemMessage      string               `json:"systemMessage,omitempty"`
+	HookSpecificOutput *hookSpecificContext `json:"hookSpecificOutput,omitempty"`
 }
 
 type agySystemMessageInner struct {
@@ -173,11 +174,25 @@ func writeHookAdditionalContext(w io.Writer, eventName, additionalContext string
 		return nil
 	}
 	return writeJSONLine(w, hookContextOutput{
-		HookSpecificOutput: hookSpecificContext{
+		HookSpecificOutput: &hookSpecificContext{
 			HookEventName:     eventName,
 			AdditionalContext: additionalContext,
 		},
 	})
+}
+
+func writeHookSessionOutput(w io.Writer, additionalContext, systemMessage string) error {
+	if additionalContext == "" && systemMessage == "" {
+		return nil
+	}
+	out := hookContextOutput{SystemMessage: systemMessage}
+	if additionalContext != "" {
+		out.HookSpecificOutput = &hookSpecificContext{
+			HookEventName:     "SessionStart",
+			AdditionalContext: additionalContext,
+		}
+	}
+	return writeJSONLine(w, out)
 }
 
 func writeAgyEmptyOutput(w io.Writer) {

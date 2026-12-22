@@ -132,12 +132,17 @@ func TestHookShortPromptAndFailOpen(t *testing.T) {
 
 	stdout.Reset()
 	stderr.Reset()
+	missingCfg := filepath.Join(dir, "missing.json")
 	if err := run(
-		[]string{"hook", "agy-session-start", "-config", filepath.Join(dir, "missing.json"), "-log", logPath},
+		[]string{"hook", "agy-session-start", "-config", missingCfg, "-log", logPath},
 		strings.NewReader(`{"conversationId":"c1","workspacePaths":["C:/Git/claude-workflow-kit"]}`),
 		&stdout, &stderr,
-	); err != nil || strings.TrimSpace(stdout.String()) != "{}" {
+	); err != nil {
 		t.Fatalf("agy missing config: err=%v stdout=%q", err, stdout.String())
+	}
+	agyCfgOut := stdout.String()
+	if !strings.Contains(agyCfgOut, `"systemMessage"`) || !strings.Contains(agyCfgOut, "missing.json") || strings.Contains(agyCfgOut, `"errorMessage"`) {
+		t.Fatalf("agy missing config stdout=%q, want systemMessage with path and no errorMessage", agyCfgOut)
 	}
 
 	claudeLog, err := os.ReadFile(filepath.Join(dir, "logs", "s1.jsonl"))

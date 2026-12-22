@@ -65,7 +65,7 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 	sessionID = in.sessionID
 	cfg, err := loadHookConfig(opts.configPath)
 	if err != nil {
-		failOpenHook(isAgy, &entry, stdout, stderr, err)
+		emitSessionStartFailure(isAgy, &entry, stdout, stderr, err, formatConfigLoadError(err))
 		return
 	}
 	if !cfg.memoryEnabledFor(in.workDirs) {
@@ -75,6 +75,10 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 			writeAgyEmptyOutput(stdout)
 		}
 		return
+	}
+	var warning string
+	if isAgy || in.source == "startup" {
+		warning = formatUnregisteredDirWarning(cfg, in.workDirs)
 	}
 	statePath, _ := resolveSessionStatePath(isAgy, in.sessionDir, in.sessionID, opts.stateDir)
 	cfgAdd, cfgExcluded := resolveConfiguredScopeSets(cfg, in.workDirs)
@@ -92,7 +96,7 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 		if len(activeScopes) == 0 {
 			entry.Status = "skipped"
 			entry.Reason = "no_scopes"
-			writeAgyEmptyOutput(stdout)
+			emitSessionWarning(true, stdout, warning)
 			return
 		}
 		entry.ActiveScopes = activeScopes
@@ -123,6 +127,7 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 		if len(activeScopes) == 0 {
 			entry.Status = "skipped"
 			entry.Reason = "no_scopes"
+			emitSessionWarning(false, stdout, warning)
 			return
 		}
 		entry.ActiveScopes = activeScopes
@@ -136,7 +141,7 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 	defer cancel()
 	s, closeStore, err := openStore(ctx, opts.credPath)
 	if err != nil {
-		failOpenHook(isAgy, &entry, stdout, stderr, err)
+		emitSessionStartFailure(isAgy, &entry, stdout, stderr, err, warning)
 		return
 	}
 	defer closeStore()
@@ -147,14 +152,14 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 	}
 	text, missingEntities, err := fetchSessionContext(ctx, s, activeScopes, excludedScopes, entityState, statePath, maxRunes)
 	if err != nil {
-		failOpenHook(isAgy, &entry, stdout, stderr, err)
+		emitSessionStartFailure(isAgy, &entry, stdout, stderr, err, warning)
 		return
 	}
 	recordMissingEntities(&entry, stderr, missingEntities)
 	if isAgy {
-		err = writeAgySessionOutput(stdout, text)
+		err = writeAgySessionOutput(stdout, prependAgyUserNotice(warning, text))
 	} else {
-		err = writeHookAdditionalContext(stdout, "SessionStart", text)
+		err = writeHookSessionOutput(stdout, text, warning)
 	}
 	if err != nil {
 		entry.Status = "error"
