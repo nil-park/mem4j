@@ -123,16 +123,20 @@ func collapsePostToolUse(items []viewItem) []viewItem {
 
 func computeSummary(items []viewItem) viewSummary {
 	order := []struct {
-		key   string
-		label string
+		key      string
+		label    string
+		optional bool
 	}{
-		{"main", "Main"},
-		{"judge", "Judge"},
-		{"augment", "Augment"},
-		{"distill", "Distill"},
+		{"main", "Main", false},
+		{"query", "Query", true},
+		{"decision", "Decision", true},
+		{"judge", "Judge", true},
+		{"augment", "Augment", true},
+		{"distill", "Distill", false},
 	}
 
 	type acc struct {
+		count       int
 		tokens      viewTokens
 		cost        float64
 		hasCost     bool
@@ -149,6 +153,7 @@ func computeSummary(items []viewItem) viewSummary {
 		if !ok {
 			continue
 		}
+		a.count++
 		if it.Tokens != nil {
 			a.tokens.add(*it.Tokens)
 		}
@@ -181,6 +186,9 @@ func computeSummary(items []viewItem) viewSummary {
 		} else if a.unknownCost {
 			totalUnknownCost = true
 		}
+		if c.optional && a.count == 0 {
+			continue
+		}
 		rows = append(rows, viewCategoryRow{
 			Category:   c.key,
 			Label:      c.label,
@@ -208,7 +216,7 @@ func computeSummary(items []viewItem) viewSummary {
 	if mainAcc.hasCost && !mainAcc.unknownCost && mainAcc.cost > 0 {
 		bgCost := 0.0
 		bgUnknown := false
-		for _, k := range []string{"judge", "augment", "distill"} {
+		for _, k := range []string{"query", "decision", "judge", "augment", "distill"} {
 			if byCat[k].unknownCost {
 				bgUnknown = true
 				break

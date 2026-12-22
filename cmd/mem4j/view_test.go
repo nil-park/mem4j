@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -919,6 +920,66 @@ func TestViewPromptAsyncInjectAndStaleAsyncRows(t *testing.T) {
 		!strings.Contains(staleMsgs[0], "old tool query") || !strings.Contains(staleMsgs[0], "statement:s-stale2") ||
 		!strings.Contains(staleMsgs[1], "old prompt query") || !strings.Contains(staleMsgs[1], "statement:s-stale1") {
 		t.Fatalf("staleMsgs = %v, want 2 stale rows (newest first)", staleMsgs)
+	}
+}
+
+func TestViewQueryDecisionAndOptionalSummaryRows(t *testing.T) {
+	cats := func(snap viewSnapshot) []string {
+		out := make([]string, 0, len(snap.Summary.Rows))
+		for _, r := range snap.Summary.Rows {
+			out = append(out, r.Category)
+		}
+		return out
+	}
+
+	// Empty session shows only main, distill, total.
+	b := newViewStateBuilder()
+	b.ingestTranscriptLine(`{"type":"user","timestamp":"2026-12-22T15:00:00Z","message":{"content":"hello world"}}`)
+	b.ingestTranscriptLine(`{"type":"assistant","timestamp":"2026-12-22T15:00:01Z","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":1000,"output_tokens":100}}}`)
+	if got := cats(buildSnapshot(b, "s-vis")); !slices.Equal(got, []string{"main", "distill", "total"}) {
+		t.Fatalf("empty cats = %v, want [main distill total]", got)
+	}
+
+	// Adding a failed zero-cost query and a decision with cost reveals both rows live.
+	b.ingestHookLogLine(`{"ts":"2026-12-22T15:00:01Z","event":"claude-user-prompt","turn":1,"status":"ok","queryMs":1900,"queryModel":"sonnet","queryError":"timed out","decisionMs":800,"decisionModel":"gemini-decision-2","decisionTokens":{"input":10000},"decisionCostUsd":0.001,"decisionCandidates":["statement:s1","statement:s2","event:e1","event:e2","event:e3","event:e4","event:e5","event:e6","event:e7"],"decisionScores":{"statement:s1":0.82,"statement:s2":0.45,"event:e1":0.39,"event:e2":0.35,"event:e3":0.31,"event:e4":0.28,"event:e5":0.25,"event:e6":0.12,"event:e7":0.05},"decisionKept":["statement:s1","statement:s2"],"decisionDropped":["event:e7","event:e2","event:e6","event:e1","event:e5","event:e3","event:e4"],"matchedKeys":["statement:s1","statement:s2"],"durationMs":2700}`)
+	snap := buildSnapshot(b, "s-vis")
+	if got := cats(snap); !slices.Equal(got, []string{"main", "query", "decision", "distill", "total"}) {
+		t.Fatalf("query+decision cats = %v, want [main query decision distill total]", got)
+	}
+	assertApproxUSD(t, "decision", snap.Summary.Rows[2].CostUSD, 0.001)
+	var sawQuery, sawDecision, sawInject bool
+	for _, it := range snap.Turns[0].Items {
+		switch it.Badge {
+		case "query":
+			sawQuery = strings.Contains(it.Message, "timed out")
+		case "decision":
+			sawDecision = strings.Contains(it.Message, "decision kept 2/9") &&
+				strings.Contains(it.Message, "kept [statement:s1 (0.820), statement:s2 (0.450)]") &&
+				strings.Contains(it.Message, "decision dropped [event:e1 (0.390), event:e2 (0.350), event:e3 (0.310), event:e4 (0.280), event:e5 (0.250), +2 more]") &&
+				!strings.Contains(it.Message, "event:e6") &&
+				!strings.Contains(it.Message, "event:e7")
+			if !sawDecision {
+				t.Fatalf("unexpected decision message: %q", it.Message)
+			}
+		case "inject":
+			sawInject = strings.Contains(it.Message, "statement:s1") && strings.Contains(it.Message, "statement:s2")
+		}
+	}
+	if !sawQuery || !sawDecision || !sawInject {
+		t.Fatalf("missing timeline rows: query=%v decision=%v inject=%v", sawQuery, sawDecision, sawInject)
+	}
+
+	// Legacy judge-only and augment-only sessions toggle each row independently.
+	bJudge := newViewStateBuilder()
+	bJudge.ingestHookLogLine(`{"ts":"2026-12-22T15:00:01Z","event":"claude-user-prompt","turn":1,"status":"ok","judgeCandidates":["statement:a"],"judgeKept":["statement:a"],"judgeMs":100,"durationMs":110}`)
+	if got := cats(buildSnapshot(bJudge, "s-j")); !slices.Equal(got, []string{"main", "judge", "distill", "total"}) {
+		t.Fatalf("judge-only cats = %v, want [main judge distill total]", got)
+	}
+
+	bAug := newViewStateBuilder()
+	bAug.ingestHookLogLine(`{"ts":"2026-12-22T15:00:02Z","event":"claude-augment-worker","turn":1,"status":"error","reason":"failed","durationMs":10}`)
+	if got := cats(buildSnapshot(bAug, "s-a")); !slices.Equal(got, []string{"main", "augment", "distill", "total"}) {
+		t.Fatalf("augment-only cats = %v, want [main augment distill total]", got)
 	}
 }
 

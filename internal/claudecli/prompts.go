@@ -6,81 +6,48 @@ import (
 	"strings"
 )
 
-//go:embed prompts/judge.md
-var judgeRolePrompt string
-
-//go:embed prompts/augment.md
-var augmentRolePrompt string
+//go:embed prompts/query.md
+var querySystemPrompt string
 
 //go:embed prompts/gather.md
 var gatherRolePrompt string
 
-type JudgeCandidate struct {
-	Number     int
-	Kind       string
-	Title      string
-	Entities   []string
-	OccurredAt string
-	Body       string
-}
-
-func BuildJudgeInput(prompt string, activeScopes []string, candidates []JudgeCandidate) string {
+func BuildQueryInput(in QueryInput) string {
 	var b strings.Builder
-	b.WriteString(strings.TrimSpace(judgeRolePrompt))
-	b.WriteString("\n\n<active_scopes>\n")
-	if len(activeScopes) > 0 {
-		b.WriteString(strings.Join(activeScopes, ", "))
+	b.WriteString("<entities>\n")
+	if len(in.Entities) > 0 {
+		b.WriteString(strings.Join(in.Entities, "\n"))
 	} else {
 		b.WriteString("(none)")
 	}
-	b.WriteString("\n</active_scopes>\n\n<user_prompt>\n")
-	b.WriteString(prompt)
-	b.WriteString("\n</user_prompt>\n\n<candidates>\n")
-	if len(candidates) == 0 {
-		b.WriteString("(none)\n")
+	b.WriteString("\n</entities>\n<default_entities>\n")
+	if len(in.DefaultEntities) > 0 {
+		b.WriteString(strings.Join(in.DefaultEntities, "\n"))
 	} else {
-		for _, c := range candidates {
-			fmt.Fprintf(&b, "[%d] (%s) %s", c.Number, c.Kind, c.Title)
-			if c.OccurredAt != "" {
-				fmt.Fprintf(&b, " | %s", c.OccurredAt)
-			}
-			if len(c.Entities) > 0 {
-				fmt.Fprintf(&b, " | entities: %s", strings.Join(c.Entities, ", "))
-			}
-			b.WriteByte('\n')
-			if body := strings.TrimSpace(c.Body); body != "" {
-				b.WriteString(body)
-				b.WriteByte('\n')
-			}
+		b.WriteString("(none)")
+	}
+	b.WriteString("\n</default_entities>\n<active_scopes>\n")
+	if len(in.ActiveScopes) > 0 {
+		b.WriteString(strings.Join(in.ActiveScopes, ", "))
+	} else {
+		b.WriteString("(none)")
+	}
+	b.WriteString("\n</active_scopes>\n<working_directory>")
+	b.WriteString(in.WorkingDir)
+	b.WriteString("</working_directory>\n<recent_turns>\n")
+	for _, t := range in.Turns {
+		b.WriteString("<user>")
+		b.WriteString(t.User)
+		b.WriteString("</user>\n")
+		if strings.TrimSpace(t.Assistant) != "" {
+			b.WriteString("<assistant>")
+			b.WriteString(t.Assistant)
+			b.WriteString("</assistant>\n")
 		}
 	}
-	b.WriteString("</candidates>\n")
-	return b.String()
-}
-
-type AugmentTurn struct {
-	User      string
-	Assistant string
-}
-
-func BuildAugmentInput(turns []AugmentTurn, prompt string) string {
-	var b strings.Builder
-	b.WriteString(strings.TrimSpace(augmentRolePrompt))
-	b.WriteString("\n\n<recent_turns>\n")
-	if len(turns) == 0 {
-		b.WriteString("(none)\n")
-	} else {
-		for i, t := range turns {
-			fmt.Fprintf(&b, "<turn index=\"%d\">\n<user>\n%s\n</user>\n", i+1, t.User)
-			if strings.TrimSpace(t.Assistant) != "" {
-				fmt.Fprintf(&b, "<assistant>\n%s\n</assistant>\n", t.Assistant)
-			}
-			b.WriteString("</turn>\n")
-		}
-	}
-	b.WriteString("</recent_turns>\n\n<current_user_prompt>\n")
-	b.WriteString(prompt)
-	b.WriteString("\n</current_user_prompt>\n")
+	b.WriteString("</recent_turns>\n<current_user_prompt>")
+	b.WriteString(in.Prompt)
+	b.WriteString("</current_user_prompt>\n")
 	return b.String()
 }
 

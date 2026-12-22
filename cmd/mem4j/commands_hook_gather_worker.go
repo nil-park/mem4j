@@ -123,3 +123,9 @@ func appendGatherRerunLog(job gatherJob, status string) {
 		Trigger: job.Trigger,
 	})
 }
+
+func logWorkerError(entry *hookLogEntry, stderr io.Writer, err error) {
+	entry.Status = "error"
+	appendEntryError(entry, err)
+	fmt.Fprintln(stderr, "mem4j hook:", err)
+}

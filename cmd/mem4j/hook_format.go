@@ -42,28 +42,21 @@ type agyInjectOutput struct {
 	InjectSteps []agyInjectStep `json:"injectSteps"`
 }
 
-func formatSessionContext(activeScopes []string, statePath string, insts []Instruction, allScopes []Scope, entityCtx sessionEntityContext, maxRunes int) string {
+func formatSessionContext(activeScopes []string, statePath string, insts []Instruction, allScopes []Scope, entityCtx sessionEntityContext, maxRunes int, isAgy bool) string {
 	if len(insts) == 0 && len(allScopes) == 0 && !entityCtx.enabled {
 		return ""
 	}
-	full := buildSessionContext(activeScopes, statePath, insts, allScopes, entityCtx, false, false)
+	full := buildSessionContext(activeScopes, statePath, insts, allScopes, entityCtx, false, isAgy)
 	if maxRunes <= 0 || utf8.RuneCountInString(full) <= maxRunes {
 		return full
 	}
 	if len(insts) > 0 {
-		noInst := buildSessionContext(activeScopes, statePath, nil, allScopes, entityCtx, true, false)
-		if utf8.RuneCountInString(noInst) <= maxRunes || !entityCtx.enabled {
-			return noInst
-		}
-		return buildSessionContext(activeScopes, statePath, nil, allScopes, entityCtx, true, true)
-	}
-	if entityCtx.enabled {
-		return buildSessionContext(activeScopes, statePath, nil, allScopes, entityCtx, false, true)
+		return buildSessionContext(activeScopes, statePath, nil, allScopes, entityCtx, true, isAgy)
 	}
 	return full
 }
 
-func buildSessionContext(activeScopes []string, statePath string, insts []Instruction, allScopes []Scope, entityCtx sessionEntityContext, omittedInstructions, omittedEntities bool) string {
+func buildSessionContext(activeScopes []string, statePath string, insts []Instruction, allScopes []Scope, entityCtx sessionEntityContext, omittedInstructions, isAgy bool) string {
 	var b strings.Builder
 	b.WriteString(mem4jSessionContextHeader + "\n")
 	fmt.Fprintf(&b, "활성 스코프: %s\n", strings.Join(activeScopes, ", "))
@@ -84,7 +77,7 @@ func buildSessionContext(activeScopes []string, statePath string, insts []Instru
 		b.WriteString("\n### 등록된 전체 스코프 목록\n\n")
 		writeScopes(&b, allScopes)
 	}
-	if sec := formatSessionEntitySection(entityCtx, statePath, omittedEntities); sec != "" {
+	if sec := formatSessionEntitySection(entityCtx, isAgy); sec != "" {
 		out := strings.TrimRight(b.String(), "\n")
 		return out + "\n\n" + sec
 	}
@@ -102,14 +95,6 @@ func formatScopeFlags(scopes []string) string {
 func formatPromptContext(activeScopes []string, reminders []Reminder, statements []Statement, events []Event) string {
 	header := mem4jPromptContextHeader + "\n" +
 		"현재 프롬프트만 비교해 조회했으므로 현재 작업과 무관한 항목이 포함될 수 있다.\n"
-	return formatPromptBody(header, activeScopes, reminders, statements, events)
-}
-
-func formatAsyncPromptContext(activeScopes []string, query string, reminders []Reminder, statements []Statement, events []Event) string {
-	header := fmt.Sprintf(
-		"다음은 대화 맥락을 바탕으로 만든 보강 검색 질의로 사용자 공유 기억 저장소(mem4j)에서 추가 조회한 기억이다.\n보강 검색 질의: %s\n",
-		strings.TrimSpace(query),
-	)
 	return formatPromptBody(header, activeScopes, reminders, statements, events)
 }
 

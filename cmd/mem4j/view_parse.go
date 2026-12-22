@@ -1,8 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -384,6 +386,94 @@ func (b *viewStateBuilder) ingestUserPromptHook(e hookLogEntry) bool {
 	if e.Status != "skipped" {
 		b.userPromptActiveTurns[e.Turn] = true
 	}
+	hasQuery := e.QueryMs > 0 || e.QueryTokens != nil || e.QueryCostUSD > 0 || len(e.QueryEntities) > 0 || len(e.QueryTerms) > 0 || e.QueryError != "" || e.QueryModel != ""
+	if hasQuery {
+		tok := hookTokensToView(e.QueryTokens)
+		var costPtr *float64
+		if e.QueryCostUSD > 0 {
+			c := e.QueryCostUSD
+			costPtr = &c
+		}
+		var latPtr *int64
+		if e.QueryMs > 0 {
+			l := e.QueryMs
+			latPtr = &l
+		}
+		parts := []string{"query"}
+		if e.QueryModel != "" {
+			parts = append(parts, e.QueryModel)
+		}
+		if e.QueryMs > 0 {
+			parts = append(parts, fmt.Sprintf("(%s)", formatDurationBrief(e.QueryMs)))
+		}
+		msg := appendKeyLists(
+			strings.Join(parts, " "),
+			formatLabeledKeys("entities", e.QueryEntities),
+			formatLabeledKeys("queries", e.QueryTerms),
+		)
+		if e.QueryError != "" {
+			msg += "; error: " + e.QueryError
+		}
+		b.addItem(viewItem{
+			Turn:       e.Turn,
+			Timestamp:  e.Timestamp,
+			Badge:      "query",
+			Mode:       "sync",
+			Category:   "query",
+			Event:      "query",
+			Message:    msg,
+			Tokens:     tok,
+			CostUSD:    costPtr,
+			LatencyMs:  latPtr,
+			DurationMs: e.QueryMs,
+		})
+	}
+	hasDecision := e.DecisionMs > 0 || e.DecisionTokens != nil || e.DecisionCostUSD > 0 || len(e.DecisionCandidates) > 0 || e.DecisionError != "" || e.DecisionFallback || e.DecisionModel != ""
+	if hasDecision {
+		tok := hookTokensToView(e.DecisionTokens)
+		var costPtr *float64
+		if e.DecisionCostUSD > 0 {
+			c := e.DecisionCostUSD
+			costPtr = &c
+		}
+		var latPtr *int64
+		if e.DecisionMs > 0 {
+			l := e.DecisionMs
+			latPtr = &l
+		}
+		parts := []string{fmt.Sprintf("decision kept %d/%d", len(e.DecisionKept), len(e.DecisionCandidates))}
+		if e.DecisionModel != "" {
+			parts = append(parts, e.DecisionModel)
+		}
+		if e.DecisionFallback {
+			parts = append(parts, "fallback")
+		}
+		if e.DecisionMs > 0 {
+			parts = append(parts, fmt.Sprintf("(%s)", formatDurationBrief(e.DecisionMs)))
+		}
+		msg := appendKeyLists(
+			strings.Join(parts, " "),
+			formatScoredKeyList("kept", e.DecisionKept, e.DecisionScores, 0, false),
+			formatScoredKeyList("decision dropped", e.DecisionDropped, e.DecisionScores, decisionDroppedPreviewLimit, true),
+			formatLabeledKeys("duplicate", e.DroppedKeys),
+		)
+		if e.DecisionError != "" {
+			msg += "; error: " + e.DecisionError
+		}
+		b.addItem(viewItem{
+			Turn:       e.Turn,
+			Timestamp:  e.Timestamp,
+			Badge:      "decision",
+			Mode:       "sync",
+			Category:   "decision",
+			Event:      "decision",
+			Message:    msg,
+			Tokens:     tok,
+			CostUSD:    costPtr,
+			LatencyMs:  latPtr,
+			DurationMs: e.DecisionMs,
+		})
+	}
 	hasJudge := e.JudgeMs > 0 || e.JudgeTokens != nil || e.JudgeCostUSD > 0 || len(e.JudgeCandidates) > 0
 	if hasJudge {
 		tok := hookTokensToView(e.JudgeTokens)
@@ -428,7 +518,7 @@ func (b *viewStateBuilder) ingestUserPromptHook(e hookLogEntry) bool {
 	}
 
 	hookMsg := formatHookStatus("UserPromptSubmit hook", e.Status, e.Reason, e.DurationMs)
-	if !hasJudge && len(e.DroppedKeys) > 0 {
+	if !hasDecision && !hasJudge && len(e.DroppedKeys) > 0 {
 		hookMsg = appendKeyLists(hookMsg, formatLabeledKeys("duplicate", e.DroppedKeys))
 	}
 	b.addItem(viewItem{
@@ -700,6 +790,49 @@ func extractUserPromptText(raw json.RawMessage) (string, bool) {
 		return "", true
 	}
 	return strings.Join(parts, " "), false
+}
+
+const decisionDroppedPreviewLimit = 5
+
+func formatScoredKeyList(label string, keys []string, scores map[string]float64, limit int, sortByScore bool) string {
+	if len(keys) == 0 {
+		return ""
+	}
+	ordered := keys
+	if sortByScore {
+		ordered = slices.Clone(keys)
+		slices.SortFunc(ordered, func(a, b string) int {
+			sa, okA := scores[a]
+			sb, okB := scores[b]
+			if okA != okB {
+				if okA {
+					return -1
+				}
+				return 1
+			}
+			if c := cmp.Compare(sb, sa); c != 0 {
+				return c
+			}
+			return cmp.Compare(a, b)
+		})
+	}
+	extra := 0
+	if limit > 0 && len(ordered) > limit {
+		extra = len(ordered) - limit
+		ordered = ordered[:limit]
+	}
+	parts := make([]string, 0, len(ordered)+1)
+	for _, k := range ordered {
+		if sc, ok := scores[k]; ok {
+			parts = append(parts, fmt.Sprintf("%s (%.3f)", k, sc))
+		} else {
+			parts = append(parts, k)
+		}
+	}
+	if extra > 0 {
+		parts = append(parts, fmt.Sprintf("+%d more", extra))
+	}
+	return fmt.Sprintf("%s [%s]", label, strings.Join(parts, ", "))
 }
 
 func truncatePromptPreview(s string, maxRunes int) string {

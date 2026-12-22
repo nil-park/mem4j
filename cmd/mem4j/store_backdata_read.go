@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	"github.com/neo4j/neo4j-go-driver/v5/neo4j"
 )
@@ -101,6 +102,62 @@ func (s *store) recallEvents(ctx context.Context, entities []string, queryVec []
 		return nil, err
 	}
 	return collectEvents(res.Records, true)
+}
+
+func (s *store) scoreByKeys(ctx context.Context, stmtKeys, eventKeys []string, queryVecs [][]float64) (map[string]float64, error) {
+	if len(queryVecs) == 0 || (len(stmtKeys) == 0 && len(eventKeys) == 0) {
+		return nil, nil
+	}
+	var (
+		mu       sync.Mutex
+		wg       sync.WaitGroup
+		scores   = make(map[string]float64, len(stmtKeys)+len(eventKeys))
+		firstErr error
+	)
+	run := func(label, prefix string, keys []string) {
+		defer wg.Done()
+		q := fmt.Sprintf(`
+			MATCH (n:%s) WHERE n.key IN $keys
+			RETURN n.key AS key,
+			       CASE WHEN n.embedding IS NULL THEN -2.0
+			            ELSE reduce(best = -2.0, x IN [v IN $queryVecs | vector.similarity.cosine(n.embedding, v)] |
+			                 CASE WHEN x > best THEN x ELSE best END)
+			       END AS score`, label)
+		res, err := neo4j.ExecuteQuery(ctx, s.driver, q,
+			map[string]any{"keys": keys, "queryVecs": queryVecs},
+			neo4j.EagerResultTransformer, neo4j.ExecuteQueryWithDatabase(s.db), neo4j.ExecuteQueryWithReadersRouting(),
+			neo4j.ExecuteQueryWithTransactionConfig(neo4j.WithTxTimeout(txTimeout)))
+		mu.Lock()
+		defer mu.Unlock()
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			return
+		}
+		for _, rec := range res.Records {
+			k, _ := rec.Get("key")
+			sc, _ := rec.Get("score")
+			if keyStr, ok := k.(string); ok {
+				if scoreVal, ok := sc.(float64); ok {
+					scores[prefix+keyStr] = scoreVal
+				}
+			}
+		}
+	}
+	if len(stmtKeys) > 0 {
+		wg.Add(1)
+		go run("Statement", "statement:", stmtKeys)
+	}
+	if len(eventKeys) > 0 {
+		wg.Add(1)
+		go run("Event", "event:", eventKeys)
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return nil, firstErr
+	}
+	return scores, nil
 }
 
 func (s *store) hubNeighbors(ctx context.Context, label, name string, depth int) (NeighborView, error) {

@@ -49,17 +49,14 @@
     - Claude Code 훅 입력의 `cwd`는 세션 중 `cd`를 따라 바뀐다.
       - `CLAUDE_PROJECT_DIR`은 세션을 띄운 디렉터리로 유지된다.
     - Codex에는 프롬프트 훅이 없으므로 설정 변경은 다음 `SessionStart`에서 반영된다.
-- 기본 `Entity` 필터와 확장 전제
+- 기본 `Entity` 설정 전제
   - 동작 규칙은 [실행 구조 문서](../architecture/runtime.md#훅-연동과-로컬-설정)를 따른다.
-  - `recallStatements`와 `recallEvents`는 빈 슬라이스(`[]string{}`)도 전체 검색으로 처리하므로, 제한 모드에서 유효 `Entity`가 비어 있으면 호출을 건너뛴다.
-  - `Entity`는 개수 제한 없이 확장된다.
-    - `claude-session-start`는 상시 지침 본문을 생략한 뒤에도 9,000자를 넘을 때에만 인라인 이름 목록을 생략한다.
-    - 이때에도 `mem4j entity list`와 `mem4j entity recall` 안내는 남긴다.
+  - `recallStatements`와 `recallEvents`는 빈 슬라이스(`[]string{}`)도 전체 검색으로 처리하므로, `agy` 제한 모드에서 유효 `Entity`가 비어 있으면 호출을 건너뛴다.
+  - 메인 세션은 `Entity`를 직접 고르지 않으므로 `SessionStart` 안내 절에 전체 `Entity` 이름 목록을 넣지 않는다.
+  - 이전 상태 파일에 `addedEntities` 필드가 남아 있어도 JSON 해석 시 무시되어 세션이 정상 동작한다.
 - 프롬프트 단독 질의의 한계
-  - 프롬프트 훅은 현재 프롬프트만 임베딩해 질의로 사용한다.
-  - "이거 왜 안됨?"처럼 앞선 대화에 의존하는 프롬프트에는 대상을 가리키는 어휘가 없어, 트랜스크립트에서 맥락을 추출하지 않으면 관련 기억을 조회할 수 없다.
-  - 이 경우 모든 `description`이 올바르더라도 현재 작업과 무관한 항목이 주입될 수 있다.
-  - 임베딩 전에 트랜스크립트 맥락으로 프롬프트 질의를 보완하는 질의 증강(query augmentation)은 #100에서 다룬다.
+  - `agy` 프롬프트 훅은 현재 프롬프트만 임베딩해 질의로 사용한다.
+  - Claude Code 프롬프트 훅은 최근 3턴을 `query` 단계와 `decision` 단계에 함께 넘겨 앞선 대화 맥락을 반영한다.
 - 프롬프트 실행 로그와 쿼리 병렬화
   - 프롬프트 훅은 단일 쿼리 임베딩으로 `Reminder`·`Statement`·`Event` 세 읽기 쿼리를 병렬 실행해 대기 시간을 줄인다.
   - 훅과 워커 로그는 세션 ID가 있으면 `~/.config/mem4j/logs/<세션 ID>.jsonl`에, 없으면 `~/.config/mem4j/hook.log`에 JSONL 형식으로 기록한다.
@@ -69,9 +66,11 @@
   - 이벤트, 턴 번호, 필터 통과 여부, 활성 스코프, 매칭 키 목록, 최고 유사도 점수, 소요 시간, 오류를 남겨 `threshold` 조정 근거로 사용한다.
     - 프롬프트 길이 필터 기준은 [실행 구조 문서](../architecture/runtime.md#훅-연동과-로컬-설정)를 참고한다.
 - 타임아웃과 장애 허용
-  - `mem4j hook`은 그래프 저장소 연결과 회상(임베딩 포함)에 10초 타임아웃을 적용해, 외부 API가 지연되더라도 세션 입력 대기가 길어지지 않게 제한한다.
-    - Claude Code 프롬프트 훅의 판정 모델 호출은 이 타임아웃과 별도로 20초 타임아웃을 적용하므로, 최대 대기 시간은 두 타임아웃을 더한 약 30초다.
+  - `mem4j hook`은 그래프 저장소 연결, 임베딩, 읽기 조회에 10초 타임아웃을 적용한다.
+    - Claude Code 프롬프트 훅은 연결·회상·`query` 단계·`decision` 단계 전체에 25초 상한을 적용해, 30초 기본 훅 타임아웃을 넘기 전에 알림과 폴백 결과를 출력한다.
+    - `query` 단계에는 10초 타임아웃을, `decision` 단계 HTTP 요청마다 10초 타임아웃을 적용한다.
   - 설정·자격 증명·네트워크 오류가 발생해도 종료 코드 0과 빈 응답을 반환한다.
+    - 원문 검색이 실패하면 로그 상태는 `error`로 기록한다.
 - Claude Code 상태 파일 잠금과 중복 주입 방지
   - 병렬 도구 호출로 `PostToolUse`가 동시에 실행될 수 있으므로, 상태 파일 갱신은 `<상태 파일>.lock`을 `O_CREATE|O_EXCL`로 생성해 직렬화한다.
   - 잠금은 짧은 재시도와 총 대기 상한을 적용하며, 오래된 잠금 파일은 제거하고 잠금 획득에 실패하면 상태 쓰기만 건너뛴 채 주입을 계속한다.
@@ -81,8 +80,8 @@
   - 알림 파일은 상태 파일과 같은 디렉터리의 `mem4j-notifications.jsonl`이며, 각 줄은 `{"ts": "<UTC RFC3339>", "text": "<알림 문구>"}` 형식이다.
   - `claude-user-prompt`는 파일을 고유한 임시 이름으로 바꾼 뒤 읽고 삭제해 기록 프로세스와의 경합을 피한다.
   - 짧은 프롬프트에서도 미전달 알림이 있으면 알림 블록만 주입한다.
-  - 프롬프트 전체가 `<cross-session-message>` 또는 `<task-notification>` 블록이면 회상, 판정, 알림 전달을 건너뛴다.
-    - 세션 상태 파일, 비동기 회상 결과, 알림 파일, 보류 파일을 변경하지 않고 현재 턴 번호로 `skipped`만 기록한다.
+  - 프롬프트 전체가 `<cross-session-message>` 또는 `<task-notification>` 블록이면 회상(`query`·`decision` 단계 포함)과 알림 전달을 건너뛴다.
+    - 세션 상태 파일, 알림 파일, 보류 파일을 변경하지 않고 현재 턴 번호로 `skipped`만 기록한다.
     - 사유에는 `peer_prompt` 또는 `task_notification`을 적는다.
 - 도구 호출 식별자와 턴 기록
   - `claude-post-tool-use`는 그래프를 조회하지 않고 도구 호출에서 식별자를 추출해 턴 상태에 기록한다.
@@ -91,45 +90,37 @@
   - `claude-stop`은 `last_assistant_message`의 단일 백틱 인라인 코드(3~200자)를 턴 식별자와 합친다.
   - 합친 턴 기록은 `~/.config/mem4j/turns/<세션ID>.jsonl`에 한 줄씩 덧붙인다.
   - 다른 `Stop` 훅이 응답을 차단해 턴이 이어지면 같은 턴 번호로 기록이 여러 줄 남을 수 있으며, 마지막 줄이 최종 응답에 해당한다.
-- Claude Code 동기 판정 필터링과 분리된 보강 검색 워커
-  - `claude-user-prompt`는 원문 임베딩 회상 뒤 이미 주입된 키를 제외하고, 남은 `Statement`·`Event` 후보를 판정 모델에 넘긴다.
-    - 후보가 없더라도 보강 검색 필요 여부를 판정해야 하므로 판정 모델을 호출한다.
-    - `Reminder`는 판정 필터를 거치지 않고 회상된 그대로 주입한다.
-  - 판정 모델은 `claude -p --model haiku`로 실행하며, 훅 비활성화·도구 없음·`--strict-mcp-config`·세션 비저장 조건과 20초 타임아웃을 적용한다.
-    - 입력은 표준 입력으로 활성 스코프, 현재 프롬프트, `1..n` 번호를 붙인 후보 목록을 전달한다.
-    - `--output-format json`과 `--json-schema`로 `keep`(유지할 번호 배열)과 `augment`(불리언)를 받는다.
-    - 판정이 실패하거나 시간 초과하면 장애 허용 규칙에 따라 후보 전체를 필터 없이 주입하고 보강 검색은 건너뛴다.
-  - 상태 파일에는 실제로 주입된 키만 기록한다.
-  - `augment`가 참일 때에만 보강 검색 워커를 시작한다.
-    - 상태 파일 옆에 작업 파일(`mem4j-augment-job-*.json`)을 생성한다.
-    - 숨김 서브커맨드 `mem4j hook claude-augment-worker <작업 파일>`을 분리된 프로세스로 시작하고 즉시 반환한다.
-    - Windows에서는 `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP`으로, 그 외 OS에서는 `Setsid`로 실행한다.
-      - `DETACHED_PROCESS`는 콘솔이 없어 자식 콘솔 프로세스마다 콘솔 창이 화면에 열리므로 사용하지 않는다.
-    - 표준 입출력은 연결하지 않으며 로그는 세션별 로그 파일에 기록한다.
-  - 보강 검색 워커는 시작할 때 작업 파일을 삭제하고 `haiku` 모델로 독립 호출(타임아웃 90초)한다.
-    - 메인 세션 트랜스크립트에서 최근 3턴을 읽어 입력으로 사용한다.
-    - 프롬프트 분류 기준은 로컬 세션 뷰어와 공유한다.
-    - 마지막 턴이 현재 프롬프트와 일치하면 그 턴을 제외하고 직전 3턴을 취한다.
-    - 트랜스크립트 경로가 비어 있거나 추출된 턴이 없으면 호출 없이 `skipped`(`no_transcript_turns`)로 종료한다.
-    - 호출 옵션은 판정 호출과 같으며 `--json-schema`(`{"query": string}`)를 적용한다.
-    - 입력은 최근 턴과 현재 프롬프트를 태그로 감싸 표준 입력으로 전달한다.
-    - 반환 질의가 비어 있거나 줄바꿈이 있거나 300자를 넘으면 회상을 건너뛴다.
-      - 이때 `augmentedQuery`는 로그에 남기고 `skipped`(`invalid_augment_query`)로 기록한다.
-    - 보강 검색 질의로 회상한 뒤 이미 주입된 키를 제외하고, 새 `Statement`·`Event` 후보를 판정 모델로 다시 선별한다(`augment` 필드는 무시한다).
-    - 남는 항목이 있으면 상태 파일 옆 `mem4j-async-recall.jsonl` 큐에 한 줄로 덧붙인다.
-  - `claude-post-tool-use`와 `claude-user-prompt`가 `mem4j-async-recall.jsonl` 큐 전체를 원자적 이름 바꾸기로 가져와 소비하며, 저장소나 네트워크에는 접근하지 않는다.
-    - 구 단일 파일(`mem4j-async-recall.json`)이 남아 있으면 읽지 않고 삭제한다.
-    - 항목의 턴 번호가 현재 턴이거나 바로 직전 턴일 때(`turn >= current - 1`)만 전달한다.
-    - 두 턴 이상 지난 항목은 출력 없이 버리고, 원래 턴 번호·질의·키 목록을 로그의 `staleAsyncRecalls`에 기록한다.
-    - 전달 가능한 항목은 상태 잠금 안에서 기존 주입 키와 같은 큐의 앞선 항목 기준으로 중복을 제외해 상태 파일에 기록한다.
-    - 잠금 획득에 실패하면 잠금 없이 읽은 상태로 중복을 제외해 출력한다.
-    - `claude-user-prompt`는 턴 번호를 올린 뒤 짧은 프롬프트, 저장소·회상 오류(fail-open), 정상 회상 경로 모두에서 큐를 소비한다.
-      - 정상 회상 경로에서는 이번 프롬프트의 주입 키를 기록한 뒤 큐를 소비해 자체 회상 본문 뒤에 붙인다.
-      - `peer_prompt`와 `task_notification` 건너뜀 경로는 턴을 올리지 않으며 큐도 건드리지 않는다.
-  - 추후 실사용 분석을 위해 세션별 로그에 턴 번호, 호출별 모델 별칭, 판정과 워커 실행 내역을 기록한다.
-    - `claude-user-prompt`: `turn`, `judgeCandidates`, `judgeKept`, `judgeDropped`, `augment`, `workerStarted`, `judgeMs`, `judgeModel`, `judgeTokens`, `judgeCostUsd`, `asyncInjectedKeys`, `asyncQueries`, `staleAsyncRecalls`
-    - `claude-post-tool-use`: `staleAsyncRecalls`
-    - `claude-augment-worker`: `turn`, `augmentedQuery`, `judgeCandidates`, `judgeKept`, `judgeDropped`, `resultWritten`, `augmentMs`, `augmentModel`, `augmentTokens`, `augmentCostUsd`, `recallMs`, `judgeMs`, `judgeModel`, `judgeTokens`, `judgeCostUsd`
+- 프롬프트 `query` 단계와 `decision` 단계
+  - 하네스에 의존하지 않는 공통 회상 함수(`runPromptRecall`)가 `query` 단계 호출, 후보 수집, `decision` 단계 호출, 실패 처리를 수행한다.
+    - Claude Code 훅은 트랜스크립트에서 최근 3턴을 읽어 공통 함수에 넘기고, 결과 주입과 상태 저장만 맡는다.
+  - `claude-user-prompt`는 원문 의미 검색, 전체 `Entity` 이름 갱신, `query` 단계를 병렬로 시작한다.
+    - `SessionStart`와 직전 프롬프트가 상태 파일의 `knownEntities`에 이름 목록을 저장해 두며, 목록이 있을 때에는 조회 완료를 기다리지 않고 `query` 단계를 즉시 시작한다.
+    - 모델이 고른 `Entity` 이름은 새로 읽은 목록으로 검증한다.
+    - 원문 의미 검색은 활성 스코프의 `Reminder`와 전체 `Statement`·`Event`를 찾는다.
+    - `query` 단계는 `claude -p --model sonnet --effort low`를 10초 타임아웃으로 호출한다.
+    - 훅 비활성화, `--tools ""`, `--strict-mcp-config`, `--no-session-persistence`, `--setting-sources ""`, `--system-prompt`를 지정한다.
+    - `--setting-sources ""`가 없으면 `CLAUDE.md`를 매번 읽어 비용과 지연이 크게 늘어난다.
+    - `--output-format stream-json --verbose`로 받아 `result` 이벤트를 읽는 즉시 다음 단계로 넘어가고, 훅이 끝나기 전에 자식 프로세스를 정리한다.
+    - 입력은 전체 `Entity` 이름, 기본 `Entity`, 활성 스코프, 작업 디렉터리, 최근 3턴, 현재 프롬프트다.
+    - 출력은 `{"entities":[...],"queries":[...]}`이며, 목록에 없는 이름과 기본 `Entity` 중복을 빼고 `Entity`는 최대 3개, 검색어는 최대 4개로 제한한다.
+    - `query` 단계가 실패하거나 10초를 넘기면 기본 `Entity`에 연결된 기억과 원문 검색 결과만 `decision` 단계로 보낸다.
+  - `query` 단계가 둘 다 빈 배열을 반환하고 기본 `Entity`도 없으면 `Statement`·`Event` 조회와 `decision` 단계를 건너뛴다.
+    - 기본 `Entity`가 있으면 거기에 연결된 기억만 조회해 `decision` 단계로 보낸다.
+  - 대상 `Entity`(기본 목록과 `query` 단계가 고른 목록의 합집합)마다 `Statement`와 `Event`를 조회하고, 검색어마다 전체 기억을 의미 검색한다.
+    - 두 결과와 원문 검색 결과를 합친 뒤 중복과 이미 주입한 키를 제외한다.
+    - 후보가 100건을 넘으면 `Entity`로 조회한 항목도 검색어(없으면 프롬프트 원문)와의 유사도를 계산해 내림차순으로 100건만 남긴다.
+  - `decision` 단계는 Vertex AI Decisions API(`gemini-decision-2`)에 후보 전부를 한 번에 보낸다.
+    - 엔드포인트는 `https://aiplatform.googleapis.com/v1beta1/projects/<프로젝트>/locations/global/decisions`이며 임베딩과 같은 서비스 계정 인증을 사용한다.
+    - 공유 입력에는 작업 디렉터리, 최근 3턴, 현재 프롬프트를 넣고, 후보별 `noul` 질문에는 제목, `Entity`, 날짜, 본문을 넣는다.
+    - 질문 키는 API 규칙(`[A-Za-z0-9_-]+`, 64자 이하)을 만족하도록 순번 키(`c0`, `c1`, ...)를 써서 원래 키로 다시 대응시킨다.
+    - `noul` 점수가 `0.4` 이상인 항목만 주입하며, `Reminder`는 `decision` 단계 없이 주입한다.
+    - HTTP 429나 5xx가 반환되면 0.5초 기다린 뒤 한 번만 재시도한다.
+    - 재시도 뒤에도 실패하거나 안전 차단이 발생하면 원문 검색에서 점수가 높은 최대 3건만 주입한다.
+    - 다만 `query` 단계가 둘 다 빈 배열을 반환해 기본 `Entity`만 판별하던 경우에는 실패 시 아무것도 주입하지 않는다.
+    - 비용은 입력 100만 토큰당 \$0.10으로 계산한다.
+  - 세션별 로그에 두 단계의 소요 시간, 모델, 토큰, 비용, 선택 결과, 후보와 점수, 실패 사유를 기록한다.
+    - `query` 단계: `queryMs`, `queryModel`, `queryTokens`, `queryCostUsd`, `queryEntities`, `queryTerms`, `queryError`
+    - `decision` 단계: `decisionMs`, `decisionModel`, `decisionTokens`, `decisionCostUsd`, `decisionCandidates`, `decisionScores`, `decisionKept`, `decisionDropped`, `decisionFallback`, `decisionError`
 - `config.json` 비활성화 스위치
   - `autoMemory`가 거짓이면 Claude Code, `agy`, Codex의 모든 훅과 숨김 워커가 빈 응답과 `memory_disabled` 로그만 남기고 종료한다.
   - 숨김 워커는 작업 파일에 담긴 `workDirs`로 실행 시점에 다시 확인한다.
@@ -186,7 +177,7 @@
     - `input_tokens`, `cache_read_input_tokens`, `output_tokens`와 `cache_creation` 아래 `ephemeral_5m_input_tokens`·`ephemeral_1h_input_tokens`를 읽는다.
     - 로그의 토큰 객체에는 캐시 쓰기를 `cacheCreation5m`과 `cacheCreation1h`로 나누어 기록하며, 구분 값이 없으면 `cache_creation_input_tokens`를 `cacheCreation1h`로 기록한다.
   - `usage.iterations`는 마지막 API 호출만 포함하므로 사용하지 않는다.
-  - 비분기 호출(판정 모델)의 `total_cost_usd`는 해당 호출의 단독 비용이다.
+  - 비분기 호출(`query` 단계와 과거 판정 모델)의 `total_cost_usd`는 해당 호출의 단독 비용이다.
   - 분기 호출 로그에는 누적 비용을 빼고 최상위 `usage` 토큰만 기록하며, 비분기 호출에는 토큰과 `total_cost_usd`를 함께 기록한다.
 
 ## 로컬 세션 뷰어(`mem4j view`)
@@ -218,7 +209,10 @@
       - 따라서 정렬에는 트랜스크립트의 꺼낸 시각 대신 같은 내용의 `queue-operation` `enqueue` 시각을 쓴다.
     - 대응하는 로그가 없으면 첫 프롬프트에는 턴 번호 1을, 그 이후 프롬프트에는 직전 턴 번호에 1을 더한 값을 부여한다.
     - 대응하는 프롬프트가 없는 훅 행은 바로 앞선 프롬프트 턴에 포함하고, 첫 프롬프트 이전 행은 턴 0에 배치한다.
-- 화면은 세션 헤더, 카테고리별 집계 표(`main`, `judge`, `augment`, `distill`, 합계), 백그라운드 대 메인 비용 비율, 프롬프트별 타임라인으로 구성한다.
+- 화면은 세션 헤더, 카테고리별 집계 표(`main`, `query`, `decision`, `judge`, `augment`, `distill`, 합계), 백그라운드 대 메인 비용 비율, 프롬프트별 타임라인으로 구성한다.
+  - 집계 표의 `query`, `decision`, `judge`, `augment` 행은 각각 호출 기록이 있을 때에만 표시한다.
+    - 실패했거나 비용이 0인 호출도 기록이 있으면 표시하며, `main`, `distill`, 합계 행은 항상 표시한다.
+    - 행을 숨겨도 합계와 비용 비율 계산은 달라지지 않는다.
   - 타임라인은 최근 20개 프롬프트를 기본으로 보여 주고, 이전 프롬프트는 버튼으로 펼친다.
   - 턴마다 `main` 행은 토큰과 비용을 합쳐 한 행으로 만들고 해당 턴의 맨 위에 배치한다.
     - 비용을 계산하지 못한 응답이 하나라도 포함되면 합친 행에는 비용을 표시하지 않는다.
@@ -232,12 +226,13 @@
     - `SessionStart`와 `PostToolUse`는 mem4j `hook_success` 첨부의 `stdout` JSON에서 본문을 읽는다.
     - `UserPromptSubmit`은 `hook_additional_context` 첨부에서 읽는다.
       - 같은 턴에 `skipped`가 아닌 `claude-user-prompt` 로그가 있을 때만 표시한다.
-  - `PostToolUse` 주입 행과 `UserPromptSubmit`에서 비동기 큐로 전달한 주입 행은 `async`로 표시한다.
-    - `UserPromptSubmit`의 비동기 주입 행은 해당 턴의 `sync` 주입 행과 별도로 표시한다.
-  - `staleAsyncRecalls`가 기록되면 해당 훅이 실행된 턴에 `hook` 배지와 `async` 모드 행을 표시하고, 메시지에 항목의 원래 턴, 질의, 키를 적는다.
+  - 과거 로그에 기록된 `PostToolUse` 주입 행과 `UserPromptSubmit`의 비동기 큐 주입 행은 `async`로 표시한다.
+    - `UserPromptSubmit`의 과거 비동기 주입 행은 해당 턴의 `sync` 주입 행과 별도로 표시한다.
+  - 과거 로그에 `staleAsyncRecalls`가 기록되어 있으면 해당 훅이 실행된 턴에 `hook` 배지와 `async` 모드 행을 표시하고, 메시지에 항목의 원래 턴, 질의, 키를 적는다.
     - `PostToolUse` 훅 행 자체가 숨겨지는 경우에도 오래된 비동기 결과 버림 행은 표시한다.
   - 타임라인 행의 비용은 해당 행 배지와 같은 글자색으로 표시한다.
-  - 판정 행에는 판정 모델이 버린 키와 중복으로 제외한 키를 함께 표시하며, 판정 없이 중복 키만 있으면 훅 행에 표시한다.
+  - `decision` 행에는 주입한 키를 모두 점수와 함께 표시하고, 버린 키는 점수가 높은 5개만 점수와 함께 표시한 뒤 나머지는 개수로 적는다.
+  - 과거 판정(`judge`) 행에는 판정 모델이 버린 키와 중복으로 제외한 키를 함께 표시하며, `decision`과 과거 판정 없이 중복 키만 있으면 훅 행에 표시한다.
 - `agy` 상세 화면은 `transcript.jsonl`, `transcript_full.jsonl`, 훅 로그를 함께 읽는다.
   - `source`가 `USER_EXPLICIT`인 `USER_INPUT`만 프롬프트로 센다.
   - 훅 로그에는 턴 번호가 없으므로 훅 행과 주입 본문은 시각이 같거나 앞선 마지막 프롬프트가 속한 턴에 배치한다.
@@ -267,7 +262,7 @@
     - `model`이 없는 0.177 미만 기록은 직전 `turn_context.model`로 단가를 찾는다.
   - 최상위 `compacted`는 토큰을 집계하지 않는 `compaction checkpoint` 훅 행으로 표시한다.
     - 같은 지점의 `ContextCompaction` 항목과 `compacted` 안의 토큰 기록은 읽지 않는다.
-- 비용은 모델별 API 단가표로 추산하며, `judge`는 `judgeCostUsd`를, 신규 `claude-augment-worker`는 `augmentCostUsd`를 그대로 사용한다.
+- 비용은 모델별 API 단가표로 추산하며, `query`는 `queryCostUsd`를, `decision`은 `decisionCostUsd`를, 과거 `judge`와 `augment`는 각각 `judgeCostUsd`와 `augmentCostUsd`를 그대로 사용한다.
   - 과거 `claude-rewrite-worker` 로그와 `rewrite*` 필드도 `augment` 카테고리로 계속 읽고 `augment` 배지로 표시한다.
     - 이 과거 행에는 100K 초과 `haiku` 단가 추산을 유지한다.
   - 과거 로그의 `cacheCreation` 단일 필드는 1시간 단가로 계산한다.

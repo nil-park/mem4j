@@ -14,9 +14,9 @@ import (
 )
 
 const (
-	augmentRecentTurnCount              = 3
-	maxAugmentUserRunes                 = 2000
-	maxAugmentAssistantRunes            = 2000
+	recentTurnCount                     = 3
+	maxTurnUserRunes                    = 2000
+	maxTurnAssistantRunes               = 2000
 	nonUserPromptReasonPeer             = "peer_prompt"
 	nonUserPromptReasonTaskNotification = "task_notification"
 	peerPromptTranscriptPreamble        = "Another Claude session sent a message:"
@@ -75,7 +75,7 @@ type transcriptPromptEntry struct {
 
 // classifyTranscriptPrompt returns the prompt text and kind ("user" or "queued")
 // when the transcript entry counts as a user-typed turn prompt. Both view_parse.go
-// and the augment worker extractor share this rule so turn counting stays aligned.
+// and the prompt recall turn extractor share this rule so turn counting stays aligned.
 func classifyTranscriptPrompt(e transcriptPromptEntry) (text, kind string, ok bool) {
 	if e.Type == "queue-operation" && e.Operation == "remove" {
 		t := extractJSONString(e.Content)
@@ -134,7 +134,7 @@ func truncateTailRunes(s string, maxRunes int) string {
 	return string(runes[len(runes)-maxRunes:])
 }
 
-func extractRecentTranscriptTurns(path, currentPrompt string) ([]claudecli.AugmentTurn, error) {
+func extractRecentTranscriptTurns(path, currentPrompt string) ([]claudecli.QueryTurn, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, nil
 	}
@@ -144,8 +144,8 @@ func extractRecentTranscriptTurns(path, currentPrompt string) ([]claudecli.Augme
 	}
 	defer f.Close()
 
-	const ringCap = augmentRecentTurnCount + 1
-	turns := make([]claudecli.AugmentTurn, 0, ringCap)
+	const ringCap = recentTurnCount + 1
+	turns := make([]claudecli.QueryTurn, 0, ringCap)
 
 	reader := bufio.NewReader(f)
 	for {
@@ -177,8 +177,8 @@ func extractRecentTranscriptTurns(path, currentPrompt string) ([]claudecli.Augme
 					MessageContent:   msgContent,
 					HasMessage:       raw.Message != nil,
 				}); ok {
-					turn := claudecli.AugmentTurn{
-						User: truncateHeadRunes(strings.TrimSpace(text), maxAugmentUserRunes),
+					turn := claudecli.QueryTurn{
+						User: truncateHeadRunes(strings.TrimSpace(text), maxTurnUserRunes),
 					}
 					if len(turns) == ringCap {
 						copy(turns, turns[1:])
@@ -194,7 +194,7 @@ func extractRecentTranscriptTurns(path, currentPrompt string) ([]claudecli.Augme
 						} else {
 							cur.Assistant += "\n" + text
 						}
-						cur.Assistant = truncateTailRunes(cur.Assistant, maxAugmentAssistantRunes)
+						cur.Assistant = truncateTailRunes(cur.Assistant, maxTurnAssistantRunes)
 					}
 				}
 			}
@@ -207,12 +207,12 @@ func extractRecentTranscriptTurns(path, currentPrompt string) ([]claudecli.Augme
 		}
 	}
 
-	curPrompt := truncateHeadRunes(strings.TrimSpace(currentPrompt), maxAugmentUserRunes)
+	curPrompt := truncateHeadRunes(strings.TrimSpace(currentPrompt), maxTurnUserRunes)
 	if len(turns) > 0 && curPrompt != "" && turns[len(turns)-1].User == curPrompt {
 		turns = turns[:len(turns)-1]
 	}
-	if len(turns) > augmentRecentTurnCount {
-		turns = turns[len(turns)-augmentRecentTurnCount:]
+	if len(turns) > recentTurnCount {
+		turns = turns[len(turns)-recentTurnCount:]
 	}
 	return turns, nil
 }

@@ -221,28 +221,3 @@ func (s *store) recallEntities(ctx context.Context, queryVec []float64, threshol
 	}
 	return out, nil
 }
-
-func (s *store) missingEntities(ctx context.Context, names []string) ([]string, error) {
-	res, err := neo4j.ExecuteQuery(ctx, s.driver, `
-		UNWIND $names AS name
-		OPTIONAL MATCH (e:Entity {name: name})
-		WITH name, e
-		WHERE e IS NULL
-		RETURN name`,
-		map[string]any{"names": dedup(names)},
-		neo4j.EagerResultTransformer, neo4j.ExecuteQueryWithDatabase(s.db), neo4j.ExecuteQueryWithReadersRouting(),
-		neo4j.ExecuteQueryWithTransactionConfig(neo4j.WithTxTimeout(txTimeout)))
-	if err != nil {
-		return nil, err
-	}
-	missing := make([]string, 0, len(res.Records))
-	for _, rec := range res.Records {
-		raw, _ := rec.Get("name")
-		name, ok := raw.(string)
-		if !ok {
-			return nil, fmt.Errorf("entity name has unexpected type %T", raw)
-		}
-		missing = append(missing, name)
-	}
-	return missing, nil
-}

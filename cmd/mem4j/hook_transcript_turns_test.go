@@ -226,23 +226,3 @@ func TestExtractRecentTranscriptTurnsDropsInProgressCurrentTurn(t *testing.T) {
 		t.Fatalf("expected turns 1..3 after dropping in-progress current turn, got %+v", turns)
 	}
 }
-
-func TestIsValidAugmentQuery(t *testing.T) {
-	cases := []struct {
-		name  string
-		query string
-		want  bool
-	}{
-		{"valid single line", "mem4j Windows state lock retry", true},
-		{"empty", "", false},
-		{"newline", "first line\nsecond line", false},
-		{"carriage return", "first line\r\nsecond line", false},
-		{"exact max runes", strings.Repeat("가", maxAugmentQueryRunes), true},
-		{"over max runes", strings.Repeat("가", maxAugmentQueryRunes+1), false},
-	}
-	for _, tc := range cases {
-		if got := isValidAugmentQuery(tc.query); got != tc.want {
-			t.Errorf("%s: isValidAugmentQuery = %v, want %v", tc.name, got, tc.want)
-		}
-	}
-}

@@ -1,186 +1,202 @@
 package claudecli
 
 import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
-func TestJudgeArgs(t *testing.T) {
+func TestQueryArgs(t *testing.T) {
 	want := []string{
 		"-p",
-		"--model", "haiku",
+		"--model", "sonnet",
+		"--effort", "low",
 		"--no-session-persistence",
 		"--strict-mcp-config",
 		"--settings", DisableAllHooksSettings,
+		"--setting-sources", "",
 		"--tools", "",
-		"--output-format", "json",
-		"--json-schema", JudgeSchema,
+		"--system-prompt", strings.TrimSpace(querySystemPrompt),
+		"--output-format", "stream-json",
+		"--verbose",
 	}
-	if got := JudgeArgs(); !slices.Equal(got, want) {
-		t.Fatalf("JudgeArgs() =\n  %v\nwant:\n  %v", got, want)
-	}
-}
-
-func TestAugmentArgs(t *testing.T) {
-	want := []string{
-		"-p",
-		"--model", "haiku",
-		"--no-session-persistence",
-		"--strict-mcp-config",
-		"--settings", DisableAllHooksSettings,
-		"--tools", "",
-		"--output-format", "json",
-		"--json-schema", AugmentSchema,
-	}
-	got := AugmentArgs()
+	got := QueryArgs()
 	if !slices.Equal(got, want) {
-		t.Fatalf("AugmentArgs() =\n  %v\nwant:\n  %v", got, want)
+		t.Fatalf("QueryArgs() =\n  %v\nwant:\n  %v", got, want)
 	}
-	if slices.Contains(got, "--resume") || slices.Contains(got, "--fork-session") {
-		t.Fatalf("AugmentArgs() must not fork session: %v", got)
+	if !strings.Contains(querySystemPrompt, "mem4j") || !strings.Contains(querySystemPrompt, "overlapping") {
+		t.Fatalf("querySystemPrompt missing overlapping-entity rule:\n%s", querySystemPrompt)
 	}
 }
 
-func TestParseJudgeOutput(t *testing.T) {
-	validCases := []struct {
+func TestParseQueryOutput(t *testing.T) {
+	valid := []struct {
 		name string
 		raw  string
-		want JudgeResult
+		want QueryResult
 	}{
 		{
-			name: "structured output with kept numbers",
-			raw:  `{"type":"result","is_error":false,"structured_output":{"keep":[1,3],"augment":true}}`,
-			want: JudgeResult{Keep: []int{1, 3}, Augment: true},
+			name: "plain json",
+			raw:  `{"entities":["mem4j","mem4j 리포지토리"],"queries":["hook timeout"]}`,
+			want: QueryResult{Entities: []string{"mem4j", "mem4j 리포지토리"}, Queries: []string{"hook timeout"}},
 		},
 		{
-			name: "structured output empty keep",
-			raw:  `{"type":"result","is_error":false,"structured_output":{"keep":[],"augment":false}}`,
-			want: JudgeResult{Keep: []int{}, Augment: false},
+			name: "empty arrays",
+			raw:  `{"entities":[],"queries":[]}`,
+			want: QueryResult{Entities: []string{}, Queries: []string{}},
 		},
 		{
-			name: "out-of-range numbers pass parser for caller mapping",
-			raw:  `{"type":"result","is_error":false,"structured_output":{"keep":[0,2,99],"augment":false}}`,
-			want: JudgeResult{Keep: []int{0, 2, 99}, Augment: false},
-		},
-		{
-			name: "fallback JSON in result",
-			raw:  `{"type":"result","is_error":false,"result":"{\"keep\":[2],\"augment\":false}"}`,
-			want: JudgeResult{Keep: []int{2}, Augment: false},
+			name: "fenced json",
+			raw:  "```json\n{\"entities\":[\"mem4j\"],\"queries\":[]}\n```",
+			want: QueryResult{Entities: []string{"mem4j"}, Queries: []string{}},
 		},
 	}
-	for _, tc := range validCases {
+	for _, tc := range valid {
 		t.Run(tc.name, func(t *testing.T) {
-			got, _, err := ParseJudgeOutput([]byte(tc.raw))
+			got, err := ParseQueryOutput(tc.raw)
 			if err != nil {
-				t.Fatalf("ParseJudgeOutput failed: %v", err)
+				t.Fatalf("ParseQueryOutput failed: %v", err)
 			}
-			if !slices.Equal(got.Keep, tc.want.Keep) || got.Augment != tc.want.Augment {
+			if !slices.Equal(got.Entities, tc.want.Entities) || !slices.Equal(got.Queries, tc.want.Queries) {
 				t.Fatalf("got %+v, want %+v", got, tc.want)
 			}
 		})
 	}
 
-	invalidCases := []struct {
+	invalid := []struct {
 		name string
 		raw  string
 	}{
-		{"invalid JSON", `not json`},
-		{"empty input", ``},
-		{"is_error true", `{"is_error":true,"result":"rate limited","structured_output":{"keep":[1],"augment":true}}`},
-		{"missing augment field", `{"is_error":false,"structured_output":{"keep":[1]}}`},
-		{"missing keep field", `{"is_error":false,"structured_output":{"augment":true}}`},
-		{"null keep field", `{"is_error":false,"structured_output":{"keep":null,"augment":false}}`},
-		{"empty object", `{"is_error":false,"structured_output":{}}`},
-		{"wrong keep element type", `{"is_error":false,"structured_output":{"keep":["1"],"augment":true}}`},
+		{"empty", ""},
+		{"malformed", "{bad"},
+		{"missing queries", `{"entities":[]}`},
+		{"missing entities", `{"queries":[]}`},
+		{"null entities", `{"entities":null,"queries":[]}`},
+		{"wrong element type", `{"entities":[1],"queries":[]}`},
 	}
-	for _, tc := range invalidCases {
+	for _, tc := range invalid {
 		t.Run(tc.name, func(t *testing.T) {
-			if got, _, err := ParseJudgeOutput([]byte(tc.raw)); err == nil {
+			if got, err := ParseQueryOutput(tc.raw); err == nil {
 				t.Fatalf("expected error for %s, got %+v", tc.name, got)
 			}
 		})
 	}
 }
 
-func TestParseAugmentOutput(t *testing.T) {
-	got, metrics, err := ParseAugmentOutput([]byte(`{"type":"result","is_error":false,"structured_output":{"query":"  mem4j state lock retry on Windows  \n"},"usage":{"input_tokens":10,"cache_creation_input_tokens":20,"cache_read_input_tokens":300,"output_tokens":15},"total_cost_usd":0.0012}`))
-	if err != nil || got != "mem4j state lock retry on Windows" {
-		t.Fatalf("got (%q, %v), want trimmed query", got, err)
+func TestReadQueryResultStreamJSON(t *testing.T) {
+	stream := strings.Join([]string{
+		`{"type":"system","subtype":"init"}`,
+		`{"type":"assistant","message":{"content":[{"type":"text","text":"{\"entities\":[\"a\"],\"queries\":[]}"}]}}`,
+		`{"type":"result","is_error":false,"result":"{\"entities\":[\"a\"],\"queries\":[\"q1\"]}","usage":{"input_tokens":12,"cache_creation_input_tokens":34,"cache_read_input_tokens":56,"output_tokens":7},"total_cost_usd":0.0031}`,
+	}, "\n") + "\n"
+	got, metrics, gotRes, err := readQueryResult(strings.NewReader(stream))
+	if err != nil || !gotRes {
+		t.Fatalf("unexpected err=%v gotRes=%v", err, gotRes)
 	}
-	if metrics.Tokens != (TokenUsage{InputTokens: 10, CacheCreationInputTokens: 20, CacheReadInputTokens: 300, OutputTokens: 15}) || metrics.CostUSD != 0.0012 {
+	if !slices.Equal(got.Entities, []string{"a"}) || !slices.Equal(got.Queries, []string{"q1"}) {
+		t.Fatalf("got %+v", got)
+	}
+	if metrics.Tokens.InputTokens != 12 || metrics.Tokens.CacheCreation1h() != 34 || metrics.Tokens.CacheReadInputTokens != 56 || metrics.Tokens.OutputTokens != 7 || metrics.CostUSD != 0.0031 {
 		t.Fatalf("unexpected metrics: %+v", metrics)
 	}
-	fallback, _, err := ParseAugmentOutput([]byte(`{"type":"result","is_error":false,"result":"{\"query\":\"fallback query\"}"}`))
-	if err != nil || fallback != "fallback query" {
-		t.Fatalf("fallback got (%q, %v), want fallback query", fallback, err)
+
+	errStream := `{"type":"result","is_error":true,"result":"rate limited","usage":{"input_tokens":5,"output_tokens":1},"total_cost_usd":0.001}` + "\n"
+	_, errMetrics, gotRes, err := readQueryResult(strings.NewReader(errStream))
+	if err == nil || !gotRes || errMetrics.CostUSD != 0.001 || errMetrics.Tokens.InputTokens != 5 {
+		t.Fatalf("error stream: err=%v gotRes=%v metrics=%+v", err, gotRes, errMetrics)
 	}
-	if _, _, err := ParseAugmentOutput([]byte(`{"is_error":true,"result":"failed"}`)); err == nil {
-		t.Fatal("expected error when is_error is true")
-	}
-	if _, _, err := ParseAugmentOutput([]byte(`{"is_error":false,"structured_output":{}}`)); err == nil {
-		t.Fatal("expected error when query field is missing")
-	}
-	if _, _, err := ParseAugmentOutput([]byte(`{bad`)); err == nil {
-		t.Fatal("expected error on malformed JSON")
+
+	if _, _, gotRes, err := readQueryResult(strings.NewReader(`{"type":"system"}` + "\n")); err == nil || gotRes {
+		t.Fatalf("expected missing result error, got gotRes=%v err=%v", gotRes, err)
 	}
 }
 
-func TestParseEnvelopeUsagePresentAbsentAndError(t *testing.T) {
-	_, absent, err := ParseJudgeOutput([]byte(`{"is_error":false,"structured_output":{"keep":[],"augment":false}}`))
-	if err != nil || !absent.Tokens.IsZero() || absent.CostUSD != 0 {
-		t.Fatalf("absent usage: metrics=%+v err=%v", absent, err)
+func TestRunQueryCommandReturnsOnResultAndCleansUp(t *testing.T) {
+	bin := buildFakeQueryCLI(t)
+	start := time.Now()
+	got, metrics, cleanup, err := runQueryCommand(t.Context(), bin, []string{"linger"}, "", 5*time.Second)
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("runQueryCommand failed: %v", err)
 	}
-
-	_, errMetrics, err := ParseJudgeOutput([]byte(`{"is_error":true,"result":"rate limit","usage":{"input_tokens":50,"output_tokens":5},"total_cost_usd":0.002}`))
-	if err == nil || errMetrics.Tokens.InputTokens != 50 || errMetrics.Tokens.OutputTokens != 5 || errMetrics.CostUSD != 0.002 {
-		t.Fatalf("error envelope usage: metrics=%+v err=%v", errMetrics, err)
+	if elapsed >= 2*time.Second {
+		t.Fatalf("expected early return on result event, took %s", elapsed)
 	}
-
-	_, badPayload, err := ParseJudgeOutput([]byte(`{"is_error":false,"structured_output":{},"usage":{"input_tokens":40,"cache_read_input_tokens":120,"output_tokens":8},"total_cost_usd":0.0015}`))
-	if err == nil || badPayload.Tokens.InputTokens != 40 || badPayload.Tokens.CacheReadInputTokens != 120 || badPayload.CostUSD != 0.0015 {
-		t.Fatalf("bad payload usage: metrics=%+v err=%v", badPayload, err)
+	if !slices.Equal(got.Entities, []string{"mem4j"}) || !slices.Equal(got.Queries, []string{"timeout"}) {
+		t.Fatalf("got %+v", got)
 	}
+	if metrics.CostUSD != 0.0025 {
+		t.Fatalf("cost = %v, want 0.0025", metrics.CostUSD)
+	}
+	cleanup()
 
-	_, splitMetrics, err := ParseAugmentOutput([]byte(`{"is_error":false,"structured_output":{"query":"q"},"usage":{"input_tokens":2,"cache_creation_input_tokens":36574,"cache_creation":{"ephemeral_5m_input_tokens":500,"ephemeral_1h_input_tokens":36074},"cache_read_input_tokens":10,"output_tokens":23}}`))
-	if err != nil || splitMetrics.Tokens.CacheCreation5m() != 500 || splitMetrics.Tokens.CacheCreation1h() != 36074 {
-		t.Fatalf("cache creation split: metrics=%+v err=%v", splitMetrics, err)
+	if _, _, _, err := runQueryCommand(t.Context(), bin, []string{"hang"}, "", 150*time.Millisecond); err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Fatalf("expected timeout error, got %v", err)
 	}
 }
 
-func TestBuildJudgeInputIncludesScopesPromptAndNumberedCandidates(t *testing.T) {
-	input := BuildJudgeInput(
-		"이거 왜 안됨?",
-		[]string{"claude-workflow-kit 리포지토리", "코드 작성"},
-		[]JudgeCandidate{
-			{Number: 1, Kind: "statement", Title: "Windows 잠금 경합", Entities: []string{"mem4j"}, Body: "O_EXCL 삭제 직후 EACCES"},
-			{Number: 2, Kind: "event", Title: "PR 1 병합", OccurredAt: "2026-12-01T10:00:00Z", Entities: []string{"mem4j"}, Body: "턴 기록 추가"},
+func buildFakeQueryCLI(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	src := filepath.Join(dir, "main.go")
+	exeName := "fake-query"
+	if runtime.GOOS == "windows" {
+		exeName += ".exe"
+	}
+	bin := filepath.Join(dir, exeName)
+	code := `package main
+import (
+	"fmt"
+	"os"
+	"time"
+)
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == "hang" {
+		time.Sleep(10 * time.Second)
+		return
+	}
+	fmt.Println("{\"type\":\"result\",\"is_error\":false,\"result\":\"{\\\"entities\\\":[\\\"mem4j\\\"],\\\"queries\\\":[\\\"timeout\\\"]}\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5},\"total_cost_usd\":0.0025}")
+	time.Sleep(5 * time.Second)
+}
+`
+	if err := os.WriteFile(src, []byte(code), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("go", "build", "-o", bin, src)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build fake query cli failed: %v\n%s", err, out)
+	}
+	return fmt.Sprintf("%s", bin)
+}
+
+func TestBuildQueryInput(t *testing.T) {
+	input := BuildQueryInput(QueryInput{
+		Entities:        []string{"mem4j", "mem4j 리포지토리"},
+		DefaultEntities: []string{"mem4j"},
+		ActiveScopes:    []string{"코드 작성"},
+		WorkingDir:      "C:/Git/mem4j",
+		Turns: []QueryTurn{
+			{User: "상태 파일 잠금 확인해줘", Assistant: "hook_state_lock.go를 확인했습니다."},
 		},
-	)
+		Prompt: "이거 왜 안됨?",
+	})
 	for _, want := range []string{
-		"claude-workflow-kit 리포지토리, 코드 작성",
-		"이거 왜 안됨?",
-		"[1] (statement) Windows 잠금 경합 | entities: mem4j",
-		"O_EXCL 삭제 직후 EACCES",
-		"[2] (event) PR 1 병합 | 2026-12-01T10:00:00Z | entities: mem4j",
-		"턴 기록 추가",
+		"<entities>\nmem4j\nmem4j 리포지토리\n</entities>",
+		"<default_entities>\nmem4j\n</default_entities>",
+		"<active_scopes>\n코드 작성\n</active_scopes>",
+		"<working_directory>C:/Git/mem4j</working_directory>",
+		"<user>상태 파일 잠금 확인해줘</user>",
+		"<assistant>hook_state_lock.go를 확인했습니다.</assistant>",
+		"<current_user_prompt>이거 왜 안됨?</current_user_prompt>",
 	} {
 		if !strings.Contains(input, want) {
-			t.Fatalf("BuildJudgeInput missing %q:\n%s", want, input)
-		}
-	}
-	augInput := BuildAugmentInput([]AugmentTurn{
-		{User: "mem4j 상태 파일 잠금 확인해줘", Assistant: "hook_state_lock.go를 확인했습니다."},
-	}, "이거 왜 안됨?")
-	for _, want := range []string{
-		"<recent_turns>",
-		"mem4j 상태 파일 잠금 확인해줘",
-		"hook_state_lock.go를 확인했습니다.",
-		"<current_user_prompt>",
-		"이거 왜 안됨?",
-	} {
-		if !strings.Contains(augInput, want) {
-			t.Fatalf("BuildAugmentInput missing %q:\n%s", want, augInput)
+			t.Fatalf("BuildQueryInput missing %q:\n%s", want, input)
 		}
 	}
 }
