@@ -68,7 +68,7 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 		emitSessionStartFailure(isAgy, &entry, stdout, stderr, err, formatConfigLoadError(err))
 		return
 	}
-	if !cfg.memoryEnabledFor(in.workDirs) {
+	if !cfg.autoMemoryEnabledFor(in.workDirs) {
 		entry.Status = "skipped"
 		entry.Reason = "memory_disabled"
 		if isAgy {

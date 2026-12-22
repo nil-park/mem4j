@@ -32,8 +32,9 @@
 - 머신별 훅 설정은 `~/.config/mem4j/config.json`에서 읽는다.
   - 최상위 키는 `default`와 절대 디렉터리 경로뿐이며, 그 외 키와 객체 안의 알 수 없는 키는 오류로 거부한다.
   - 정규화한 뒤 같아지는 디렉터리 경로 키가 둘 이상이면 오류로 거부한다.
-  - `default`와 각 경로의 값은 `scopes`와 `entities` 문자열 배열, `memory` 불리언을 선택적으로 가질 수 있는 객체다.
-  - `memory`는 훅과 워커 활성화 여부다. 경로별 값이 있으면 그 값을, 없으면 `default.memory`를, 둘 다 없으면 참을 쓴다.
+  - `default`와 각 경로의 값은 `scopes`와 `entities` 문자열 배열, `autoMemory` 불리언을 선택적으로 가질 수 있는 객체다.
+  - `autoMemory`는 훅과 워커 활성화 여부다. 경로별 값이 있으면 그 값을, 없으면 `default.autoMemory`를, 둘 다 없으면 참을 쓴다.
+    - 거짓이면 상시 지침과 리마인더 주입을 포함한 모든 훅과 워커가 동작하지 않으며, `mem4j` CLI 명령에는 영향이 없다.
     - 작업 디렉터리가 여럿일 때 하나라도 꺼져 있으면 끈다. 세부 동작은 [개발 문서](../development/mem4j.md)를 따른다.
   - 경로 항목은 세션을 시작한 디렉터리가 등록 경로와 정규화한 뒤 같을 때에만 적용한다.
     - Claude Code 훅은 `CLAUDE_PROJECT_DIR` 환경 변수를 우선 사용하고, 값이 없으면 `cwd`를 사용한다.
@@ -41,7 +42,7 @@
   - 등록하지 않은 경로에서 새 세션을 시작하면 경고를 보낸다.
     - Claude Code와 Codex는 `source`가 `startup`일 때 최상위 `systemMessage`로 전달한다.
     - `agy`는 `injectSteps`의 `systemMessage` 본문에 경고와 첫 답변 안내 지시를 함께 넣는다.
-    - 빈 객체(`{}`)라도 경로 키가 등록되어 있거나 `memory`가 꺼져 있으면 경고를 보내지 않는다.
+    - 빈 객체(`{}`)라도 경로 키가 등록되어 있거나 `autoMemory`가 꺼져 있으면 경고를 보내지 않는다.
     - `config.json`을 읽거나 해석하지 못하면 `source`와 관계없이 `SessionStart`마다 같은 통로로 파일 경로와 오류 내용을 알린다.
   - `scopes`: 세션에서 추가하거나 제외할 스코프 목록
     - `default.scopes`는 모든 세션에서 활성화한다(예: 사용자 스코프, `계정@호스트` 형식의 PC 환경 스코프).

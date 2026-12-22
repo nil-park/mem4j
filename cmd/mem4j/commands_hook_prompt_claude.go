@@ -151,7 +151,7 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 }
 
 func shouldStartAugmentWorker(cfg hookConfig, workDirs []string, judgeAugment bool) bool {
-	return cfg.memoryEnabledFor(workDirs) && judgeAugment
+	return cfg.autoMemoryEnabledFor(workDirs) && judgeAugment
 }
 
 func buildAugmentJob(opts hookOptions, in promptHookInput, statePath string, turnIndex int, activeScopes []string, entityState sessionEntityState) augmentJob {

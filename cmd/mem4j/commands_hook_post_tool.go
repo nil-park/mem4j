@@ -56,7 +56,7 @@ func runPostToolUseHook(configPath, logPath, stateDir string, stdin io.Reader, s
 		fmt.Fprintln(stderr, "mem4j hook:", entry.Error)
 		return
 	}
-	if !loadHookConfigBestEffort(configPath).memoryEnabledFor(claudeWorkDirs(in.Cwd)) {
+	if !loadHookConfigBestEffort(configPath).autoMemoryEnabledFor(claudeWorkDirs(in.Cwd)) {
 		entry.Status = "skipped"
 		entry.Reason = "memory_disabled"
 		return

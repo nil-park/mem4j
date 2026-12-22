@@ -129,7 +129,7 @@ func TestAugmentJobRoundTripAndHiddenHelp(t *testing.T) {
 	}
 }
 
-func TestHookConfigMemorySwitchAndAugmentStart(t *testing.T) {
+func TestHookConfigAutoMemorySwitchAndAugmentStart(t *testing.T) {
 	dir := t.TempDir()
 	cases := []struct {
 		name    string
@@ -137,8 +137,8 @@ func TestHookConfigMemorySwitchAndAugmentStart(t *testing.T) {
 		wantMem bool
 	}{
 		{"absent defaults", `{"default":{"scopes":["박광석"]}}`, true},
-		{"memory false", `{"default":{"memory":false}}`, false},
-		{"memory true", `{"default":{"memory":true}}`, true},
+		{"autoMemory false", `{"default":{"autoMemory":false}}`, false},
+		{"autoMemory true", `{"default":{"autoMemory":true}}`, true},
 	}
 	for _, tc := range cases {
 		cfgPath := filepath.Join(dir, tc.name+".json")
@@ -149,8 +149,8 @@ func TestHookConfigMemorySwitchAndAugmentStart(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: loadHookConfig: %v", tc.name, err)
 		}
-		if cfg.memoryEnabledFor(nil) != tc.wantMem {
-			t.Fatalf("%s: memory=%v, want %v", tc.name, cfg.memoryEnabledFor(nil), tc.wantMem)
+		if cfg.autoMemoryEnabledFor(nil) != tc.wantMem {
+			t.Fatalf("%s: autoMemory=%v, want %v", tc.name, cfg.autoMemoryEnabledFor(nil), tc.wantMem)
 		}
 		if got := shouldStartAugmentWorker(cfg, nil, true); got != tc.wantMem {
 			t.Fatalf("%s: shouldStartAugmentWorker(true) = %v, want %v", tc.name, got, tc.wantMem)

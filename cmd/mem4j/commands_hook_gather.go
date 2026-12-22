@@ -71,7 +71,7 @@ func startDetachedGatherWorker(jobPath string) error {
 }
 
 func shouldStartGatherWorker(cfg hookConfig, job gatherJob) bool {
-	return cfg.memoryEnabledFor(job.WorkDirs) && isHighTierAlias(job.ModelAlias) && job.SessionID != "" && job.StatePath != ""
+	return cfg.autoMemoryEnabledFor(job.WorkDirs) && isHighTierAlias(job.ModelAlias) && job.SessionID != "" && job.StatePath != ""
 }
 
 func launchGatherWorker(cfg hookConfig, job gatherJob, entry *hookLogEntry, stderr io.Writer) {
@@ -138,7 +138,7 @@ func runLifecycleGatherHook(trigger, event, configPath, logPath, stateDir, turns
 	}
 	workDirs := claudeWorkDirs(in.Cwd)
 	cfg := loadHookConfigBestEffort(configPath)
-	if !cfg.memoryEnabledFor(workDirs) {
+	if !cfg.autoMemoryEnabledFor(workDirs) {
 		entry.Status = "skipped"
 		entry.Reason = "memory_disabled"
 		return

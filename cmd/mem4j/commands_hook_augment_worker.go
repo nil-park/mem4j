@@ -115,7 +115,7 @@ func runAugmentWorkerHook(jobPath string, stderr io.Writer) {
 	entry.ActiveScopes = job.ActiveScopes
 	entityState := sessionEntityState{enabled: job.EntityFilter, active: job.ActiveEntities}
 	recordEntityFilterLog(&entry, entityState)
-	if !checkWorkerMemoryEnabled(job.ConfigPath, job.WorkDirs, &entry) {
+	if !checkWorkerAutoMemoryEnabled(job.ConfigPath, job.WorkDirs, &entry) {
 		return
 	}
 

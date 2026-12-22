@@ -76,7 +76,7 @@ func TestFormatUnregisteredDirWarning(t *testing.T) {
 func TestSessionStartWarningTimingAndChannels(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(cfgPath, []byte(`{"default":{"scopes":["user-a"]},"C:/Git/known":{},"C:/Git/off":{"memory":false}}`), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte(`{"default":{"scopes":["user-a"]},"C:/Git/known":{},"C:/Git/off":{"autoMemory":false}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	noCred := filepath.Join(dir, "no-neo4j.txt")
@@ -112,7 +112,7 @@ func TestSessionStartWarningTimingAndChannels(t *testing.T) {
 		t.Setenv("CLAUDE_PROJECT_DIR", "C:/Git/off")
 		outOff, _ := runStart("claude-session-start", `{"session_id":"c-off","cwd":"C:/Git/new-repo","source":"startup"}`)
 		if outOff != "" {
-			t.Fatalf("memory disabled must not warn: %q", outOff)
+			t.Fatalf("autoMemory disabled must not warn: %q", outOff)
 		}
 	})
 

@@ -12,8 +12,8 @@ import (
 
 func TestParseHookConfigValidSchema(t *testing.T) {
 	raw := `{
-		"default": {"scopes": ["user-a"], "entities": ["shared"], "memory": false},
-		"C:/Git/repo-a": {"scopes": ["repo-a"], "memory": true},
+		"default": {"scopes": ["user-a"], "entities": ["shared"], "autoMemory": false},
+		"C:/Git/repo-a": {"scopes": ["repo-a"], "autoMemory": true},
 		"C:\\Git\\repo-b": {"scopes": ["-user-a"], "entities": ["other-domain"]},
 		"C:/Git/empty-ent": {"entities": []},
 		"C:/Git/null-ent": {"entities": null},
@@ -25,20 +25,20 @@ func TestParseHookConfigValidSchema(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseHookConfig failed: %v", err)
 	}
-	if cfg.memoryEnabledFor(nil) {
-		t.Fatal("expected memoryEnabledFor(nil)=false")
+	if cfg.autoMemoryEnabledFor(nil) {
+		t.Fatal("expected autoMemoryEnabledFor(nil)=false")
 	}
-	if !cfg.memoryEnabledFor([]string{"C:/Git/repo-a"}) {
-		t.Fatal("expected repo-a memory=true to override default=false")
+	if !cfg.autoMemoryEnabledFor([]string{"C:/Git/repo-a"}) {
+		t.Fatal("expected repo-a autoMemory=true to override default=false")
 	}
-	if cfg.memoryEnabledFor([]string{"C:/Git/empty-obj"}) {
-		t.Fatal("expected empty-obj to inherit default memory=false")
+	if cfg.autoMemoryEnabledFor([]string{"C:/Git/empty-obj"}) {
+		t.Fatal("expected empty-obj to inherit default autoMemory=false")
 	}
 	if !slices.Equal(cfg.Default.Scopes, []string{"user-a"}) || !slices.Equal(cfg.Default.Entities, []string{"shared"}) {
 		t.Fatalf("unexpected default: %+v", cfg.Default)
 	}
-	if got := cfg.Dirs["C:/Git/repo-a"]; !slices.Equal(got.Scopes, []string{"repo-a"}) || got.Entities != nil || got.Memory == nil || !*got.Memory {
-		t.Fatalf("repo-a = %+v, want Entities==nil Memory==true", got)
+	if got := cfg.Dirs["C:/Git/repo-a"]; !slices.Equal(got.Scopes, []string{"repo-a"}) || got.Entities != nil || got.AutoMemory == nil || !*got.AutoMemory {
+		t.Fatalf("repo-a = %+v, want Entities==nil AutoMemory==true", got)
 	}
 	if got := cfg.Dirs[`C:\Git\repo-b`]; !slices.Equal(got.Scopes, []string{"-user-a"}) || !slices.Equal(got.Entities, []string{"other-domain"}) {
 		t.Fatalf("repo-b = %+v", got)
@@ -65,15 +65,18 @@ func TestParseHookConfigValidSchema(t *testing.T) {
 
 func TestParseHookConfigRejectsLegacyAndUnknownKeys(t *testing.T) {
 	cases := []struct {
-		name    string
-		body    string
-		wantKey string
+		name       string
+		body       string
+		wantSubstr string
 	}{
 		{"legacy scopes", `{"scopes":["user-a"]}`, "scopes"},
 		{"legacy workspaces", `{"workspaces":{"C:/Git/repo-a":["repo-a"]}}`, "workspaces"},
 		{"legacy workspaceEntities", `{"workspaceEntities":{"C:/Git/repo-a":["repo-a"]}}`, "workspaceEntities"},
 		{"top-level memory", `{"memory":false}`, "memory"},
-		{"invalid path memory type", `{"C:/Git/repo-a":{"memory":"false"}}`, "memory"},
+		{"legacy memory inside default", `{"default":{"memory":false}}`, `unknown key "memory" in "default"`},
+		{"legacy memory inside path", `{"C:/Git/repo-a":{"memory":false}}`, `unknown key "memory" in "C:/Git/repo-a"`},
+		{"top-level autoMemory", `{"autoMemory":false}`, "autoMemory"},
+		{"invalid path autoMemory type", `{"C:/Git/repo-a":{"autoMemory":"false"}}`, "autoMemory"},
 		{"relative path", `{"git/repo-a":{"scopes":["repo-a"]}}`, "git/repo-a"},
 		{"dot relative path", `{"./repo-a":{}}`, "./repo-a"},
 		{"parent relative path", `{"../repo-a":{}}`, "../repo-a"},
@@ -82,15 +85,15 @@ func TestParseHookConfigRejectsLegacyAndUnknownKeys(t *testing.T) {
 		{"drive relative windows path", `{"C:repo-a":{}}`, "C:repo-a"},
 		{"unknown top-level key", `{"extra":{}}`, "extra"},
 		{"wrong-case default", `{"Default":{}}`, "Default"},
-		{"wrong-case memory top-level", `{"MEMORY":false}`, "MEMORY"},
-		{"wrong-case memory inside default", `{"default":{"MEMORY":false}}`, "MEMORY"},
+		{"wrong-case autoMemory top-level", `{"AUTOMEMORY":false}`, "AUTOMEMORY"},
+		{"wrong-case autoMemory inside default", `{"default":{"AUTOMEMORY":false}}`, "AUTOMEMORY"},
 		{"typo inside default", `{"default":{"entites":["shared"]}}`, "entites"},
 		{"typo inside path", `{"C:/Git/repo-a":{"scope":["repo-a"]}}`, "scope"},
 		{"wrong-case scopes inside path", `{"C:/Git/repo-a":{"Scopes":["repo-a"]}}`, "Scopes"},
 		{"wrong-case entities inside default", `{"default":{"Entities":["shared"]}}`, "Entities"},
 		{"non-object path value", `{"C:/Git/repo-a":["repo-a"]}`, "C:/Git/repo-a"},
 		{"non-object default value", `{"default":["user-a"]}`, "default"},
-		{"invalid memory type", `{"default":{"memory":"false"}}`, "memory"},
+		{"invalid autoMemory type", `{"default":{"autoMemory":"false"}}`, "autoMemory"},
 		{"invalid entities type", `{"default":{"entities":"shared"}}`, "entities"},
 	}
 	for _, tc := range cases {
@@ -99,8 +102,8 @@ func TestParseHookConfigRejectsLegacyAndUnknownKeys(t *testing.T) {
 			if err == nil {
 				t.Fatalf("expected error for %s, got nil", tc.body)
 			}
-			if !strings.Contains(err.Error(), tc.wantKey) {
-				t.Fatalf("error %q must contain %q", err.Error(), tc.wantKey)
+			if !strings.Contains(err.Error(), tc.wantSubstr) {
+				t.Fatalf("error %q must contain %q", err.Error(), tc.wantSubstr)
 			}
 		})
 	}

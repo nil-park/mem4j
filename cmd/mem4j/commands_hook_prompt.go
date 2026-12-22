@@ -86,7 +86,7 @@ func runPromptHook(action string, isAgy bool, opts hookOptions, stdin io.Reader,
 		return
 	}
 	sessionID = in.sessionID
-	if !loadHookConfigBestEffort(opts.configPath).memoryEnabledFor(in.workDirs) {
+	if !loadHookConfigBestEffort(opts.configPath).autoMemoryEnabledFor(in.workDirs) {
 		entry.Status = "skipped"
 		entry.Reason = "memory_disabled"
 		if isAgy {

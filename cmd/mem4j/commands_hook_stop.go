@@ -85,7 +85,7 @@ func runStopHook(configPath, logPath, stateDir, turnsDir string, stdin io.Reader
 		return
 	}
 	cfg := loadHookConfigBestEffort(configPath)
-	if !cfg.memoryEnabledFor(claudeWorkDirs(in.Cwd)) {
+	if !cfg.autoMemoryEnabledFor(claudeWorkDirs(in.Cwd)) {
 		entry.Status = "skipped"
 		entry.Reason = "memory_disabled"
 		return

@@ -12,9 +12,9 @@ import (
 )
 
 type dirConfig struct {
-	Scopes   []string
-	Entities []string
-	Memory   *bool
+	Scopes     []string
+	Entities   []string
+	AutoMemory *bool
 }
 
 type hookConfig struct {
@@ -22,19 +22,19 @@ type hookConfig struct {
 	Dirs    map[string]dirConfig
 }
 
-func (c hookConfig) memoryEnabledFor(workDirs []string) bool {
-	defaultOn := c.Default.Memory == nil || *c.Default.Memory
+func (c hookConfig) autoMemoryEnabledFor(workDirs []string) bool {
+	defaultOn := c.Default.AutoMemory == nil || *c.Default.AutoMemory
 	normDirs := normalizeWorkDirs(workDirs)
 	if len(normDirs) == 0 {
 		return defaultOn
 	}
 	memByDir := make(map[string]*bool, len(c.Dirs))
 	for wsPath, wsCfg := range c.Dirs {
-		if wsCfg.Memory == nil {
+		if wsCfg.AutoMemory == nil {
 			continue
 		}
 		if normWS := normalizeDirPath(wsPath); normWS != "" {
-			memByDir[normWS] = wsCfg.Memory
+			memByDir[normWS] = wsCfg.AutoMemory
 		}
 	}
 	for _, dir := range normDirs {
@@ -69,9 +69,9 @@ func loadHookConfigBestEffort(path string) hookConfig {
 	return cfg
 }
 
-func checkWorkerMemoryEnabled(configPath string, workDirs []string, entry *hookLogEntry) bool {
+func checkWorkerAutoMemoryEnabled(configPath string, workDirs []string, entry *hookLogEntry) bool {
 	cfg := loadHookConfigBestEffort(configPath)
-	if !cfg.memoryEnabledFor(workDirs) {
+	if !cfg.autoMemoryEnabledFor(workDirs) {
 		entry.Status = "skipped"
 		entry.Reason = "memory_disabled"
 		return false
@@ -180,8 +180,8 @@ func parseDirConfig(raw json.RawMessage, parentKey, path string) (dirConfig, err
 			if err := json.Unmarshal(val, &dc.Entities); err != nil {
 				return dirConfig{}, fmt.Errorf("parse hook config %s: key %q.%s: %w", path, parentKey, key, err)
 			}
-		case "memory":
-			if err := json.Unmarshal(val, &dc.Memory); err != nil {
+		case "autoMemory":
+			if err := json.Unmarshal(val, &dc.AutoMemory); err != nil {
 				return dirConfig{}, fmt.Errorf("parse hook config %s: key %q.%s: %w", path, parentKey, key, err)
 			}
 		default:

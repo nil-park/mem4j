@@ -12,10 +12,10 @@ import (
 	"github.com/nil-park/mem4j/internal/claudecli"
 )
 
-func TestMemoryDisabledSkipsEveryHookSubcommand(t *testing.T) {
+func TestAutoMemoryDisabledSkipsEveryHookSubcommand(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(cfgPath, []byte(`{"default":{"scopes":["박광석"],"memory":false}}`), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte(`{"default":{"scopes":["박광석"],"autoMemory":false}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	scratchDir := filepath.Join(dir, "scratch")
@@ -126,13 +126,13 @@ func TestShouldStartGatherWorker(t *testing.T) {
 		job  gatherJob
 		want bool
 	}{
-		{"default memory with opus", hookConfig{}, baseJob, true},
-		{"memory on with fable", hookConfig{Default: dirConfig{Memory: &memOn}}, gatherJob{Trigger: "session-end", SessionID: "s1", StatePath: "/tmp/state.json", ModelAlias: "fable"}, true},
-		{"memory off with opus", hookConfig{Default: dirConfig{Memory: &memOff}}, baseJob, false},
-		{"memory on with sonnet", hookConfig{Default: dirConfig{Memory: &memOn}}, gatherJob{Trigger: "session-end", SessionID: "s1", StatePath: "/tmp/state.json", ModelAlias: "sonnet"}, false},
-		{"memory on with haiku", hookConfig{Default: dirConfig{Memory: &memOn}}, gatherJob{Trigger: "session-end", SessionID: "s1", StatePath: "/tmp/state.json", ModelAlias: "haiku"}, false},
-		{"missing session ID", hookConfig{Default: dirConfig{Memory: &memOn}}, gatherJob{Trigger: "session-end", StatePath: "/tmp/state.json", ModelAlias: "opus"}, false},
-		{"missing state path", hookConfig{Default: dirConfig{Memory: &memOn}}, gatherJob{Trigger: "session-end", SessionID: "s1", ModelAlias: "opus"}, false},
+		{"default autoMemory with opus", hookConfig{}, baseJob, true},
+		{"autoMemory on with fable", hookConfig{Default: dirConfig{AutoMemory: &memOn}}, gatherJob{Trigger: "session-end", SessionID: "s1", StatePath: "/tmp/state.json", ModelAlias: "fable"}, true},
+		{"autoMemory off with opus", hookConfig{Default: dirConfig{AutoMemory: &memOff}}, baseJob, false},
+		{"autoMemory on with sonnet", hookConfig{Default: dirConfig{AutoMemory: &memOn}}, gatherJob{Trigger: "session-end", SessionID: "s1", StatePath: "/tmp/state.json", ModelAlias: "sonnet"}, false},
+		{"autoMemory on with haiku", hookConfig{Default: dirConfig{AutoMemory: &memOn}}, gatherJob{Trigger: "session-end", SessionID: "s1", StatePath: "/tmp/state.json", ModelAlias: "haiku"}, false},
+		{"missing session ID", hookConfig{Default: dirConfig{AutoMemory: &memOn}}, gatherJob{Trigger: "session-end", StatePath: "/tmp/state.json", ModelAlias: "opus"}, false},
+		{"missing state path", hookConfig{Default: dirConfig{AutoMemory: &memOn}}, gatherJob{Trigger: "session-end", SessionID: "s1", ModelAlias: "opus"}, false},
 	}
 
 	for _, tc := range cases {
@@ -144,16 +144,16 @@ func TestShouldStartGatherWorker(t *testing.T) {
 	}
 }
 
-func TestWorkersExitImmediatelyWhenMemoryDisabled(t *testing.T) {
+func TestWorkersExitImmediatelyWhenAutoMemoryDisabled(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(cfgPath, []byte(`{"default":{"memory":false}}`), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte(`{"default":{"autoMemory":false}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var entry hookLogEntry
 	var stderr bytes.Buffer
 	failGather := func(context.Context, string, string, []claudecli.GatherTurnInput) (claudecli.GatherReport, claudecli.CallMetrics, error) {
-		t.Fatal("gather must not run when memory is disabled")
+		t.Fatal("gather must not run when autoMemory is disabled")
 		return claudecli.GatherReport{}, claudecli.CallMetrics{}, nil
 	}
 	job := gatherJob{Trigger: "session-end", SessionID: "s1", StatePath: filepath.Join(dir, "state.json"), ModelAlias: "opus", ConfigPath: cfgPath}
@@ -163,15 +163,15 @@ func TestWorkersExitImmediatelyWhenMemoryDisabled(t *testing.T) {
 	}
 
 	var augEntry hookLogEntry
-	if checkWorkerMemoryEnabled(cfgPath, nil, &augEntry) || augEntry.Status != "skipped" || augEntry.Reason != "memory_disabled" {
-		t.Fatalf("augment worker memory check = %+v, want skipped/memory_disabled", augEntry)
+	if checkWorkerAutoMemoryEnabled(cfgPath, nil, &augEntry) || augEntry.Status != "skipped" || augEntry.Reason != "memory_disabled" {
+		t.Fatalf("augment worker autoMemory check = %+v, want skipped/memory_disabled", augEntry)
 	}
 }
 
-func TestPerDirectoryMemorySwitch(t *testing.T) {
+func TestPerDirectoryAutoMemorySwitch(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	cfgOffDefault := `{"default":{"memory":false,"scopes":["user-a"]},"C:/Git/enabled":{"memory":true},"C:/Git/inherit":{}}`
+	cfgOffDefault := `{"default":{"autoMemory":false,"scopes":["user-a"]},"C:/Git/enabled":{"autoMemory":true},"C:/Git/inherit":{}}`
 	if err := os.WriteFile(cfgPath, []byte(cfgOffDefault), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -180,23 +180,23 @@ func TestPerDirectoryMemorySwitch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.memoryEnabledFor(nil) {
+	if cfg.autoMemoryEnabledFor(nil) {
 		t.Fatal("unknown dir must follow default=false")
 	}
-	if !cfg.memoryEnabledFor([]string{"C:/Git/enabled"}) {
+	if !cfg.autoMemoryEnabledFor([]string{"C:/Git/enabled"}) {
 		t.Fatal("enabled dir must override default=false")
 	}
-	if cfg.memoryEnabledFor([]string{"C:/Git/enabled/sub"}) {
+	if cfg.autoMemoryEnabledFor([]string{"C:/Git/enabled/sub"}) {
 		t.Fatal("subdir must not inherit enabled override")
 	}
-	if cfg.memoryEnabledFor([]string{"C:/Git/inherit"}) {
-		t.Fatal("dir without memory must follow default=false")
+	if cfg.autoMemoryEnabledFor([]string{"C:/Git/inherit"}) {
+		t.Fatal("dir without autoMemory must follow default=false")
 	}
-	if cfg.memoryEnabledFor([]string{"C:/Git/enabled", "C:/Git/other"}) {
+	if cfg.autoMemoryEnabledFor([]string{"C:/Git/enabled", "C:/Git/other"}) {
 		t.Fatal("multi-root with one disabled dir must return false")
 	}
 
-	cfgOnDefault := `{"default":{"scopes":["user-a"]},"C:/Git/disabled":{"memory":false},"C:/Git/enabled":{"memory":true}}`
+	cfgOnDefault := `{"default":{"scopes":["user-a"]},"C:/Git/disabled":{"autoMemory":false},"C:/Git/enabled":{"autoMemory":true}}`
 	if err := os.WriteFile(cfgPath, []byte(cfgOnDefault), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -204,10 +204,10 @@ func TestPerDirectoryMemorySwitch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg2.memoryEnabledFor(nil) || !cfg2.memoryEnabledFor([]string{"C:/Git/other"}) {
+	if !cfg2.autoMemoryEnabledFor(nil) || !cfg2.autoMemoryEnabledFor([]string{"C:/Git/other"}) {
 		t.Fatal("unknown and unregistered dirs must default to true")
 	}
-	if cfg2.memoryEnabledFor([]string{"C:/Git/disabled"}) || cfg2.memoryEnabledFor([]string{"C:/Git/enabled", "C:/Git/disabled"}) {
+	if cfg2.autoMemoryEnabledFor([]string{"C:/Git/disabled"}) || cfg2.autoMemoryEnabledFor([]string{"C:/Git/enabled", "C:/Git/disabled"}) {
 		t.Fatal("disabled dir or mixed multi-root must return false")
 	}
 
@@ -314,7 +314,7 @@ func TestPerDirectoryMemorySwitch(t *testing.T) {
 	}
 	var gatherEntry hookLogEntry
 	failGather := func(context.Context, string, string, []claudecli.GatherTurnInput) (claudecli.GatherReport, claudecli.CallMetrics, error) {
-		t.Fatal("gather must not run when directory memory is disabled")
+		t.Fatal("gather must not run when directory autoMemory is disabled")
 		return claudecli.GatherReport{}, claudecli.CallMetrics{}, nil
 	}
 	job := gatherJob{Trigger: "session-end", SessionID: "s-g", StatePath: filepath.Join(dir, "state.json"), WorkDirs: []string{"C:/Git/disabled"}, ModelAlias: "opus", ConfigPath: cfgPath}
