@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 )
 
 func parseInstructionRecall(args []string) (parsedCommand, error) {
@@ -18,6 +19,11 @@ func parseInstructionRecall(args []string) (parsedCommand, error) {
 	if len(scopes) == 0 && *statePath == "" {
 		return parsedCommand{}, errors.New("instruction recall requires at least one -scope or -state")
 	}
+	for _, sc := range scopes {
+		if strings.HasPrefix(strings.TrimSpace(sc), "-") {
+			return parsedCommand{}, fmt.Errorf("instruction recall: -scope %q must not start with '-'", sc)
+		}
+	}
 	return parsedCommand{
 		credPath: *cred,
 		exec: func(ctx context.Context, s *store, stdout, stderr io.Writer) error {
@@ -28,12 +34,15 @@ func parseInstructionRecall(args []string) (parsedCommand, error) {
 					if err != nil {
 						return err
 					}
-					active = mergeScopeSlices(st.Scopes, scopes)
-					if len(active) == 0 {
-						return errors.New("instruction recall: no scopes specified or stored in state")
+					next, resolved, blocked, err := applyInstructionRecallScopes(st, scopes)
+					if len(blocked) > 0 {
+						fmt.Fprintf(stderr, "mem4j: excluded scopes skipped: %s\n", strings.Join(blocked, ", "))
 					}
-					st.Scopes = active
-					return saveSessionState(*statePath, st)
+					if err != nil {
+						return err
+					}
+					active = resolved
+					return saveSessionState(*statePath, next)
 				}); err != nil {
 					return err
 				}

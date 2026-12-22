@@ -113,16 +113,25 @@ func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, en
 		writeAgyEmptyOutput(stdout)
 		return
 	}
+	cfg, cfgLoaded := loadPromptHookConfig(opts.configPath, entry, stderr)
+	if cfgLoaded {
+		cfgAdd, cfgExcluded := resolveConfiguredScopeSets(cfg, in.workDirs)
+		st.applyConfiguredScopes(cfgAdd, cfgExcluded)
+	}
+	activeScopes := st.activeScopes(nil)
+	entry.ActiveScopes = activeScopes
+
 	doRecall := shouldRecallPrompt(in.prompt)
 	if !doRecall && !needReload {
-		entry.Status = "skipped"
+		if entry.Status != "error" {
+			entry.Status = "skipped"
+		}
 		entry.Reason = "short_prompt"
 		st.LastTurnKey = turnKey
 		_ = saveSessionState(statePath, st)
 		writeAgyEmptyOutput(stdout)
 		return
 	}
-	_, activeScopes := resolvePromptConfigAndScopes(opts.configPath, st.Scopes, in.workDirs, entry, stderr)
 
 	ctx, cancel := context.WithTimeout(context.Background(), hookTimeout)
 	defer cancel()
@@ -135,7 +144,7 @@ func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, en
 
 	var sessionMsg, promptMsg string
 	if needReload && len(activeScopes) > 0 {
-		sessionMsg, err = fetchSessionContext(ctx, s, activeScopes, statePath, 0)
+		sessionMsg, err = fetchSessionContext(ctx, s, activeScopes, st.ExcludedScopes, statePath, 0)
 		if err != nil {
 			failOpenHook(true, entry, stdout, stderr, err)
 			return
@@ -149,7 +158,6 @@ func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, en
 		}
 	}
 	st.LastTurnKey = turnKey
-	st.Scopes = activeScopes
 	if checkpoints > st.LastCheckpointCount {
 		st.LastCheckpointCount = checkpoints
 	}
@@ -161,16 +169,17 @@ func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, en
 	}
 }
 
-func resolvePromptConfigAndScopes(configPath string, stateScopes, workDirs []string, entry *hookLogEntry, stderr io.Writer) (hookConfig, []string) {
+func loadPromptHookConfig(configPath string, entry *hookLogEntry, stderr io.Writer) (hookConfig, bool) {
 	cfg, cfgErr := loadHookConfig(configPath)
-	if cfgErr != nil && !errors.Is(cfgErr, os.ErrNotExist) {
-		entry.Status = "error"
-		appendEntryError(entry, cfgErr)
-		fmt.Fprintln(stderr, "mem4j hook:", cfgErr)
+	if cfgErr != nil {
+		if !errors.Is(cfgErr, os.ErrNotExist) {
+			entry.Status = "error"
+			appendEntryError(entry, cfgErr)
+			fmt.Fprintln(stderr, "mem4j hook:", cfgErr)
+		}
+		return hookConfig{}, false
 	}
-	activeScopes := mergeScopeSlices(stateScopes, resolveConfiguredScopes(cfg, workDirs))
-	entry.ActiveScopes = activeScopes
-	return cfg, activeScopes
+	return cfg, true
 }
 
 func decodePromptInput(isAgy bool, stdin io.Reader) (promptHookInput, error) {

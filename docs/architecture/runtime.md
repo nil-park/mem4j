@@ -31,12 +31,30 @@
   - Codex는 `SessionStart`에서 `codex-session-start`를 실행한다. 컨텍스트를 압축한 뒤에도 상시 지침을 다시 불러온다.
 - 머신별 기본 활성 스코프는 `~/.config/mem4j/config.json`에서 읽는다.
   - `scopes`: 모든 세션에서 활성화하는 기본 스코프 목록(예: 사용자 스코프, `계정@호스트` 형식의 PC 환경 스코프)
-  - `workspaces`: 작업 디렉터리 경로별 추가 스코프 매핑(세션의 작업 디렉터리가 등록 경로와 같거나 그 하위 디렉터리일 때 합산)
+  - `workspaces`: 작업 디렉터리 경로별로 추가하거나 제외할 스코프 매핑
+    - 세션의 작업 디렉터리가 등록 경로와 같거나 하위 디렉터리일 때 적용한다.
+    - 이름 앞에 `-`를 붙이면(예: `"-<사용자>"`) 해당 스코프를 제외한다.
+    - `scopes`와 `workspaces` 모두 앞뒤 공백과 `-` 뒤 공백을 제거한다.
+    - 이름이 비어 있는 항목(`"-"`, `"-   "`, `"   "`)은 무시한다.
+    - `-`로 시작하는 스코프 이름은 `scope create`와 `instruction recall -scope`에서 거부한다.
+    - 매칭된 경로는 상위 경로부터 하위 경로 순으로, 같은 배열에서는 적힌 순서대로 적용한다.
+    - 작업 디렉터리가 여럿이면 하나에서라도 제외된 스코프는 세션 전체에서 제외한다.
 - 세션별 활성 스코프는 세션 전용 상태 파일에 유지한다.
-  - Claude Code는 `<scratchpad_dir>/mem4j-state.json`을, `agy`는 `<artifactDirectoryPath>/scratch/mem4j-state.json`을 사용한다.
+  - Claude Code는 `<scratchpad_dir>/mem4j-state.json`을 사용한다.
+  - `agy`는 `<artifactDirectoryPath>/scratch/mem4j-state.json`을 사용한다.
   - Codex는 `~/.config/mem4j/state/<세션 ID>.json`을 사용한다.
-  - 세션 시작 시 기본 스코프와 워크스페이스 스코프를 상태 파일에 기록하고, 메인 세션이 `mem4j instruction recall -state <경로> -scope <이름>`을 호출하면 새 스코프가 상태 파일에 누적된다.
-  - 프롬프트 시점 훅은 상태 파일의 활성 스코프로 `Reminder`를 조회하고, 같은 쿼리 임베딩으로 관련 `Statement`와 `Event`도 함께 조회해 주입한다.
+  - 상태 파일은 누적한 `scopes`와 제외할 `excludedScopes`를 함께 저장한다.
+  - 활성 스코프는 `(scopes ∪ 설정에서 추가한 스코프) − excludedScopes`로 계산한다.
+  - 세션 시작 시 기본 스코프와 워크스페이스 스코프를 상태 파일에 기록한다.
+  - `SessionStart`의 전체 스코프 목록에서는 제외 스코프를 뺀다.
+  - `agy`의 `PreInvocation`과 Claude Code의 `UserPromptSubmit`은 `excludedScopes`를 최신 설정으로 갱신한다.
+    - 짧은 프롬프트에서도 갱신하고, 설정을 읽지 못하면 기존 `excludedScopes`를 유지한다.
+  - `claude-user-prompt`는 워크스페이스 추가 스코프를 `scopes`에 저장하지 않는다.
+  - `mem4j instruction recall -state <경로> -scope <이름>` 호출 시 제외 스코프는 저장하지 않는다.
+    - 제외한 스코프는 표준 오류로 알리고 나머지 스코프만 누적한다.
+  - `-state` 없이 `mem4j instruction recall -scope <이름>`을 호출하면 제외 목록과 무관하게 조회한다.
+  - 프롬프트 시점 훅은 활성 스코프로 `Reminder`를 조회한다.
+    - 같은 쿼리 임베딩으로 관련 `Statement`와 `Event`도 함께 조회해 주입한다.
 - 프롬프트 시점 훅은 최소 길이 기준을 통과한 입력에만 임베딩과 그래프 조회를 실행한다.
   - 한글을 포함한 입력은 공백과 끝 문장부호를 제외하고 4자 이상일 때 통과한다.
   - 한글이 없는 입력은 공백 기준 2단어 이상일 때 통과한다.
