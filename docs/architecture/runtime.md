@@ -32,9 +32,9 @@
 - 머신별 훅 설정은 `~/.config/mem4j/config.json`에서 읽는다.
   - 최상위 키는 `default`와 절대 디렉터리 경로뿐이며, 그 외 키와 객체 안의 알 수 없는 키는 오류로 거부한다.
   - 정규화한 뒤 같아지는 디렉터리 경로 키가 둘 이상이면 오류로 거부한다.
-  - `default`는 `scopes`와 `entities` 문자열 배열, `memory` 불리언을 선택적으로 가질 수 있는 객체다.
-  - 각 경로의 값은 `scopes`와 `entities` 문자열 배열만 선택적으로 가질 수 있는 객체다.
-  - `default.memory`는 훅과 워커 활성화 여부다(기본값 참). 세부 동작은 [개발 문서](../development/mem4j.md)를 따른다.
+  - `default`와 각 경로의 값은 `scopes`와 `entities` 문자열 배열, `memory` 불리언을 선택적으로 가질 수 있는 객체다.
+  - `memory`는 훅과 워커 활성화 여부다. 경로별 값이 있으면 그 값을, 없으면 `default.memory`를, 둘 다 없으면 참을 쓴다.
+    - 작업 디렉터리가 여럿일 때 하나라도 꺼져 있으면 끈다. 세부 동작은 [개발 문서](../development/mem4j.md)를 따른다.
   - 경로 항목은 세션을 시작한 디렉터리가 등록 경로와 정규화한 뒤 같을 때에만 적용한다.
     - Claude Code 훅은 `CLAUDE_PROJECT_DIR` 환경 변수를 우선 사용하고, 값이 없으면 `cwd`를 사용한다.
     - `agy` 훅은 `workspacePaths`를, Codex 훅은 `cwd`를 사용한다.

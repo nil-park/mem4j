@@ -49,17 +49,16 @@ func runPostToolUseHook(configPath, logPath, stateDir string, stdin io.Reader, s
 		appendHookLog(logPath, sessionID, entry)
 	}()
 
-	if !loadHookConfigBestEffort(configPath).memoryEnabled() {
-		entry.Status = "skipped"
-		entry.Reason = "memory_disabled"
-		return
-	}
-
 	var in claudePostToolUseInput
 	if err := json.NewDecoder(stdin).Decode(&in); err != nil {
 		entry.Status = "error"
 		appendEntryError(&entry, fmt.Errorf("decode stdin: %w", err))
 		fmt.Fprintln(stderr, "mem4j hook:", entry.Error)
+		return
+	}
+	if !loadHookConfigBestEffort(configPath).memoryEnabledFor(claudeWorkDirs(in.Cwd)) {
+		entry.Status = "skipped"
+		entry.Reason = "memory_disabled"
 		return
 	}
 	sessionID = in.SessionID

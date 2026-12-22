@@ -13,6 +13,7 @@ type claudeStopInput struct {
 	SessionID            string `json:"session_id"`
 	TranscriptPath       string `json:"transcript_path"`
 	ScratchpadDir        string `json:"scratchpad_dir"`
+	Cwd                  string `json:"cwd"`
 	LastAssistantMessage string `json:"last_assistant_message"`
 	StopHookActive       bool   `json:"stop_hook_active"`
 }
@@ -76,18 +77,17 @@ func runStopHook(configPath, logPath, stateDir, turnsDir string, stdin io.Reader
 		appendHookLog(logPath, sessionID, entry)
 	}()
 
-	cfg := loadHookConfigBestEffort(configPath)
-	if !cfg.memoryEnabled() {
-		entry.Status = "skipped"
-		entry.Reason = "memory_disabled"
-		return
-	}
-
 	var in claudeStopInput
 	if err := json.NewDecoder(stdin).Decode(&in); err != nil {
 		entry.Status = "error"
 		appendEntryError(&entry, fmt.Errorf("decode stdin: %w", err))
 		fmt.Fprintln(stderr, "mem4j hook:", entry.Error)
+		return
+	}
+	cfg := loadHookConfigBestEffort(configPath)
+	if !cfg.memoryEnabledFor(claudeWorkDirs(in.Cwd)) {
+		entry.Status = "skipped"
+		entry.Reason = "memory_disabled"
 		return
 	}
 	if in.SessionID == "" {

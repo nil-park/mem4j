@@ -131,7 +131,8 @@
     - `claude-post-tool-use`: `staleAsyncRecalls`
     - `claude-augment-worker`: `turn`, `augmentedQuery`, `judgeCandidates`, `judgeKept`, `judgeDropped`, `resultWritten`, `augmentMs`, `augmentModel`, `augmentTokens`, `augmentCostUsd`, `recallMs`, `judgeMs`, `judgeModel`, `judgeTokens`, `judgeCostUsd`
 - `config.json` 비활성화 스위치
-  - `default.memory`(기본값 참): 거짓이면 Claude Code, `agy`, Codex의 모든 훅과 숨김 워커가 빈 응답과 `memory_disabled` 로그만 남기고 즉시 종료한다.
+  - `memory`가 거짓이면 Claude Code, `agy`, Codex의 모든 훅과 숨김 워커가 빈 응답과 `memory_disabled` 로그만 남기고 종료한다.
+  - 숨김 워커는 작업 파일에 담긴 `workDirs`로 실행 시점에 다시 확인한다.
 - Claude Code 정제 워커
   - `claude-stop`은 턴 기록만 저장하고, `claude-pre-compact`와 `claude-session-end`는 턴을 기록하지 않고 정제 워커를 시작한다.
   - 메인 모델 계열이 `opus` 또는 `fable`일 때에만 작업 파일(`mem4j-gather-job-<트리거>-*.json`)을 생성한다.

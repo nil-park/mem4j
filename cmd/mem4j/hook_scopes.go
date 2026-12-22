@@ -10,12 +10,7 @@ import (
 )
 
 func resolveConfiguredScopeSets(cfg hookConfig, workDirs []string) (add, excluded []string) {
-	normDirs := make([]string, 0, len(workDirs))
-	for _, d := range workDirs {
-		if nd := normalizeDirPath(d); nd != "" {
-			normDirs = append(normDirs, nd)
-		}
-	}
+	normDirs := normalizeWorkDirs(workDirs)
 	if len(normDirs) == 0 {
 		normDirs = []string{""}
 	}

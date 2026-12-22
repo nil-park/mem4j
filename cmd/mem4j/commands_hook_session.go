@@ -68,7 +68,7 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 		failOpenHook(isAgy, &entry, stdout, stderr, err)
 		return
 	}
-	if !cfg.memoryEnabled() {
+	if !cfg.memoryEnabledFor(in.workDirs) {
 		entry.Status = "skipped"
 		entry.Reason = "memory_disabled"
 		if isAgy {

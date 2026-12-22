@@ -431,13 +431,13 @@ func TestSessionStartPersistsEntityFilterAndAugmentJobFields(t *testing.T) {
 	// Verify buildAugmentJob propagates entity filter state and JSON omits it when disabled.
 	jobPath := filepath.Join(dir, "job.json")
 	opts := hookOptions{configPath: cfgPath, credPath: "c", gcpCredPath: "g", logPath: "l", stateDir: "sd", threshold: 0.75, limit: 5}
-	in := promptHookInput{sessionID: "s1", transcriptPath: "t.jsonl", prompt: "질문"}
+	in := promptHookInput{sessionID: "s1", transcriptPath: "t.jsonl", workDirs: []string{"C:/Git/legal"}, prompt: "질문"}
 	wantJob := buildAugmentJob(opts, in, "st.json", 3, []string{"박광석"}, sessionEntityState{enabled: true, active: []string{"other-domain"}})
 	if err := saveAugmentJob(jobPath, wantJob); err != nil {
 		t.Fatal(err)
 	}
 	gotJob, err := loadAugmentJob(jobPath)
-	if err != nil || !gotJob.EntityFilter || !slices.Equal(gotJob.ActiveEntities, []string{"other-domain"}) || gotJob.TurnIndex != 3 {
+	if err != nil || !gotJob.EntityFilter || !slices.Equal(gotJob.ActiveEntities, []string{"other-domain"}) || !slices.Equal(gotJob.WorkDirs, []string{"C:/Git/legal"}) || gotJob.TurnIndex != 3 {
 		t.Fatalf("augmentJob round-trip = (%+v, %v)", gotJob, err)
 	}
 	unfilteredJob := buildAugmentJob(opts, in, "st.json", 3, []string{"박광석"}, sessionEntityState{})

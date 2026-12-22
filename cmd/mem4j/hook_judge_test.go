@@ -149,13 +149,13 @@ func TestHookConfigMemorySwitchAndAugmentStart(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: loadHookConfig: %v", tc.name, err)
 		}
-		if cfg.memoryEnabled() != tc.wantMem {
-			t.Fatalf("%s: memory=%v, want %v", tc.name, cfg.memoryEnabled(), tc.wantMem)
+		if cfg.memoryEnabledFor(nil) != tc.wantMem {
+			t.Fatalf("%s: memory=%v, want %v", tc.name, cfg.memoryEnabledFor(nil), tc.wantMem)
 		}
-		if got := shouldStartAugmentWorker(cfg, true); got != tc.wantMem {
+		if got := shouldStartAugmentWorker(cfg, nil, true); got != tc.wantMem {
 			t.Fatalf("%s: shouldStartAugmentWorker(true) = %v, want %v", tc.name, got, tc.wantMem)
 		}
-		if shouldStartAugmentWorker(cfg, false) {
+		if shouldStartAugmentWorker(cfg, nil, false) {
 			t.Fatalf("%s: expected false when judge augment is false", tc.name)
 		}
 	}

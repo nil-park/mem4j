@@ -127,12 +127,12 @@ func TestShouldStartGatherWorker(t *testing.T) {
 		want bool
 	}{
 		{"default memory with opus", hookConfig{}, baseJob, true},
-		{"memory on with fable", hookConfig{Memory: &memOn}, gatherJob{Trigger: "session-end", SessionID: "s1", StatePath: "/tmp/state.json", ModelAlias: "fable"}, true},
-		{"memory off with opus", hookConfig{Memory: &memOff}, baseJob, false},
-		{"memory on with sonnet", hookConfig{Memory: &memOn}, gatherJob{Trigger: "session-end", SessionID: "s1", StatePath: "/tmp/state.json", ModelAlias: "sonnet"}, false},
-		{"memory on with haiku", hookConfig{Memory: &memOn}, gatherJob{Trigger: "session-end", SessionID: "s1", StatePath: "/tmp/state.json", ModelAlias: "haiku"}, false},
-		{"missing session ID", hookConfig{Memory: &memOn}, gatherJob{Trigger: "session-end", StatePath: "/tmp/state.json", ModelAlias: "opus"}, false},
-		{"missing state path", hookConfig{Memory: &memOn}, gatherJob{Trigger: "session-end", SessionID: "s1", ModelAlias: "opus"}, false},
+		{"memory on with fable", hookConfig{Default: dirConfig{Memory: &memOn}}, gatherJob{Trigger: "session-end", SessionID: "s1", StatePath: "/tmp/state.json", ModelAlias: "fable"}, true},
+		{"memory off with opus", hookConfig{Default: dirConfig{Memory: &memOff}}, baseJob, false},
+		{"memory on with sonnet", hookConfig{Default: dirConfig{Memory: &memOn}}, gatherJob{Trigger: "session-end", SessionID: "s1", StatePath: "/tmp/state.json", ModelAlias: "sonnet"}, false},
+		{"memory on with haiku", hookConfig{Default: dirConfig{Memory: &memOn}}, gatherJob{Trigger: "session-end", SessionID: "s1", StatePath: "/tmp/state.json", ModelAlias: "haiku"}, false},
+		{"missing session ID", hookConfig{Default: dirConfig{Memory: &memOn}}, gatherJob{Trigger: "session-end", StatePath: "/tmp/state.json", ModelAlias: "opus"}, false},
+		{"missing state path", hookConfig{Default: dirConfig{Memory: &memOn}}, gatherJob{Trigger: "session-end", SessionID: "s1", ModelAlias: "opus"}, false},
 	}
 
 	for _, tc := range cases {
@@ -163,7 +163,164 @@ func TestWorkersExitImmediatelyWhenMemoryDisabled(t *testing.T) {
 	}
 
 	var augEntry hookLogEntry
-	if checkWorkerMemoryEnabled(cfgPath, &augEntry) || augEntry.Status != "skipped" || augEntry.Reason != "memory_disabled" {
+	if checkWorkerMemoryEnabled(cfgPath, nil, &augEntry) || augEntry.Status != "skipped" || augEntry.Reason != "memory_disabled" {
 		t.Fatalf("augment worker memory check = %+v, want skipped/memory_disabled", augEntry)
+	}
+}
+
+func TestPerDirectoryMemorySwitch(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	cfgOffDefault := `{"default":{"memory":false,"scopes":["user-a"]},"C:/Git/enabled":{"memory":true},"C:/Git/inherit":{}}`
+	if err := os.WriteFile(cfgPath, []byte(cfgOffDefault), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := loadHookConfig(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.memoryEnabledFor(nil) {
+		t.Fatal("unknown dir must follow default=false")
+	}
+	if !cfg.memoryEnabledFor([]string{"C:/Git/enabled"}) {
+		t.Fatal("enabled dir must override default=false")
+	}
+	if cfg.memoryEnabledFor([]string{"C:/Git/enabled/sub"}) {
+		t.Fatal("subdir must not inherit enabled override")
+	}
+	if cfg.memoryEnabledFor([]string{"C:/Git/inherit"}) {
+		t.Fatal("dir without memory must follow default=false")
+	}
+	if cfg.memoryEnabledFor([]string{"C:/Git/enabled", "C:/Git/other"}) {
+		t.Fatal("multi-root with one disabled dir must return false")
+	}
+
+	cfgOnDefault := `{"default":{"scopes":["user-a"]},"C:/Git/disabled":{"memory":false},"C:/Git/enabled":{"memory":true}}`
+	if err := os.WriteFile(cfgPath, []byte(cfgOnDefault), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg2, err := loadHookConfig(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg2.memoryEnabledFor(nil) || !cfg2.memoryEnabledFor([]string{"C:/Git/other"}) {
+		t.Fatal("unknown and unregistered dirs must default to true")
+	}
+	if cfg2.memoryEnabledFor([]string{"C:/Git/disabled"}) || cfg2.memoryEnabledFor([]string{"C:/Git/enabled", "C:/Git/disabled"}) {
+		t.Fatal("disabled dir or mixed multi-root must return false")
+	}
+
+	t.Setenv("CLAUDE_PROJECT_DIR", "C:/Git/disabled")
+	scratchDir := filepath.Join(dir, "scratch")
+	turnsDir := filepath.Join(dir, "turns")
+	cases := []struct {
+		action        string
+		extraFlags    []string
+		stdin         string
+		wantOut       string
+		wantSessionID string
+	}{
+		{"claude-session-start", nil, `{"session_id":"s-d1","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"cwd":"C:/Git/enabled","source":"startup"}`, "", "s-d1"},
+		{"claude-user-prompt", nil, `{"session_id":"s-d2","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"cwd":"C:/Git/enabled","prompt":"hello world test"}`, "", "s-d2"},
+		{"claude-post-tool-use", nil, `{"session_id":"s-d3","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"cwd":"C:/Git/enabled","tool_name":"Bash","tool_input":{"command":"go test"}}`, "", ""},
+		{"claude-stop", []string{"-turns-dir", turnsDir}, `{"session_id":"s-d4","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"cwd":"C:/Git/enabled","last_assistant_message":"done"}`, "", ""},
+		{"claude-pre-compact", []string{"-turns-dir", turnsDir}, `{"session_id":"s-d5","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"cwd":"C:/Git/enabled"}`, "", ""},
+		{"claude-session-end", []string{"-turns-dir", turnsDir}, `{"session_id":"s-d6","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"cwd":"C:/Git/enabled"}`, "", ""},
+		{"agy-session-start", nil, `{"conversationId":"a-d1","artifactDirectoryPath":` + mustJSON(t, scratchDir) + `,"workspacePaths":["C:/Git/disabled"]}`, "{}\n", "a-d1"},
+		{"agy-pre-invocation", nil, `{"conversationId":"a-d2","artifactDirectoryPath":` + mustJSON(t, scratchDir) + `,"workspacePaths":["C:/Git/disabled"],"lastUserInput":"hello world test"}`, "{}\n", "a-d2"},
+		{"codex-session-start", nil, `{"session_id":"x-d1","cwd":"C:/Git/disabled","source":"startup"}`, "", "x-d1"},
+	}
+	for _, tc := range cases {
+		t.Run("disabled/"+tc.action, func(t *testing.T) {
+			subDir := t.TempDir()
+			logPath := filepath.Join(subDir, "hook.log")
+			args := append([]string{"hook", tc.action, "-config", cfgPath, "-log", logPath}, tc.extraFlags...)
+			var stdout, stderr bytes.Buffer
+			if err := run(args, strings.NewReader(tc.stdin), &stdout, &stderr); err != nil {
+				t.Fatalf("%s failed: %v", tc.action, err)
+			}
+			if stdout.String() != tc.wantOut {
+				t.Fatalf("%s stdout = %q, want %q", tc.action, stdout.String(), tc.wantOut)
+			}
+			wantPath := logPath
+			if tc.wantSessionID != "" {
+				wantPath = filepath.Join(subDir, "logs", tc.wantSessionID+".jsonl")
+			}
+			raw, err := os.ReadFile(wantPath)
+			if err != nil {
+				t.Fatalf("%s log missing: %v", tc.action, err)
+			}
+			var entry hookLogEntry
+			if err := json.Unmarshal(bytes.TrimSpace(raw), &entry); err != nil {
+				t.Fatalf("%s log JSON: %v", tc.action, err)
+			}
+			if entry.Status != "skipped" || entry.Reason != "memory_disabled" {
+				t.Fatalf("%s log = %+v, want skipped/memory_disabled", tc.action, entry)
+			}
+		})
+	}
+
+	// Workers honor WorkDirs stored in job files, including runAugmentWorkerHook and buildGatherJob.
+	builtGather := buildGatherJob("session-end", claudeLifecycleInput{SessionID: "s-g", TranscriptPath: "t.jsonl"}, []string{"C:/Git/disabled"}, "st.json", 4, "opus", cfgPath, "l", "sd", "td")
+	if builtGather.WorkDirs == nil || len(builtGather.WorkDirs) != 1 || builtGather.WorkDirs[0] != "C:/Git/disabled" {
+		t.Fatalf("buildGatherJob lost WorkDirs: %+v", builtGather)
+	}
+	augJobPath := filepath.Join(dir, "aug-disabled.json")
+	augLogPath := filepath.Join(dir, "aug-hook.log")
+	if err := saveAugmentJob(augJobPath, augmentJob{
+		SessionID:      "s-aw-off",
+		StatePath:      filepath.Join(dir, "state.json"),
+		TranscriptPath: filepath.Join(dir, "missing-transcript.jsonl"),
+		WorkDirs:       []string{"C:/Git/disabled"},
+		Prompt:         "question",
+		TurnIndex:      2,
+		ConfigPath:     cfgPath,
+		LogPath:        augLogPath,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var augStderr bytes.Buffer
+	runAugmentWorkerHook(augJobPath, &augStderr)
+	augOffEntry := readLastJSONLog(t, filepath.Join(dir, "logs", "s-aw-off.jsonl"))
+	if augOffEntry.Status != "skipped" || augOffEntry.Reason != "memory_disabled" {
+		t.Fatalf("runAugmentWorkerHook disabled dir = %+v", augOffEntry)
+	}
+
+	if err := os.WriteFile(cfgPath, []byte(cfgOffDefault), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	augOnJobPath := filepath.Join(dir, "aug-enabled.json")
+	if err := saveAugmentJob(augOnJobPath, augmentJob{
+		SessionID:      "s-aw-on",
+		StatePath:      filepath.Join(dir, "state.json"),
+		TranscriptPath: filepath.Join(dir, "missing-transcript.jsonl"),
+		WorkDirs:       []string{"C:/Git/enabled"},
+		Prompt:         "question",
+		TurnIndex:      2,
+		ConfigPath:     cfgPath,
+		LogPath:        augLogPath,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	runAugmentWorkerHook(augOnJobPath, &augStderr)
+	augOnEntry := readLastJSONLog(t, filepath.Join(dir, "logs", "s-aw-on.jsonl"))
+	if augOnEntry.Reason == "memory_disabled" {
+		t.Fatalf("runAugmentWorkerHook enabled override unexpectedly disabled: %+v", augOnEntry)
+	}
+
+	if err := os.WriteFile(cfgPath, []byte(cfgOnDefault), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var gatherEntry hookLogEntry
+	failGather := func(context.Context, string, string, []claudecli.GatherTurnInput) (claudecli.GatherReport, claudecli.CallMetrics, error) {
+		t.Fatal("gather must not run when directory memory is disabled")
+		return claudecli.GatherReport{}, claudecli.CallMetrics{}, nil
+	}
+	job := gatherJob{Trigger: "session-end", SessionID: "s-g", StatePath: filepath.Join(dir, "state.json"), WorkDirs: []string{"C:/Git/disabled"}, ModelAlias: "opus", ConfigPath: cfgPath}
+	var stderr bytes.Buffer
+	runGatherWorker(context.Background(), job, failGather, &gatherEntry, &stderr)
+	if gatherEntry.Status != "skipped" || gatherEntry.Reason != "memory_disabled" {
+		t.Fatalf("gather worker disabled dir = %+v", gatherEntry)
 	}
 }

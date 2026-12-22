@@ -136,7 +136,7 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 		}
 	}
 
-	if shouldStartAugmentWorker(cfg, outcome.augment) {
+	if shouldStartAugmentWorker(cfg, in.workDirs, outcome.augment) {
 		launchAugmentWorker(opts, in, statePath, st, activeScopes, entityState, entry, stderr)
 	}
 
@@ -150,8 +150,8 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 	}
 }
 
-func shouldStartAugmentWorker(cfg hookConfig, judgeAugment bool) bool {
-	return cfg.memoryEnabled() && judgeAugment
+func shouldStartAugmentWorker(cfg hookConfig, workDirs []string, judgeAugment bool) bool {
+	return cfg.memoryEnabledFor(workDirs) && judgeAugment
 }
 
 func buildAugmentJob(opts hookOptions, in promptHookInput, statePath string, turnIndex int, activeScopes []string, entityState sessionEntityState) augmentJob {
@@ -159,6 +159,7 @@ func buildAugmentJob(opts hookOptions, in promptHookInput, statePath string, tur
 		SessionID:      in.sessionID,
 		StatePath:      statePath,
 		TranscriptPath: in.transcriptPath,
+		WorkDirs:       in.workDirs,
 		Prompt:         in.prompt,
 		TurnIndex:      turnIndex,
 		ActiveScopes:   activeScopes,

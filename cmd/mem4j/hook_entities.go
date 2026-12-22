@@ -30,12 +30,7 @@ func resolveConfiguredEntityFilter(cfg hookConfig, workDirs []string) (restricte
 		}
 	}
 
-	normDirs := make([]string, 0, len(workDirs))
-	for _, d := range workDirs {
-		if nd := normalizeDirPath(d); nd != "" {
-			normDirs = append(normDirs, nd)
-		}
-	}
+	normDirs := normalizeWorkDirs(workDirs)
 	if len(normDirs) == 0 && !hasDefault {
 		return false, nil
 	}

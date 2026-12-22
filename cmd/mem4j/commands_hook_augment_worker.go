@@ -29,6 +29,7 @@ type augmentJob struct {
 	SessionID      string   `json:"sessionId"`
 	StatePath      string   `json:"statePath"`
 	TranscriptPath string   `json:"transcriptPath,omitempty"`
+	WorkDirs       []string `json:"workDirs,omitempty"`
 	Prompt         string   `json:"prompt"`
 	TurnIndex      int      `json:"turnIndex"`
 	ActiveScopes   []string `json:"activeScopes,omitempty"`
@@ -114,7 +115,7 @@ func runAugmentWorkerHook(jobPath string, stderr io.Writer) {
 	entry.ActiveScopes = job.ActiveScopes
 	entityState := sessionEntityState{enabled: job.EntityFilter, active: job.ActiveEntities}
 	recordEntityFilterLog(&entry, entityState)
-	if !checkWorkerMemoryEnabled(job.ConfigPath, &entry) {
+	if !checkWorkerMemoryEnabled(job.ConfigPath, job.WorkDirs, &entry) {
 		return
 	}
 

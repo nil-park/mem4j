@@ -13,7 +13,7 @@ import (
 func TestParseHookConfigValidSchema(t *testing.T) {
 	raw := `{
 		"default": {"scopes": ["user-a"], "entities": ["shared"], "memory": false},
-		"C:/Git/repo-a": {"scopes": ["repo-a"]},
+		"C:/Git/repo-a": {"scopes": ["repo-a"], "memory": true},
 		"C:\\Git\\repo-b": {"scopes": ["-user-a"], "entities": ["other-domain"]},
 		"C:/Git/empty-ent": {"entities": []},
 		"C:/Git/null-ent": {"entities": null},
@@ -25,14 +25,20 @@ func TestParseHookConfigValidSchema(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseHookConfig failed: %v", err)
 	}
-	if cfg.memoryEnabled() {
-		t.Fatal("expected memoryEnabled=false")
+	if cfg.memoryEnabledFor(nil) {
+		t.Fatal("expected memoryEnabledFor(nil)=false")
+	}
+	if !cfg.memoryEnabledFor([]string{"C:/Git/repo-a"}) {
+		t.Fatal("expected repo-a memory=true to override default=false")
+	}
+	if cfg.memoryEnabledFor([]string{"C:/Git/empty-obj"}) {
+		t.Fatal("expected empty-obj to inherit default memory=false")
 	}
 	if !slices.Equal(cfg.Default.Scopes, []string{"user-a"}) || !slices.Equal(cfg.Default.Entities, []string{"shared"}) {
 		t.Fatalf("unexpected default: %+v", cfg.Default)
 	}
-	if got := cfg.Dirs["C:/Git/repo-a"]; !slices.Equal(got.Scopes, []string{"repo-a"}) || got.Entities != nil {
-		t.Fatalf("repo-a = %+v, want Entities==nil", got)
+	if got := cfg.Dirs["C:/Git/repo-a"]; !slices.Equal(got.Scopes, []string{"repo-a"}) || got.Entities != nil || got.Memory == nil || !*got.Memory {
+		t.Fatalf("repo-a = %+v, want Entities==nil Memory==true", got)
 	}
 	if got := cfg.Dirs[`C:\Git\repo-b`]; !slices.Equal(got.Scopes, []string{"-user-a"}) || !slices.Equal(got.Entities, []string{"other-domain"}) {
 		t.Fatalf("repo-b = %+v", got)
@@ -67,7 +73,7 @@ func TestParseHookConfigRejectsLegacyAndUnknownKeys(t *testing.T) {
 		{"legacy workspaces", `{"workspaces":{"C:/Git/repo-a":["repo-a"]}}`, "workspaces"},
 		{"legacy workspaceEntities", `{"workspaceEntities":{"C:/Git/repo-a":["repo-a"]}}`, "workspaceEntities"},
 		{"top-level memory", `{"memory":false}`, "memory"},
-		{"memory inside path", `{"C:/Git/repo-a":{"memory":false}}`, "memory"},
+		{"invalid path memory type", `{"C:/Git/repo-a":{"memory":"false"}}`, "memory"},
 		{"relative path", `{"git/repo-a":{"scopes":["repo-a"]}}`, "git/repo-a"},
 		{"dot relative path", `{"./repo-a":{}}`, "./repo-a"},
 		{"parent relative path", `{"../repo-a":{}}`, "../repo-a"},

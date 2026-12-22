@@ -14,16 +14,51 @@ import (
 type dirConfig struct {
 	Scopes   []string
 	Entities []string
+	Memory   *bool
 }
 
 type hookConfig struct {
 	Default dirConfig
 	Dirs    map[string]dirConfig
-	Memory  *bool
 }
 
-func (c hookConfig) memoryEnabled() bool {
-	return c.Memory == nil || *c.Memory
+func (c hookConfig) memoryEnabledFor(workDirs []string) bool {
+	defaultOn := c.Default.Memory == nil || *c.Default.Memory
+	normDirs := normalizeWorkDirs(workDirs)
+	if len(normDirs) == 0 {
+		return defaultOn
+	}
+	memByDir := make(map[string]*bool, len(c.Dirs))
+	for wsPath, wsCfg := range c.Dirs {
+		if wsCfg.Memory == nil {
+			continue
+		}
+		if normWS := normalizeDirPath(wsPath); normWS != "" {
+			memByDir[normWS] = wsCfg.Memory
+		}
+	}
+	for _, dir := range normDirs {
+		if m, ok := memByDir[dir]; ok {
+			if !*m {
+				return false
+			}
+			continue
+		}
+		if !defaultOn {
+			return false
+		}
+	}
+	return true
+}
+
+func normalizeWorkDirs(workDirs []string) []string {
+	normDirs := make([]string, 0, len(workDirs))
+	for _, d := range workDirs {
+		if nd := normalizeDirPath(d); nd != "" {
+			normDirs = append(normDirs, nd)
+		}
+	}
+	return normDirs
 }
 
 func loadHookConfigBestEffort(path string) hookConfig {
@@ -34,9 +69,9 @@ func loadHookConfigBestEffort(path string) hookConfig {
 	return cfg
 }
 
-func checkWorkerMemoryEnabled(configPath string, entry *hookLogEntry) bool {
+func checkWorkerMemoryEnabled(configPath string, workDirs []string, entry *hookLogEntry) bool {
 	cfg := loadHookConfigBestEffort(configPath)
-	if !cfg.memoryEnabled() {
+	if !cfg.memoryEnabledFor(workDirs) {
 		entry.Status = "skipped"
 		entry.Reason = "memory_disabled"
 		return false
@@ -101,12 +136,11 @@ func parseHookConfig(raw []byte, path string) (hookConfig, error) {
 	for _, key := range slices.Sorted(maps.Keys(top)) {
 		val := top[key]
 		if key == "default" {
-			dc, mem, err := parseDirConfig(val, key, path, true)
+			dc, err := parseDirConfig(val, key, path)
 			if err != nil {
 				return hookConfig{}, err
 			}
 			cfg.Default = dc
-			cfg.Memory = mem
 			continue
 		}
 		if !isConfigDirPath(key) {
@@ -117,7 +151,7 @@ func parseHookConfig(raw []byte, path string) (hookConfig, error) {
 			return hookConfig{}, fmt.Errorf("parse hook config %s: duplicate directory keys %q and %q", path, prev, key)
 		}
 		seenDirs[norm] = key
-		dc, _, err := parseDirConfig(val, key, path, false)
+		dc, err := parseDirConfig(val, key, path)
 		if err != nil {
 			return hookConfig{}, err
 		}
@@ -129,36 +163,32 @@ func parseHookConfig(raw []byte, path string) (hookConfig, error) {
 	return cfg, nil
 }
 
-func parseDirConfig(raw json.RawMessage, parentKey, path string, allowMemory bool) (dirConfig, *bool, error) {
+func parseDirConfig(raw json.RawMessage, parentKey, path string) (dirConfig, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil {
-		return dirConfig{}, nil, fmt.Errorf("parse hook config %s: key %q: %w", path, parentKey, err)
+		return dirConfig{}, fmt.Errorf("parse hook config %s: key %q: %w", path, parentKey, err)
 	}
 	var dc dirConfig
-	var memory *bool
 	for _, key := range slices.Sorted(maps.Keys(fields)) {
 		val := fields[key]
 		switch key {
 		case "scopes":
 			if err := json.Unmarshal(val, &dc.Scopes); err != nil {
-				return dirConfig{}, nil, fmt.Errorf("parse hook config %s: key %q.%s: %w", path, parentKey, key, err)
+				return dirConfig{}, fmt.Errorf("parse hook config %s: key %q.%s: %w", path, parentKey, key, err)
 			}
 		case "entities":
 			if err := json.Unmarshal(val, &dc.Entities); err != nil {
-				return dirConfig{}, nil, fmt.Errorf("parse hook config %s: key %q.%s: %w", path, parentKey, key, err)
+				return dirConfig{}, fmt.Errorf("parse hook config %s: key %q.%s: %w", path, parentKey, key, err)
 			}
 		case "memory":
-			if !allowMemory {
-				return dirConfig{}, nil, fmt.Errorf("parse hook config %s: unknown key %q in %q", path, key, parentKey)
-			}
-			if err := json.Unmarshal(val, &memory); err != nil {
-				return dirConfig{}, nil, fmt.Errorf("parse hook config %s: key %q.%s: %w", path, parentKey, key, err)
+			if err := json.Unmarshal(val, &dc.Memory); err != nil {
+				return dirConfig{}, fmt.Errorf("parse hook config %s: key %q.%s: %w", path, parentKey, key, err)
 			}
 		default:
-			return dirConfig{}, nil, fmt.Errorf("parse hook config %s: unknown key %q in %q", path, key, parentKey)
+			return dirConfig{}, fmt.Errorf("parse hook config %s: unknown key %q in %q", path, key, parentKey)
 		}
 	}
-	return dc, memory, nil
+	return dc, nil
 }
 
 func isConfigDirPath(p string) bool {

@@ -15,19 +15,21 @@ type claudeLifecycleInput struct {
 	SessionID      string `json:"session_id"`
 	TranscriptPath string `json:"transcript_path"`
 	ScratchpadDir  string `json:"scratchpad_dir"`
+	Cwd            string `json:"cwd"`
 }
 
 type gatherJob struct {
-	Trigger        string `json:"trigger"`
-	SessionID      string `json:"sessionId"`
-	StatePath      string `json:"statePath"`
-	TranscriptPath string `json:"transcriptPath,omitempty"`
-	TurnIndex      int    `json:"turnIndex,omitempty"`
-	ModelAlias     string `json:"modelAlias"`
-	ConfigPath     string `json:"configPath,omitempty"`
-	LogPath        string `json:"logPath,omitempty"`
-	StateDir       string `json:"stateDir,omitempty"`
-	TurnsDir       string `json:"turnsDir,omitempty"`
+	Trigger        string   `json:"trigger"`
+	SessionID      string   `json:"sessionId"`
+	StatePath      string   `json:"statePath"`
+	TranscriptPath string   `json:"transcriptPath,omitempty"`
+	WorkDirs       []string `json:"workDirs,omitempty"`
+	TurnIndex      int      `json:"turnIndex,omitempty"`
+	ModelAlias     string   `json:"modelAlias"`
+	ConfigPath     string   `json:"configPath,omitempty"`
+	LogPath        string   `json:"logPath,omitempty"`
+	StateDir       string   `json:"stateDir,omitempty"`
+	TurnsDir       string   `json:"turnsDir,omitempty"`
 }
 
 func gatherJobPathForState(statePath, trigger string) string {
@@ -69,7 +71,7 @@ func startDetachedGatherWorker(jobPath string) error {
 }
 
 func shouldStartGatherWorker(cfg hookConfig, job gatherJob) bool {
-	return cfg.memoryEnabled() && isHighTierAlias(job.ModelAlias) && job.SessionID != "" && job.StatePath != ""
+	return cfg.memoryEnabledFor(job.WorkDirs) && isHighTierAlias(job.ModelAlias) && job.SessionID != "" && job.StatePath != ""
 }
 
 func launchGatherWorker(cfg hookConfig, job gatherJob, entry *hookLogEntry, stderr io.Writer) {
@@ -127,18 +129,18 @@ func runLifecycleGatherHook(trigger, event, configPath, logPath, stateDir, turns
 		appendHookLog(logPath, sessionID, entry)
 	}()
 
-	cfg := loadHookConfigBestEffort(configPath)
-	if !cfg.memoryEnabled() {
-		entry.Status = "skipped"
-		entry.Reason = "memory_disabled"
-		return
-	}
-
 	var in claudeLifecycleInput
 	if err := json.NewDecoder(stdin).Decode(&in); err != nil {
 		entry.Status = "error"
 		appendEntryError(&entry, fmt.Errorf("decode stdin: %w", err))
 		fmt.Fprintln(stderr, "mem4j hook:", entry.Error)
+		return
+	}
+	workDirs := claudeWorkDirs(in.Cwd)
+	cfg := loadHookConfigBestEffort(configPath)
+	if !cfg.memoryEnabledFor(workDirs) {
+		entry.Status = "skipped"
+		entry.Reason = "memory_disabled"
 		return
 	}
 	if in.SessionID == "" {
@@ -163,16 +165,21 @@ func runLifecycleGatherHook(trigger, event, configPath, logPath, stateDir, turns
 	}
 	entry.Turn = st.Turn.Index
 	alias := resolveMainModelAlias(in.TranscriptPath, st.Model)
-	launchGatherWorker(cfg, gatherJob{
+	launchGatherWorker(cfg, buildGatherJob(trigger, in, workDirs, statePath, st.Turn.Index, alias, configPath, logPath, stateDir, turnsDir), &entry, stderr)
+}
+
+func buildGatherJob(trigger string, in claudeLifecycleInput, workDirs []string, statePath string, turnIndex int, modelAlias, configPath, logPath, stateDir, turnsDir string) gatherJob {
+	return gatherJob{
 		Trigger:        trigger,
 		SessionID:      in.SessionID,
 		StatePath:      statePath,
 		TranscriptPath: in.TranscriptPath,
-		TurnIndex:      st.Turn.Index,
-		ModelAlias:     alias,
+		WorkDirs:       workDirs,
+		TurnIndex:      turnIndex,
+		ModelAlias:     modelAlias,
 		ConfigPath:     configPath,
 		LogPath:        logPath,
 		StateDir:       stateDir,
 		TurnsDir:       turnsDir,
-	}, &entry, stderr)
+	}
 }
