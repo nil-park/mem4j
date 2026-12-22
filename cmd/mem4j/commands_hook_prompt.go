@@ -117,9 +117,13 @@ func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, en
 	if cfgLoaded {
 		cfgAdd, cfgExcluded := resolveConfiguredScopeSets(cfg, in.workDirs)
 		st.applyConfiguredScopes(cfgAdd, cfgExcluded)
+		cfgEntityFilter, cfgDefaultEntities := resolveConfiguredEntityFilter(cfg, in.workDirs)
+		st.applyConfiguredEntities(cfgEntityFilter, cfgDefaultEntities)
 	}
 	activeScopes := st.activeScopes(nil)
 	entry.ActiveScopes = activeScopes
+	entityState := st.entityState()
+	recordEntityFilterLog(entry, entityState)
 
 	doRecall := shouldRecallPrompt(in.prompt)
 	if !doRecall && !needReload {
@@ -144,14 +148,16 @@ func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, en
 
 	var sessionMsg, promptMsg string
 	if needReload && len(activeScopes) > 0 {
-		sessionMsg, err = fetchSessionContext(ctx, s, activeScopes, st.ExcludedScopes, statePath, 0)
+		var missingEntities []string
+		sessionMsg, missingEntities, err = fetchSessionContext(ctx, s, activeScopes, st.ExcludedScopes, entityState, statePath, 0)
 		if err != nil {
 			failOpenHook(true, entry, stdout, stderr, err)
 			return
 		}
+		recordMissingEntities(entry, stderr, missingEntities)
 	}
 	if doRecall {
-		promptMsg, err = recallPromptContext(ctx, s, opts, activeScopes, in.prompt, entry)
+		promptMsg, err = recallPromptContext(ctx, s, opts, activeScopes, entityState, in.prompt, entry)
 		if err != nil {
 			failOpenHook(true, entry, stdout, stderr, err)
 			return

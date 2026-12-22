@@ -19,9 +19,11 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 	}
 
 	cfg, cfgLoaded := loadPromptHookConfig(opts.configPath, entry, stderr)
-	var cfgAdd, cfgExcluded []string
+	var cfgAdd, cfgExcluded, cfgDefaultEntities []string
+	var cfgEntityFilter bool
 	if cfgLoaded {
 		cfgAdd, cfgExcluded = resolveConfiguredScopeSets(cfg, in.workDirs)
+		cfgEntityFilter, cfgDefaultEntities = resolveConfiguredEntityFilter(cfg, in.workDirs)
 	}
 
 	var st sessionState
@@ -32,6 +34,7 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 		}
 		if cfgLoaded {
 			cur.ExcludedScopes = cfgExcluded
+			cur.applyConfiguredEntities(cfgEntityFilter, cfgDefaultEntities)
 		}
 		st = *cur
 	}); err != nil {
@@ -41,10 +44,13 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 	}
 	if cfgLoaded {
 		st.ExcludedScopes = cfgExcluded
+		st.applyConfiguredEntities(cfgEntityFilter, cfgDefaultEntities)
 	}
 	entry.Turn = st.Turn.Index
 	activeScopes := st.activeScopes(cfgAdd)
 	entry.ActiveScopes = activeScopes
+	entityState := st.entityState()
+	recordEntityFilterLog(entry, entityState)
 
 	notifs, notifErr := consumeNotifications(notificationPathForState(statePath))
 	if notifErr != nil {
@@ -91,7 +97,7 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 	}
 	defer closeStore()
 
-	reminders, statements, events, err := recallPromptItems(ctx, s, opts, activeScopes, in.prompt)
+	reminders, statements, events, err := recallPromptItems(ctx, s, opts, activeScopes, entityState, in.prompt)
 	if err != nil {
 		failOpenHook(false, entry, stdout, stderr, err)
 		asyncBlock := drainPromptAsyncRecall(statePath, entry, stderr)
@@ -131,7 +137,7 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 	}
 
 	if shouldStartAugmentWorker(cfg, outcome.augment) {
-		launchAugmentWorker(opts, in, statePath, st, activeScopes, entry, stderr)
+		launchAugmentWorker(opts, in, statePath, st, activeScopes, entityState, entry, stderr)
 	}
 
 	asyncBlock := drainPromptAsyncRecall(statePath, entry, stderr)
@@ -148,18 +154,16 @@ func shouldStartAugmentWorker(cfg hookConfig, judgeAugment bool) bool {
 	return cfg.memoryEnabled() && judgeAugment
 }
 
-func launchAugmentWorker(opts hookOptions, in promptHookInput, statePath string, st sessionState, activeScopes []string, entry *hookLogEntry, stderr io.Writer) {
-	if in.sessionID == "" || statePath == "" {
-		return
-	}
-	jobPath := augmentJobPathForState(statePath, st.Turn.Index)
-	job := augmentJob{
+func buildAugmentJob(opts hookOptions, in promptHookInput, statePath string, turnIndex int, activeScopes []string, entityState sessionEntityState) augmentJob {
+	return augmentJob{
 		SessionID:      in.sessionID,
 		StatePath:      statePath,
 		TranscriptPath: in.transcriptPath,
 		Prompt:         in.prompt,
-		TurnIndex:      st.Turn.Index,
+		TurnIndex:      turnIndex,
 		ActiveScopes:   activeScopes,
+		EntityFilter:   entityState.enabled,
+		ActiveEntities: entityState.active,
 		LogPath:        opts.logPath,
 		StateDir:       opts.stateDir,
 		ConfigPath:     opts.configPath,
@@ -168,6 +172,14 @@ func launchAugmentWorker(opts hookOptions, in promptHookInput, statePath string,
 		Threshold:      opts.threshold,
 		Limit:          opts.limit,
 	}
+}
+
+func launchAugmentWorker(opts hookOptions, in promptHookInput, statePath string, st sessionState, activeScopes []string, entityState sessionEntityState, entry *hookLogEntry, stderr io.Writer) {
+	if in.sessionID == "" || statePath == "" {
+		return
+	}
+	jobPath := augmentJobPathForState(statePath, st.Turn.Index)
+	job := buildAugmentJob(opts, in, statePath, st.Turn.Index, activeScopes, entityState)
 	if err := saveAugmentJob(jobPath, job); err != nil {
 		appendEntryError(entry, err)
 		fmt.Fprintln(stderr, "mem4j hook:", err)

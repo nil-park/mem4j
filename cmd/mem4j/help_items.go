@@ -46,6 +46,7 @@ var actionHelpItems = map[string][]helpItem{
 	"entity": {
 		{"list", "List all entities with descriptions"},
 		{"recall", "Find entities by embedding similarity"},
+		{"use", "Add entities to a session state filter for statement and event recall"},
 		{"create", "Create an entity (or promote matching scope) with embedding"},
 		{"edit", "Rename an entity or update its description (re-embedded)"},
 		{"link", "Create a relationship between two entities"},

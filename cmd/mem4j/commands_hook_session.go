@@ -78,12 +78,16 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 	}
 	statePath, _ := resolveSessionStatePath(isAgy, in.sessionDir, in.sessionID, opts.stateDir)
 	cfgAdd, cfgExcluded := resolveConfiguredScopeSets(cfg, in.workDirs)
+	cfgEntityFilter, cfgDefaultEntities := resolveConfiguredEntityFilter(cfg, in.workDirs)
 	var activeScopes, excludedScopes []string
+	var entityState sessionEntityState
 	if isAgy {
 		st, _ := loadSessionState(statePath)
 		st.applyConfiguredScopes(cfgAdd, cfgExcluded)
+		st.applyConfiguredEntities(cfgEntityFilter, cfgDefaultEntities)
 		activeScopes = st.activeScopes(nil)
 		excludedScopes = st.ExcludedScopes
+		entityState = st.entityState()
 		_ = saveSessionState(statePath, st)
 		if len(activeScopes) == 0 {
 			entry.Status = "skipped"
@@ -95,8 +99,10 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 	} else {
 		if err := updateSessionState(statePath, func(st *sessionState) {
 			st.applyConfiguredScopes(cfgAdd, cfgExcluded)
+			st.applyConfiguredEntities(cfgEntityFilter, cfgDefaultEntities)
 			activeScopes = st.activeScopes(nil)
 			excludedScopes = st.ExcludedScopes
+			entityState = st.entityState()
 			st.SessionEnded = false
 			if in.model != "" {
 				st.Model = in.model
@@ -109,8 +115,10 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 			fmt.Fprintln(stderr, "mem4j hook:", err)
 			st, _ := loadSessionState(statePath)
 			st.applyConfiguredScopes(cfgAdd, cfgExcluded)
+			st.applyConfiguredEntities(cfgEntityFilter, cfgDefaultEntities)
 			activeScopes = st.activeScopes(nil)
 			excludedScopes = st.ExcludedScopes
+			entityState = st.entityState()
 		}
 		if len(activeScopes) == 0 {
 			entry.Status = "skipped"
@@ -119,6 +127,7 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 		}
 		entry.ActiveScopes = activeScopes
 	}
+	recordEntityFilterLog(&entry, entityState)
 	if opts.stateDir == "" {
 		pruneStaleStateFiles("", statePath, stateRetention, start)
 	}
@@ -136,11 +145,12 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 	if action == "claude-session-start" {
 		maxRunes = claudeSessionSoftLimit
 	}
-	text, err := fetchSessionContext(ctx, s, activeScopes, excludedScopes, statePath, maxRunes)
+	text, missingEntities, err := fetchSessionContext(ctx, s, activeScopes, excludedScopes, entityState, statePath, maxRunes)
 	if err != nil {
 		failOpenHook(isAgy, &entry, stdout, stderr, err)
 		return
 	}
+	recordMissingEntities(&entry, stderr, missingEntities)
 	if isAgy {
 		err = writeAgySessionOutput(stdout, text)
 	} else {
@@ -153,18 +163,26 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 	}
 }
 
-func fetchSessionContext(ctx context.Context, s *store, activeScopes, excludedScopes []string, statePath string, maxRunes int) (string, error) {
+func fetchSessionContext(ctx context.Context, s *store, activeScopes, excludedScopes []string, entityState sessionEntityState, statePath string, maxRunes int) (string, []string, error) {
 	candidates, err := s.fetchCandidates(ctx, activeScopes)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	allScopes, err := s.listScopes(ctx)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	allScopes = filterExcludedScopes(allScopes, excludedScopes)
+	var entityCtx sessionEntityContext
+	if entityState.enabled {
+		allEntities, err := s.listEntities(ctx)
+		if err != nil {
+			return "", nil, err
+		}
+		entityCtx = buildSessionEntityContext(entityState, allEntities)
+	}
 	merged := Merge(candidates, activeScopes)
-	return formatSessionContext(activeScopes, statePath, merged, allScopes, maxRunes), nil
+	return formatSessionContext(activeScopes, statePath, merged, allScopes, entityCtx, maxRunes), entityCtx.missing, nil
 }
 
 func decodeSessionStartInput(action string, stdin io.Reader) (sessionStartInput, error) {

@@ -23,6 +23,9 @@ type turnState struct {
 type sessionState struct {
 	Scopes              []string  `json:"scopes,omitempty"`
 	ExcludedScopes      []string  `json:"excludedScopes,omitempty"`
+	EntityFilter        bool      `json:"entityFilter,omitempty"`
+	DefaultEntities     []string  `json:"defaultEntities,omitempty"`
+	AddedEntities       []string  `json:"addedEntities,omitempty"`
 	Model               string    `json:"model,omitempty"`
 	InjectedKeys        []string  `json:"injectedKeys,omitempty"`
 	Turn                turnState `json:"turn,omitzero"`
@@ -39,6 +42,22 @@ func (st *sessionState) applyConfiguredScopes(add, excluded []string) {
 
 func (st sessionState) activeScopes(extra []string) []string {
 	return excludeScopeSlices(mergeScopeSlices(st.Scopes, extra), st.ExcludedScopes)
+}
+
+func (st *sessionState) applyConfiguredEntities(restricted bool, defaults []string) {
+	st.EntityFilter = restricted
+	st.DefaultEntities = mergeEntitySlices(defaults, nil)
+}
+
+func (st sessionState) entityState() sessionEntityState {
+	if !st.EntityFilter {
+		return sessionEntityState{}
+	}
+	return sessionEntityState{
+		enabled:  true,
+		defaults: st.DefaultEntities,
+		active:   mergeEntitySlices(st.DefaultEntities, st.AddedEntities),
+	}
 }
 
 func resolveSessionStatePath(isAgy bool, sessionDir, sessionID, stateDirOverride string) (string, error) {
@@ -95,6 +114,8 @@ func loadSessionState(path string) (sessionState, error) {
 	}
 	st.Scopes = mergeScopeSlices(st.Scopes, nil)
 	st.ExcludedScopes = mergeScopeSlices(st.ExcludedScopes, nil)
+	st.DefaultEntities = mergeEntitySlices(st.DefaultEntities, nil)
+	st.AddedEntities = mergeEntitySlices(st.AddedEntities, nil)
 	return st, nil
 }
 
@@ -106,6 +127,8 @@ func saveSessionState(path string, st sessionState) error {
 	}
 	st.Scopes = mergeScopeSlices(st.Scopes, nil)
 	st.ExcludedScopes = mergeScopeSlices(st.ExcludedScopes, nil)
+	st.DefaultEntities = mergeEntitySlices(st.DefaultEntities, nil)
+	st.AddedEntities = mergeEntitySlices(st.AddedEntities, nil)
 	return writeJSONFileAtomic(path, ".mem4j-state-*.tmp", st)
 }
 

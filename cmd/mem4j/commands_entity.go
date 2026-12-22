@@ -9,7 +9,7 @@ import (
 
 func parseEntityCommand(args []string, stdin io.Reader) (parsedCommand, error) {
 	if len(args) == 0 {
-		return parsedCommand{}, errors.New("usage: mem4j entity <list|recall|create|edit|link|unlink|neighbors|delete> [flags]")
+		return parsedCommand{}, errors.New("usage: mem4j entity <list|recall|use|create|edit|link|unlink|neighbors|delete> [flags]")
 	}
 	if cmd, ok, err := handleResourceHelp("entity", args, stdin); ok {
 		return cmd, err
@@ -19,6 +19,8 @@ func parseEntityCommand(args []string, stdin io.Reader) (parsedCommand, error) {
 		return parseEntityList(args[1:])
 	case "recall":
 		return parseEntityRecall(args[1:], stdin)
+	case "use":
+		return parseEntityUse(args[1:])
 	case "create":
 		return parseEntityCreate(args[1:])
 	case "edit":
