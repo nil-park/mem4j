@@ -18,11 +18,20 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 		return
 	}
 
+	cfg, cfgLoaded := loadPromptHookConfig(opts.configPath, entry, stderr)
+	var cfgAdd, cfgExcluded []string
+	if cfgLoaded {
+		cfgAdd, cfgExcluded = resolveConfiguredScopeSets(cfg, in.workDirs)
+	}
+
 	var st sessionState
 	if err := updateSessionState(statePath, func(cur *sessionState) {
 		cur.Turn = turnState{
 			Index:  cur.Turn.Index + 1,
 			Prompt: in.prompt,
+		}
+		if cfgLoaded {
+			cur.ExcludedScopes = cfgExcluded
 		}
 		st = *cur
 	}); err != nil {
@@ -30,7 +39,12 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 		fmt.Fprintln(stderr, "mem4j hook:", err)
 		st, _ = loadSessionState(statePath)
 	}
+	if cfgLoaded {
+		st.ExcludedScopes = cfgExcluded
+	}
 	entry.Turn = st.Turn.Index
+	activeScopes := st.activeScopes(cfgAdd)
+	entry.ActiveScopes = activeScopes
 
 	notifs, notifErr := consumeNotifications(notificationPathForState(statePath))
 	if notifErr != nil {
@@ -50,7 +64,9 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 		asyncBlock := drainPromptAsyncRecall(statePath, entry, stderr)
 		out := prependNotificationBlock(notifBlock, asyncBlock)
 		if out == "" {
-			entry.Status = "skipped"
+			if entry.Status != "error" {
+				entry.Status = "skipped"
+			}
 			entry.Reason = "short_prompt"
 			return
 		}
@@ -61,8 +77,6 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 		}
 		return
 	}
-
-	cfg, activeScopes := resolvePromptConfigAndScopes(opts.configPath, st.Scopes, in.workDirs, entry, stderr)
 
 	ctx, cancel := context.WithTimeout(context.Background(), hookTimeout)
 	defer cancel()

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 )
 
 func parseScopeList(args []string) (parsedCommand, error) {
@@ -36,6 +37,9 @@ func parseScopeCreate(args []string) (parsedCommand, error) {
 	n, d := normalizeText(*name), normalizeText(*desc)
 	if n == "" || d == "" {
 		return parsedCommand{}, errors.New("scope create requires -name and -description")
+	}
+	if strings.HasPrefix(strings.TrimSpace(n), "-") {
+		return parsedCommand{}, fmt.Errorf("scope create: name %q must not start with '-'", n)
 	}
 	return parsedCommand{
 		credPath: *cred,

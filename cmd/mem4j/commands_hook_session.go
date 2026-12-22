@@ -77,10 +77,14 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 		return
 	}
 	statePath, _ := resolveSessionStatePath(isAgy, in.sessionDir, in.sessionID, opts.stateDir)
-	var activeScopes []string
+	cfgAdd, cfgExcluded := resolveConfiguredScopeSets(cfg, in.workDirs)
+	var activeScopes, excludedScopes []string
 	if isAgy {
 		st, _ := loadSessionState(statePath)
-		activeScopes = mergeScopeSlices(st.Scopes, resolveConfiguredScopes(cfg, in.workDirs))
+		st.applyConfiguredScopes(cfgAdd, cfgExcluded)
+		activeScopes = st.activeScopes(nil)
+		excludedScopes = st.ExcludedScopes
+		_ = saveSessionState(statePath, st)
 		if len(activeScopes) == 0 {
 			entry.Status = "skipped"
 			entry.Reason = "no_scopes"
@@ -88,13 +92,11 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 			return
 		}
 		entry.ActiveScopes = activeScopes
-		st.Scopes = activeScopes
-		_ = saveSessionState(statePath, st)
 	} else {
-		cfgScopes := resolveConfiguredScopes(cfg, in.workDirs)
 		if err := updateSessionState(statePath, func(st *sessionState) {
-			activeScopes = mergeScopeSlices(st.Scopes, cfgScopes)
-			st.Scopes = activeScopes
+			st.applyConfiguredScopes(cfgAdd, cfgExcluded)
+			activeScopes = st.activeScopes(nil)
+			excludedScopes = st.ExcludedScopes
 			st.SessionEnded = false
 			if in.model != "" {
 				st.Model = in.model
@@ -106,7 +108,9 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 			appendEntryError(&entry, err)
 			fmt.Fprintln(stderr, "mem4j hook:", err)
 			st, _ := loadSessionState(statePath)
-			activeScopes = mergeScopeSlices(st.Scopes, cfgScopes)
+			st.applyConfiguredScopes(cfgAdd, cfgExcluded)
+			activeScopes = st.activeScopes(nil)
+			excludedScopes = st.ExcludedScopes
 		}
 		if len(activeScopes) == 0 {
 			entry.Status = "skipped"
@@ -132,7 +136,7 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 	if action == "claude-session-start" {
 		maxRunes = claudeSessionSoftLimit
 	}
-	text, err := fetchSessionContext(ctx, s, activeScopes, statePath, maxRunes)
+	text, err := fetchSessionContext(ctx, s, activeScopes, excludedScopes, statePath, maxRunes)
 	if err != nil {
 		failOpenHook(isAgy, &entry, stdout, stderr, err)
 		return
@@ -149,7 +153,7 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 	}
 }
 
-func fetchSessionContext(ctx context.Context, s *store, activeScopes []string, statePath string, maxRunes int) (string, error) {
+func fetchSessionContext(ctx context.Context, s *store, activeScopes, excludedScopes []string, statePath string, maxRunes int) (string, error) {
 	candidates, err := s.fetchCandidates(ctx, activeScopes)
 	if err != nil {
 		return "", err
@@ -158,6 +162,7 @@ func fetchSessionContext(ctx context.Context, s *store, activeScopes []string, s
 	if err != nil {
 		return "", err
 	}
+	allScopes = filterExcludedScopes(allScopes, excludedScopes)
 	merged := Merge(candidates, activeScopes)
 	return formatSessionContext(activeScopes, statePath, merged, allScopes, maxRunes), nil
 }

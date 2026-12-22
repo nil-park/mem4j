@@ -4,10 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
-	"runtime"
-	"slices"
 	"strings"
 	"unicode"
 )
@@ -89,62 +86,6 @@ func loadHookConfig(path string) (hookConfig, error) {
 		return hookConfig{}, fmt.Errorf("parse hook config %s: %w", path, err)
 	}
 	return cfg, nil
-}
-
-func resolveConfiguredScopes(cfg hookConfig, workDirs []string) []string {
-	scopes := make([]string, 0, len(cfg.Scopes))
-	for _, s := range cfg.Scopes {
-		if n := normalizeText(s); n != "" {
-			scopes = append(scopes, n)
-		}
-	}
-	normDirs := make([]string, 0, len(workDirs))
-	for _, d := range workDirs {
-		if nd := normalizeDirPath(d); nd != "" {
-			normDirs = append(normDirs, nd)
-		}
-	}
-	for wsPath, wsScopes := range cfg.Workspaces {
-		normWS := normalizeDirPath(wsPath)
-		if normWS == "" {
-			continue
-		}
-		if matchesWorkspace(normWS, normDirs) {
-			for _, s := range wsScopes {
-				if n := normalizeText(s); n != "" {
-					scopes = append(scopes, n)
-				}
-			}
-		}
-	}
-	out := dedup(scopes)
-	slices.Sort(out)
-	return out
-}
-
-func matchesWorkspace(normWS string, normDirs []string) bool {
-	prefix := normWS + "/"
-	for _, dir := range normDirs {
-		if dir == normWS || strings.HasPrefix(dir, prefix) {
-			return true
-		}
-	}
-	return false
-}
-
-func normalizeDirPath(p string) string {
-	trimmed := strings.TrimSpace(p)
-	if trimmed == "" {
-		return ""
-	}
-	cleaned := path.Clean(strings.ReplaceAll(trimmed, "\\", "/"))
-	if cleaned != "/" {
-		cleaned = strings.TrimRight(cleaned, "/")
-	}
-	if runtime.GOOS == "windows" {
-		cleaned = strings.ToLower(cleaned)
-	}
-	return normalizeText(cleaned)
 }
 
 func shouldRecallPrompt(prompt string) bool {

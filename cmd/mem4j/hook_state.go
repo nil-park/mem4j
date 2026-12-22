@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 )
@@ -23,6 +22,7 @@ type turnState struct {
 
 type sessionState struct {
 	Scopes              []string  `json:"scopes,omitempty"`
+	ExcludedScopes      []string  `json:"excludedScopes,omitempty"`
 	Model               string    `json:"model,omitempty"`
 	InjectedKeys        []string  `json:"injectedKeys,omitempty"`
 	Turn                turnState `json:"turn,omitzero"`
@@ -30,6 +30,15 @@ type sessionState struct {
 	SessionEnded        bool      `json:"sessionEnded,omitempty"`
 	LastTurnKey         string    `json:"lastTurnKey,omitempty"`
 	LastCheckpointCount int       `json:"lastCheckpointCount,omitempty"`
+}
+
+func (st *sessionState) applyConfiguredScopes(add, excluded []string) {
+	st.Scopes = mergeScopeSlices(st.Scopes, add)
+	st.ExcludedScopes = excluded
+}
+
+func (st sessionState) activeScopes(extra []string) []string {
+	return excludeScopeSlices(mergeScopeSlices(st.Scopes, extra), st.ExcludedScopes)
 }
 
 func resolveSessionStatePath(isAgy bool, sessionDir, sessionID, stateDirOverride string) (string, error) {
@@ -85,6 +94,7 @@ func loadSessionState(path string) (sessionState, error) {
 		return sessionState{}, err
 	}
 	st.Scopes = mergeScopeSlices(st.Scopes, nil)
+	st.ExcludedScopes = mergeScopeSlices(st.ExcludedScopes, nil)
 	return st, nil
 }
 
@@ -95,6 +105,7 @@ func saveSessionState(path string, st sessionState) error {
 		return nil
 	}
 	st.Scopes = mergeScopeSlices(st.Scopes, nil)
+	st.ExcludedScopes = mergeScopeSlices(st.ExcludedScopes, nil)
 	return writeJSONFileAtomic(path, ".mem4j-state-*.tmp", st)
 }
 
@@ -149,18 +160,4 @@ func renameWithRetry(src, dst string) error {
 		}
 	}
 	return err
-}
-
-func mergeScopeSlices(a, b []string) []string {
-	merged := make([]string, 0, len(a)+len(b))
-	for _, list := range [][]string{a, b} {
-		for _, s := range list {
-			if n := normalizeText(s); n != "" {
-				merged = append(merged, n)
-			}
-		}
-	}
-	out := dedup(merged)
-	slices.Sort(out)
-	return out
 }

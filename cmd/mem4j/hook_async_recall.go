@@ -90,7 +90,7 @@ func planAsyncQueueDrain(entries []asyncRecallResult, st sessionState) asyncDrai
 		}
 		out.blocks = append(out.blocks, asyncDeliveredBlock{
 			query:  res.Query,
-			scopes: st.Scopes,
+			scopes: st.activeScopes(nil),
 			keptR:  keptR,
 			keptS:  keptS,
 			keptE:  keptE,
