@@ -25,7 +25,7 @@ type sessionState struct {
 	ExcludedScopes      []string  `json:"excludedScopes,omitempty"`
 	EntityFilter        bool      `json:"entityFilter,omitempty"`
 	DefaultEntities     []string  `json:"defaultEntities,omitempty"`
-	AddedEntities       []string  `json:"addedEntities,omitempty"`
+	KnownEntities       []string  `json:"knownEntities,omitempty"`
 	Model               string    `json:"model,omitempty"`
 	InjectedKeys        []string  `json:"injectedKeys,omitempty"`
 	Turn                turnState `json:"turn,omitzero"`
@@ -56,7 +56,7 @@ func (st sessionState) entityState() sessionEntityState {
 	return sessionEntityState{
 		enabled:  true,
 		defaults: st.DefaultEntities,
-		active:   mergeEntitySlices(st.DefaultEntities, st.AddedEntities),
+		active:   st.DefaultEntities,
 	}
 }
 
@@ -115,7 +115,7 @@ func loadSessionState(path string) (sessionState, error) {
 	st.Scopes = mergeScopeSlices(st.Scopes, nil)
 	st.ExcludedScopes = mergeScopeSlices(st.ExcludedScopes, nil)
 	st.DefaultEntities = mergeEntitySlices(st.DefaultEntities, nil)
-	st.AddedEntities = mergeEntitySlices(st.AddedEntities, nil)
+	st.KnownEntities = mergeEntitySlices(st.KnownEntities, nil)
 	return st, nil
 }
 
@@ -128,7 +128,7 @@ func saveSessionState(path string, st sessionState) error {
 	st.Scopes = mergeScopeSlices(st.Scopes, nil)
 	st.ExcludedScopes = mergeScopeSlices(st.ExcludedScopes, nil)
 	st.DefaultEntities = mergeEntitySlices(st.DefaultEntities, nil)
-	st.AddedEntities = mergeEntitySlices(st.AddedEntities, nil)
+	st.KnownEntities = mergeEntitySlices(st.KnownEntities, nil)
 	return writeJSONFileAtomic(path, ".mem4j-state-*.tmp", st)
 }
 

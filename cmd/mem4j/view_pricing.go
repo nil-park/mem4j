@@ -55,8 +55,9 @@ var (
 	priceHaiku55Large = modelPrice{
 		InputPerM: 0.50, CacheWrite5mPerM: 0.625, CacheWrite1hPerM: 1.00, CacheReadPerM: 0.05, OutputPerM: 2.50,
 	}
-	priceGemini4Neon  = modelPrice{InputPerM: 3, CacheReadPerM: 0.15, OutputPerM: 15}
-	priceGeminiHelium = modelPrice{InputPerM: 1.50, CacheReadPerM: 0.075, OutputPerM: 7.50}
+	priceGemini4Neon     = modelPrice{InputPerM: 3, CacheReadPerM: 0.15, OutputPerM: 15}
+	priceGeminiHelium    = modelPrice{InputPerM: 1.50, CacheReadPerM: 0.075, OutputPerM: 7.50}
+	priceGeminiDecision2 = modelPrice{InputPerM: decisionInputPerM}
 )
 
 // openaiTieredPrices holds the short and long context rates of an OpenAI
@@ -108,6 +109,8 @@ func lookupModelPrice(model string, promptTokens int, forceOver100K bool) (model
 		return priceGemini4Neon, true
 	case m == "gemini-helium" || strings.HasPrefix(m, "gemini-helium-"):
 		return priceGeminiHelium, true
+	case m == decisionModel:
+		return priceGeminiDecision2, true
 	}
 	if tiers, ok := openaiModelPrices[m]; ok {
 		if promptTokens > openaiLongContextThreshold {

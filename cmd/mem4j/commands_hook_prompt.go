@@ -149,7 +149,7 @@ func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, en
 	var sessionMsg, promptMsg string
 	if needReload && len(activeScopes) > 0 {
 		var missingEntities []string
-		sessionMsg, missingEntities, err = fetchSessionContext(ctx, s, activeScopes, st.ExcludedScopes, entityState, statePath, 0)
+		sessionMsg, missingEntities, _, _, err = fetchSessionContext(ctx, s, activeScopes, st.ExcludedScopes, entityState, statePath, 0, true, entityState.enabled)
 		if err != nil {
 			failOpenHook(true, entry, stdout, stderr, err)
 			return

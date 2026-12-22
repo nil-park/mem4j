@@ -14,6 +14,8 @@
   --cost-warn: #9a6700;
   --cost-high: #cf222e;
   --badge-main-color: #0969da;
+  --badge-query-color: #0e7490;
+  --badge-decision-color: #6639ba;
   --badge-judge-color: #8250df;
   --badge-augment-color: #1a7f37;
   --badge-distill-color: #bc4c00;
@@ -243,7 +245,7 @@ body {
 
 .item-row {
   display: grid;
-  grid-template-columns: 148px 96px 76px minmax(0, 1fr) auto;
+  grid-template-columns: 148px 108px 76px minmax(0, 1fr) auto;
   align-items: baseline;
   gap: 16px;
   padding: 9px 22px;
@@ -280,6 +282,16 @@ body {
 .badge-hook {
   background: #eaeef2;
   color: #424a53;
+}
+
+.badge-query {
+  background: #e0f7fa;
+  color: var(--badge-query-color);
+}
+
+.badge-decision {
+  background: #f2eaff;
+  color: var(--badge-decision-color);
 }
 
 .badge-judge {
@@ -332,6 +344,14 @@ body {
 
 .item-cost.cost-main {
   color: var(--badge-main-color);
+}
+
+.item-cost.cost-query {
+  color: var(--badge-query-color);
+}
+
+.item-cost.cost-decision {
+  color: var(--badge-decision-color);
 }
 
 .item-cost.cost-judge {

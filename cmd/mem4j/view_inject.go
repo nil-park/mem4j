@@ -45,6 +45,9 @@ func injectedKeysForHook(hookEvent string, e hookLogEntry) []string {
 				add(k)
 			}
 		}
+		for _, k := range e.DecisionKept {
+			add(k)
+		}
 		for _, k := range e.JudgeKept {
 			add(k)
 		}

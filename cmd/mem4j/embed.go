@@ -22,6 +22,7 @@ const (
 	embeddingModel      = "gemini-embedding-2"
 	cloudPlatformScope  = "https://www.googleapis.com/auth/cloud-platform"
 	vertexEndpointFmt   = "https://aiplatform.googleapis.com/v1/projects/%s/locations/global/publishers/google/models/%s:embedContent"
+	vertexDecisionsFmt  = "https://aiplatform.googleapis.com/v1beta1/projects/%s/locations/global/decisions"
 	taskTypeDocument    = "RETRIEVAL_DOCUMENT"
 	taskTypeQuery       = "RETRIEVAL_QUERY"
 	embedHTTPTimeout    = 20 * time.Second
@@ -56,8 +57,9 @@ func generateShortID() (string, error) {
 }
 
 type vertexEmbedder struct {
-	endpoint string
-	client   *http.Client
+	endpoint         string
+	decisionEndpoint string
+	client           *http.Client
 }
 
 func newVertexEmbedder(ctx context.Context, credPath string) (*vertexEmbedder, error) {
@@ -88,8 +90,9 @@ func newVertexEmbedder(ctx context.Context, credPath string) (*vertexEmbedder, e
 	client := cfg.Client(ctx)
 	client.Timeout = embedHTTPTimeout
 	return &vertexEmbedder{
-		endpoint: fmt.Sprintf(vertexEndpointFmt, meta.ProjectID, embeddingModel),
-		client:   client,
+		endpoint:         fmt.Sprintf(vertexEndpointFmt, meta.ProjectID, embeddingModel),
+		decisionEndpoint: fmt.Sprintf(vertexDecisionsFmt, meta.ProjectID),
+		client:           client,
 	}, nil
 }
 

@@ -46,7 +46,6 @@ var actionHelpItems = map[string][]helpItem{
 	"entity": {
 		{"list", "List all entities with descriptions"},
 		{"recall", "Find entities by embedding similarity"},
-		{"use", "Add entities to a session state filter for statement and event recall"},
 		{"create", "Create an entity (or promote matching scope) with embedding"},
 		{"edit", "Rename an entity or update its description (re-embedded)"},
 		{"link", "Create a relationship between two entities"},
@@ -78,7 +77,7 @@ var actionHelpItems = map[string][]helpItem{
 	"hook": {
 		{"claude-session-start", "Inject active instructions and scope list on Claude Code SessionStart"},
 		{"claude-user-prompt", "Inject matching reminders, statements, and events on Claude Code UserPromptSubmit"},
-		{"claude-post-tool-use", "Record tool-call identifiers and deliver async recall results on Claude Code PostToolUse"},
+		{"claude-post-tool-use", "Record tool-call identifiers on Claude Code PostToolUse"},
 		{"claude-stop", "Record completed turn metadata and trigger gathering on Claude Code Stop"},
 		{"claude-pre-compact", "Trigger background gathering on Claude Code PreCompact"},
 		{"claude-session-end", "Mark session ended and trigger background gathering on Claude Code SessionEnd"},

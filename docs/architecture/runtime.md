@@ -7,16 +7,18 @@
 - 메인 세션: 사용자가 맡긴 작업을 수행하며 훅 주입으로 기억을 받는다.
   - 사용자가 요청할 때에만 `mem4j` CLI로 기억을 직접 조회하거나 수정한다.
   - 스스로 기억의 추가·수정을 제안하거나 묻지 않으며, 사용자에게 묻는 기억 관련 질문은 `Instruction` 확인뿐이다.
-- 판정 모델: 현재 프롬프트와 원문 검색 결과를 보고 무관한 기억을 제외하며 보강 검색 필요 여부를 판정하는 저티어 모델이다.
-- 보강 검색 워커: 메인 세션 트랜스크립트의 최근 3턴과 현재 프롬프트로 보강 검색 질의를 만든다.
+- `query` 단계 모델: 최근 3턴과 현재 프롬프트, 작업 디렉터리, 활성 스코프, 기본 `Entity`, 전체 `Entity` 이름을 보고 조회할 `Entity`와 검색어를 고른다.
+- `decision` 단계 모델: 모은 후보 전체를 한 번에 받아 각 기억의 유용성 점수를 반환한다.
 - 정제 워커: 메인 세션을 분기해 새 기억을 저장하고 기존 기억을 정정한다.
 
 ## 회상과 주입
 
 - 훅 주입이 기본 전달 경로다.
   - `SessionStart`에서 병합한 상시 지침(`Instruction`)과 전체 `Scope` 목록을 주입한다.
-  - `UserPromptSubmit`에서 원문 회상 결과를 판정 모델로 선별해 조건부 `Reminder`와 함께 주입한다.
-- 보강 검색이 필요하면 분리된 보강 검색 워커가 비동기로 실행되며, `PostToolUse`와 다음 프롬프트의 `UserPromptSubmit` 훅이 결과 큐를 소비해 주입한다.
+  - `UserPromptSubmit`에서 프롬프트 원문 검색과 `query` 단계를 병렬 실행하고, 후보를 합쳐 `decision` 단계로 선별한 뒤 조건부 `Reminder`와 함께 동기로 주입한다.
+- `query` 단계가 `Entity`와 검색어를 모두 빈 배열로 반환해도 기본 `Entity`가 있으면 거기에 연결된 기억을 판별한다.
+  - 기본 `Entity`도 없을 때에만 `Statement`와 `Event` 조회와 `decision` 단계를 건너뛴다.
+- `Reminder`는 원문 의미 검색 결과를 `decision` 단계 없이 주입한다.
 - 의미 검색은 `Entity`, `Reminder`, `Statement`, `Event`의 `description` 임베딩 코사인 유사도로 수행한다.
 - 직접 경로는 CLI 탐색 명령과 읽기 전용 Cypher 쿼리로 제공하며, 사용자가 요청할 때 메인 세션이 사용한다.
 
@@ -52,13 +54,16 @@
     - `-`로 시작하는 스코프 이름은 `scope create`와 `instruction recall -scope`에서 거부한다.
     - `default.scopes`를 먼저 적용하고, 같은 배열에서는 적힌 순서대로 적용한다.
     - 작업 디렉터리가 여럿이면 하나에서라도 제외된 스코프는 세션 전체에서 제외한다.
-  - `entities`: `Statement`와 `Event` 회상 대상을 제한할 기본 `Entity` 목록
-    - `entities` 키가 없거나 `null`인 항목은 `Entity` 제한을 적용하지 않으며 경로 매칭에서도 제외한다.
-    - 값이 빈 배열(`[]`)이거나 공백 항목뿐이면 제한을 켜되 추가하는 이름은 없다.
+  - `entities`: 하네스마다 역할이 다른 기본 `Entity` 목록
+    - Claude Code에서는 항상 후보에 포함하는 기본 목록이며, 의미 검색은 항상 전체 기억을 대상으로 한다.
+      - `entities` 키가 없거나 `[]`이면 기본 목록이 없는 상태로 처리한다.
+    - `agy`에서는 `Statement`와 `Event` 의미 검색 대상을 제한하는 목록이다.
+      - `entities` 키가 없거나 `null`인 항목은 `Entity` 제한을 적용하지 않으며 경로 매칭에서도 제외한다.
+      - 값이 빈 배열(`[]`)이거나 공백 항목뿐이면 제한을 켜되 추가하는 이름은 없다.
+      - `default.entities`가 없고 작업 디렉터리가 여럿일 때 하나라도 매칭되지 않으면 세션 전체를 전체 검색으로 유지한다.
     - `default.entities`가 있으면 모든 디렉터리에 적용한다.
-      - 등록하지 않은 디렉터리와 작업 디렉터리를 알 수 없는 경우에도 `default.entities`로 제한한다.
+      - 등록하지 않은 디렉터리와 작업 디렉터리를 알 수 없는 경우에도 `default.entities`를 적용한다.
       - 경로별 `entities` 목록은 `default.entities`에 합집합으로 더한다.
-    - `default.entities`가 없고 작업 디렉터리가 여럿일 때 하나라도 매칭되지 않으면 세션 전체를 전체 검색으로 유지한다.
     - `-` 빼기 접두 연산자는 지원하지 않는다.
 - 세션별 활성 스코프는 세션 전용 상태 파일에 유지한다.
   - Claude Code는 `<scratchpad_dir>/mem4j-state.json`을 사용한다.
@@ -74,22 +79,17 @@
   - `mem4j instruction recall -state <경로> -scope <이름>` 호출 시 제외 스코프는 저장하지 않는다.
     - 제외한 스코프는 표준 오류로 알리고 나머지 스코프만 누적한다.
   - `-state` 없이 `mem4j instruction recall -scope <이름>`을 호출하면 제외 목록과 무관하게 조회한다.
-  - 프롬프트 시점 훅은 활성 스코프로 `Reminder`를 조회한다.
-    - 같은 쿼리 임베딩으로 관련 `Statement`와 `Event`도 함께 조회해 주입한다.
-  - 상태 파일은 기본 `Entity` 제한 여부(`entityFilter`), 설정 기본 목록(`defaultEntities`), 세션 중 추가 목록(`addedEntities`)을 따로 저장한다.
-    - `entityFilter`가 거짓이면 `addedEntities`에 값이 있어도 전체 `Statement`와 `Event`를 검색한다.
-    - `entityFilter`가 참이면 `defaultEntities`와 `addedEntities`의 합집합 중 하나라도 연결된 항목을 검색한다(OR).
-    - `entityFilter`가 참이고 유효 목록이 비어 있으면 `Statement`와 `Event` 조회를 건너뛴다.
-    - 훅은 설정을 정상적으로 읽으면 `entityFilter`와 `defaultEntities`를 현재 디렉터리 결과로 교체하고 `addedEntities`는 유지한다.
+  - `agy`의 프롬프트 시점 훅은 활성 스코프로 `Reminder`를 조회하고, 같은 쿼리 임베딩으로 관련 `Statement`와 `Event`도 함께 조회해 주입한다.
+  - Claude Code의 프롬프트 시점 훅은 원문 의미 검색과 `query` 단계를 병렬 실행하고, `decision` 단계를 거쳐 주입한다.
+  - 상태 파일은 기본 `Entity` 제한 여부(`entityFilter`)와 설정 기본 목록(`defaultEntities`)을 함께 저장한다.
+    - `agy`에서 `entityFilter`가 거짓이면 전체 `Statement`와 `Event`를 검색하고, 참이면 `defaultEntities`에 연결된 항목만 검색한다(OR).
+    - `agy`에서 `entityFilter`가 참이고 유효 목록이 비어 있으면 `Statement`와 `Event` 조회를 건너뛴다.
+    - Claude Code는 `defaultEntities`를 항상 후보 목록에 포함하며 의미 검색을 제한하지 않는다.
+    - 훅은 설정을 정상적으로 읽으면 `entityFilter`와 `defaultEntities`를 현재 디렉터리 결과로 교체한다.
     - 프롬프트 시점에 설정을 읽지 못하면 기존 `entityFilter`와 `defaultEntities`를 유지한다.
-    - `entityFilter`가 참일 때에만 `SessionStart`(및 `agy` 컴팩션 재주입)가 그래프에서 전체 `Entity` 이름을 조회해 오타를 확인하고 안내 절을 출력한다.
-      - 설정 기본 목록 가운데 그래프에 없는 이름은 훅 로그(`missingEntities`), 표준 오류, `SessionStart` 주입 본문에 함께 알린다.
-      - `defaultEntities`가 비어 있지 않으면 새 기억(`Statement`, `Event`)을 해당하는 기본 `Entity` 하나 이상에도 함께 연결하라는 규칙을 넣는다.
-    - 에이전트는 작업이 다른 `Entity`와 관련될 때 사용자 요청 없이도 `mem4j entity use -state <경로> -name <Entity>`로 세션 목록을 확장할 수 있다.
-      - `instruction recall -state -scope`와 같은 예외이며, 그래프에 없는 이름이 하나라도 있으면 상태 파일을 바꾸지 않고 오류로 종료한다.
-      - 성공하면 즉시 조회에 쓸 `mem4j statement recall`과 `mem4j event recall` 명령을 안내한다.
-    - 보강 검색 워커는 작업 파일로 전달받은 `entityFilter`와 `activeEntities` 스냅숏으로 회상한다.
-    - Codex는 `SessionStart`에서 상태 저장, 오타 확인, 안내 절 출력(제한 세션 한정)과 `entity use` 실행만 적용된다.
+    - 설정 기본 목록 가운데 그래프에 없는 이름은 훅 로그(`missingEntities`), 표준 오류, `SessionStart` 주입 본문에 함께 알린다.
+    - `defaultEntities`가 비어 있지 않으면 새 기억(`Statement`, `Event`)을 해당하는 기본 `Entity` 하나 이상에도 함께 연결하라는 규칙을 `SessionStart`에 넣는다.
+    - Codex는 `SessionStart`에서 상태 저장, 오타 확인, 안내 절 출력만 적용된다.
 - 프롬프트 시점 훅은 최소 길이 기준을 통과한 입력에만 임베딩과 그래프 조회를 실행한다.
   - 한글을 포함한 입력은 공백과 끝 문장부호를 제외하고 4자 이상일 때 통과한다.
   - 한글이 없는 입력은 공백 기준 2단어 이상일 때 통과한다.
@@ -102,7 +102,6 @@
   - 메인 세션과 같은 모델로 분기하며, 메인 세션이 고티어 모델일 때에만 실행한다.
     - 고티어 모델: Claude Code에서 Opus 이상, `agy`에서 Gemini 4 Neon 이상
   - `PreCompact`와 `SessionEnd` 시점에 비동기로 실행한다.
-- 보강 검색 워커는 메인 세션 트랜스크립트의 최근 3턴을 읽어 `haiku` 모델로 독립 호출한다.
 
 ## 턴 기록
 

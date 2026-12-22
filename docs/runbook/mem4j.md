@@ -52,12 +52,11 @@ mem4j graph query -cypher "MATCH (i:Instruction)-[:APPLIES_IN]->(:Scope {name: '
 
 ## CLI로 백데이터 조회와 탐색
 
-### 엔티티 목록, 의미 검색, 이웃 탐색, 세션 확장
+### 엔티티 목록, 의미 검색, 이웃 탐색
 
 ```bash
 mem4j entity list
 mem4j entity recall -query "루꼴라 앱"
-mem4j entity use -state "<세션 상태 파일 경로>" -name "Google Cloud TTS"
 mem4j entity neighbors -name "~/.config/mem4j/.secrets/gcp.json" -depth 2
 ```
 
@@ -102,7 +101,7 @@ Codex CLI의 `/hooks`에서 명령을 검토하고 신뢰한 뒤 새 세션을 �
 
 - 훅은 `~/.config/mem4j/config.json`에서 기본 설정과 디렉터리별 `scopes`, `entities` 매핑을 읽는다.
   - 특정 디렉터리에서 기본 스코프를 빼려면 이름 앞에 `-`를 붙인다.
-  - `entities`를 지정한 항목만 `Statement`와 `Event` 검색 대상을 제한한다.
+  - `entities`는 Claude Code에서 항상 후보에 포함하는 기본 목록이며, `agy`에서 `Statement`와 `Event` 검색 대상을 제한하는 목록이다.
   - 세부 규칙은 [실행 구조 문서](../architecture/runtime.md#훅-연동과-로컬-설정)를 따른다.
 
 ```json

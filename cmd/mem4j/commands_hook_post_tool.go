@@ -78,8 +78,7 @@ func runPostToolUseHook(configPath, logPath, stateDir string, stdin io.Reader, s
 		entry.Turn = st.Turn.Index
 	}
 
-	delivered := deliverAsyncRecall(statePath, &entry, stdout, stderr)
-	if len(identifiers) == 0 && !delivered && entry.Status == "ok" {
+	if len(identifiers) == 0 && entry.Status == "ok" {
 		entry.Status = "skipped"
 		entry.Reason = "no_identifiers"
 	}

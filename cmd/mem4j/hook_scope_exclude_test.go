@@ -389,21 +389,13 @@ func TestSessionStartLockFallbackAppliesExcludedScopes(t *testing.T) {
 	}
 }
 
-func TestFilterExcludedScopesAndAsyncDrainScopes(t *testing.T) {
+func TestFilterExcludedScopes(t *testing.T) {
 	got := filterExcludedScopes(
 		[]Scope{{Name: "박광석"}, {Name: "문서 작성"}},
 		[]string{"박광석"},
 	)
 	if len(got) != 1 || got[0].Name != "문서 작성" {
 		t.Fatalf("filterExcludedScopes = %+v", got)
-	}
-
-	out := planAsyncQueueDrain(
-		[]asyncRecallResult{{Turn: 2, Query: "q", Statements: []Statement{{Key: "s1", Body: "b"}}}},
-		sessionState{Scopes: []string{"박광석", "kwang@NilPark-A520M-K"}, ExcludedScopes: []string{"박광석"}, Turn: turnState{Index: 2}},
-	)
-	if len(out.blocks) != 1 || !slices.Equal(out.blocks[0].scopes, []string{"kwang@NilPark-A520M-K"}) {
-		t.Fatalf("async drain scopes = %+v", out.blocks)
 	}
 }
 

@@ -132,7 +132,11 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 		}
 		entry.ActiveScopes = activeScopes
 	}
-	recordEntityFilterLog(&entry, entityState)
+	if isAgy {
+		recordEntityFilterLog(&entry, entityState)
+	} else if len(entityState.defaults) > 0 {
+		entry.ActiveEntities = entityState.defaults
+	}
 	if opts.stateDir == "" {
 		pruneStaleStateFiles("", statePath, stateRetention, start)
 	}
@@ -147,13 +151,22 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 	defer closeStore()
 
 	maxRunes := 0
+	fetchAllEntities := entityState.enabled
 	if action == "claude-session-start" {
 		maxRunes = claudeSessionSoftLimit
+		fetchAllEntities = true
 	}
-	text, missingEntities, err := fetchSessionContext(ctx, s, activeScopes, excludedScopes, entityState, statePath, maxRunes)
+	text, missingEntities, entityNames, cacheErr, err := fetchSessionContext(ctx, s, activeScopes, excludedScopes, entityState, statePath, maxRunes, isAgy, fetchAllEntities)
 	if err != nil {
 		emitSessionStartFailure(isAgy, &entry, stdout, stderr, err, warning)
 		return
+	}
+	if cacheErr != nil {
+		appendEntryError(&entry, fmt.Errorf("cache known entities: %w", cacheErr))
+		fmt.Fprintln(stderr, "mem4j hook:", cacheErr)
+	}
+	if action == "claude-session-start" && entityNames != nil {
+		persistKnownEntities(statePath, entityNames, &entry, stderr)
 	}
 	recordMissingEntities(&entry, stderr, missingEntities)
 	if isAgy {
@@ -168,26 +181,53 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 	}
 }
 
-func fetchSessionContext(ctx context.Context, s *store, activeScopes, excludedScopes []string, entityState sessionEntityState, statePath string, maxRunes int) (string, []string, error) {
+func resolveSessionEntities(ctx context.Context, entityState sessionEntityState, fetchAll bool, listFn func(context.Context) ([]Entity, error)) (sessionEntityContext, []string, error, error) {
+	if !entityState.enabled && !fetchAll {
+		return sessionEntityContext{}, nil, nil, nil
+	}
+	allEntities, err := listFn(ctx)
+	if err != nil {
+		if entityState.enabled {
+			return sessionEntityContext{}, nil, err, nil
+		}
+		return sessionEntityContext{}, nil, nil, err
+	}
+	fullCtx := buildSessionEntityContext(entityState, allEntities)
+	names := fullCtx.allNames
+	if names == nil {
+		names = []string{}
+	}
+	if entityState.enabled {
+		return fullCtx, names, nil, nil
+	}
+	return sessionEntityContext{}, names, nil, nil
+}
+
+func persistKnownEntities(statePath string, entityNames []string, entry *hookLogEntry, stderr io.Writer) {
+	if err := updateSessionState(statePath, func(st *sessionState) {
+		st.KnownEntities = entityNames
+	}); err != nil {
+		appendEntryError(entry, fmt.Errorf("save known entities: %w", err))
+		fmt.Fprintln(stderr, "mem4j hook:", err)
+	}
+}
+
+func fetchSessionContext(ctx context.Context, s *store, activeScopes, excludedScopes []string, entityState sessionEntityState, statePath string, maxRunes int, isAgy, fetchAllEntities bool) (string, []string, []string, error, error) {
 	candidates, err := s.fetchCandidates(ctx, activeScopes)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, nil, err
 	}
 	allScopes, err := s.listScopes(ctx)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, nil, err
 	}
 	allScopes = filterExcludedScopes(allScopes, excludedScopes)
-	var entityCtx sessionEntityContext
-	if entityState.enabled {
-		allEntities, err := s.listEntities(ctx)
-		if err != nil {
-			return "", nil, err
-		}
-		entityCtx = buildSessionEntityContext(entityState, allEntities)
+	entityCtx, entityNames, fatalErr, cacheErr := resolveSessionEntities(ctx, entityState, fetchAllEntities, s.listEntities)
+	if fatalErr != nil {
+		return "", nil, nil, nil, fatalErr
 	}
 	merged := Merge(candidates, activeScopes)
-	return formatSessionContext(activeScopes, statePath, merged, allScopes, entityCtx, maxRunes), entityCtx.missing, nil
+	return formatSessionContext(activeScopes, statePath, merged, allScopes, entityCtx, maxRunes, isAgy), entityCtx.missing, entityNames, cacheErr, nil
 }
 
 func decodeSessionStartInput(action string, stdin io.Reader) (sessionStartInput, error) {

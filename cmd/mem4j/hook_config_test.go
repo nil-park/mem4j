@@ -251,11 +251,11 @@ func TestHookProjectDirSelection(t *testing.T) {
 	t.Run("claude uses CLAUDE_PROJECT_DIR over subdir cwd", func(t *testing.T) {
 		t.Setenv("CLAUDE_PROJECT_DIR", "C:/Git/repo-a")
 		eStart := runHook("claude-session-start", "c-env-start", `{"session_id":"c-env-start","cwd":"C:/Git/repo-a/sub","source":"startup"}`)
-		if !slices.Equal(eStart.ActiveScopes, []string{"repo-a", "user-a"}) || !eStart.EntityFilter || !slices.Equal(eStart.ActiveEntities, []string{"entity-a"}) {
+		if !slices.Equal(eStart.ActiveScopes, []string{"repo-a", "user-a"}) || eStart.EntityFilter || !slices.Equal(eStart.ActiveEntities, []string{"entity-a"}) {
 			t.Fatalf("claude-session-start log = %+v", eStart)
 		}
 		ePrompt := runHook("claude-user-prompt", "c-env-prompt", `{"session_id":"c-env-prompt","cwd":"C:/Git/repo-a/sub","prompt":"응"}`)
-		if !slices.Equal(ePrompt.ActiveScopes, []string{"repo-a", "user-a"}) || !ePrompt.EntityFilter || !slices.Equal(ePrompt.ActiveEntities, []string{"entity-a"}) {
+		if !slices.Equal(ePrompt.ActiveScopes, []string{"repo-a", "user-a"}) || ePrompt.EntityFilter || !slices.Equal(ePrompt.ActiveEntities, []string{"entity-a"}) {
 			t.Fatalf("claude-user-prompt log = %+v", ePrompt)
 		}
 	})
@@ -263,7 +263,7 @@ func TestHookProjectDirSelection(t *testing.T) {
 	t.Run("claude falls back to cwd when CLAUDE_PROJECT_DIR is unset", func(t *testing.T) {
 		t.Setenv("CLAUDE_PROJECT_DIR", "")
 		eExact := runHook("claude-user-prompt", "c-cwd-exact", `{"session_id":"c-cwd-exact","cwd":"C:/Git/repo-a","prompt":"응"}`)
-		if !slices.Equal(eExact.ActiveScopes, []string{"repo-a", "user-a"}) || !eExact.EntityFilter || !slices.Equal(eExact.ActiveEntities, []string{"entity-a"}) {
+		if !slices.Equal(eExact.ActiveScopes, []string{"repo-a", "user-a"}) || eExact.EntityFilter || !slices.Equal(eExact.ActiveEntities, []string{"entity-a"}) {
 			t.Fatalf("exact cwd log = %+v", eExact)
 		}
 		eSub := runHook("claude-user-prompt", "c-cwd-sub", `{"session_id":"c-cwd-sub","cwd":"C:/Git/repo-a/sub","prompt":"응"}`)

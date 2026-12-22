@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -150,36 +149,32 @@ func formatEntityFlags(names []string) string {
 	return strings.Join(parts, " ")
 }
 
-func formatSessionEntitySection(ctx sessionEntityContext, statePath string, omitNames bool) string {
+func formatSessionEntitySection(ctx sessionEntityContext, isAgy bool) string {
 	if !ctx.enabled {
 		return ""
 	}
+	if !isAgy && len(ctx.defaults) == 0 && len(ctx.missing) == 0 {
+		return ""
+	}
 	var b strings.Builder
-	b.WriteString("### 활성 Entity 필터\n\n")
-	if len(ctx.active) > 0 {
-		fmt.Fprintf(&b, "이 세션에는 다음 Entity에 연결된 Statement와 Event만 자동으로 주입한다: %s\n", strings.Join(ctx.active, ", "))
+	if isAgy {
+		b.WriteString("### 활성 Entity 필터\n\n")
+		if len(ctx.active) > 0 {
+			fmt.Fprintf(&b, "이 세션에는 다음 Entity에 연결된 Statement와 Event만 자동으로 주입한다: %s\n", strings.Join(ctx.active, ", "))
+		} else {
+			b.WriteString("이 세션에는 자동으로 주입할 Statement와 Event가 없다.\n")
+		}
 	} else {
-		b.WriteString("이 세션에는 자동으로 주입할 Statement와 Event가 없다.\n")
+		b.WriteString("### 기본 Entity\n\n")
+		if len(ctx.defaults) > 0 {
+			fmt.Fprintf(&b, "이 세션의 기본 Entity: %s\n", strings.Join(ctx.defaults, ", "))
+		}
 	}
 	if len(ctx.missing) > 0 {
 		fmt.Fprintf(&b, "설정된 기본 Entity 중 그래프에 없는 이름: %s (오타 여부를 확인한다)\n", strings.Join(ctx.missing, ", "))
 	}
-	target := "아래 Entity"
-	if omitNames || len(ctx.allNames) == 0 {
-		target = "다른 Entity"
-	}
-	if statePath != "" {
-		fmt.Fprintf(&b, "작업이 %s와 관련되면 사용자에게 묻지 말고 먼저 추가한다: `mem4j entity use -state %q -name \"<Entity>\"`\n", target, filepath.ToSlash(statePath))
-	} else {
-		fmt.Fprintf(&b, "작업이 %s와 관련되면 `mem4j statement recall -entity \"<Entity>\" -query \"<질의>\"` 또는 `mem4j event recall -entity \"<Entity>\" -query \"<질의>\"`로 조회한다.\n", target)
-	}
 	if len(ctx.defaults) > 0 {
 		fmt.Fprintf(&b, "새 기억(Statement, Event)이 이 디렉터리의 작업에 관한 것이면, 다른 Entity에 연결하더라도 해당하는 기본 Entity(%s) 하나 이상에 함께 연결한다.\n", strings.Join(ctx.defaults, ", "))
-	}
-	if omitNames {
-		b.WriteString("등록된 전체 Entity 목록이 컨텍스트 길이 제한을 넘어 생략되었다. `mem4j entity list` 또는 `mem4j entity recall -query \"<질의>\"`로 조회한다.\n")
-	} else if len(ctx.allNames) > 0 {
-		fmt.Fprintf(&b, "등록된 전체 Entity: %s\n", strings.Join(ctx.allNames, ", "))
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

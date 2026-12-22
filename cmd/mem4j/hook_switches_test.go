@@ -261,52 +261,10 @@ func TestPerDirectoryAutoMemorySwitch(t *testing.T) {
 		})
 	}
 
-	// Workers honor WorkDirs stored in job files, including runAugmentWorkerHook and buildGatherJob.
+	// Workers honor WorkDirs stored in job files via buildGatherJob.
 	builtGather := buildGatherJob("session-end", claudeLifecycleInput{SessionID: "s-g", TranscriptPath: "t.jsonl"}, []string{"C:/Git/disabled"}, "st.json", 4, "opus", cfgPath, "l", "sd", "td")
 	if builtGather.WorkDirs == nil || len(builtGather.WorkDirs) != 1 || builtGather.WorkDirs[0] != "C:/Git/disabled" {
 		t.Fatalf("buildGatherJob lost WorkDirs: %+v", builtGather)
-	}
-	augJobPath := filepath.Join(dir, "aug-disabled.json")
-	augLogPath := filepath.Join(dir, "aug-hook.log")
-	if err := saveAugmentJob(augJobPath, augmentJob{
-		SessionID:      "s-aw-off",
-		StatePath:      filepath.Join(dir, "state.json"),
-		TranscriptPath: filepath.Join(dir, "missing-transcript.jsonl"),
-		WorkDirs:       []string{"C:/Git/disabled"},
-		Prompt:         "question",
-		TurnIndex:      2,
-		ConfigPath:     cfgPath,
-		LogPath:        augLogPath,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	var augStderr bytes.Buffer
-	runAugmentWorkerHook(augJobPath, &augStderr)
-	augOffEntry := readLastJSONLog(t, filepath.Join(dir, "logs", "s-aw-off.jsonl"))
-	if augOffEntry.Status != "skipped" || augOffEntry.Reason != "memory_disabled" {
-		t.Fatalf("runAugmentWorkerHook disabled dir = %+v", augOffEntry)
-	}
-
-	if err := os.WriteFile(cfgPath, []byte(cfgOffDefault), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	augOnJobPath := filepath.Join(dir, "aug-enabled.json")
-	if err := saveAugmentJob(augOnJobPath, augmentJob{
-		SessionID:      "s-aw-on",
-		StatePath:      filepath.Join(dir, "state.json"),
-		TranscriptPath: filepath.Join(dir, "missing-transcript.jsonl"),
-		WorkDirs:       []string{"C:/Git/enabled"},
-		Prompt:         "question",
-		TurnIndex:      2,
-		ConfigPath:     cfgPath,
-		LogPath:        augLogPath,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	runAugmentWorkerHook(augOnJobPath, &augStderr)
-	augOnEntry := readLastJSONLog(t, filepath.Join(dir, "logs", "s-aw-on.jsonl"))
-	if augOnEntry.Reason == "memory_disabled" {
-		t.Fatalf("runAugmentWorkerHook enabled override unexpectedly disabled: %+v", augOnEntry)
 	}
 
 	if err := os.WriteFile(cfgPath, []byte(cfgOnDefault), 0o600); err != nil {

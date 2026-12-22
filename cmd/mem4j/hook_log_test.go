@@ -17,10 +17,11 @@ func TestHookLogRoutingAndSanitization(t *testing.T) {
 
 	appendHookLog(sharedPath, "", hookLogEntry{Event: "claude-user-prompt", Status: "error", Error: "decode stdin"})
 	appendHookLog(sharedPath, "sess-1", hookLogEntry{
-		Event:      "claude-user-prompt",
-		Turn:       2,
-		Status:     "ok",
-		JudgeModel: claudecli.JudgeModel,
+		Event:         "claude-user-prompt",
+		Turn:          2,
+		Status:        "ok",
+		QueryModel:    claudecli.QueryModel,
+		DecisionModel: decisionModel,
 	})
 	rawID := "../evil/sess:99"
 	appendHookLog(sharedPath, rawID, hookLogEntry{Event: "claude-stop", Turn: 4, Status: "ok"})
@@ -41,7 +42,7 @@ func TestHookLogRoutingAndSanitization(t *testing.T) {
 	if err := json.Unmarshal(bytes.TrimSpace(sessRaw), &entry); err != nil {
 		t.Fatalf("unmarshal session log: %v", err)
 	}
-	if entry.Turn != 2 || entry.JudgeModel != "haiku" {
+	if entry.Turn != 2 || entry.QueryModel != "sonnet" || entry.DecisionModel != "gemini-decision-2" {
 		t.Fatalf("unexpected session log entry: %+v", entry)
 	}
 
