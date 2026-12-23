@@ -87,6 +87,28 @@ func TestViewAgyPricing(t *testing.T) {
 	}
 }
 
+func TestViewOpus56Pricing(t *testing.T) {
+	tok := viewTokens{
+		Input:        100_000,
+		CacheWrite5m: 200_000,
+		CacheWrite1h: 300_000,
+		CacheRead:    400_000,
+		Output:       500_000,
+	}
+	const want = 13.88
+	for _, model := range []string{"claude-opus-5-6", "claude-opus-5-6-20261201"} {
+		if price, ok := lookupModelPrice(model, tok.promptTotal(), false); !ok || price != priceOpus55And56 {
+			t.Errorf("lookup(%s) = %+v, %v; want %+v, true", model, price, ok, priceOpus55And56)
+		}
+		if got, ok := estimateCostUSD(model, tok, false); !ok || math.Abs(got-want) > 1e-9 {
+			t.Errorf("cost(%s) = %v, %v; want %v, true", model, got, ok, want)
+		}
+	}
+	if _, ok := lookupModelPrice("claude-opus-5", tok.promptTotal(), false); ok {
+		t.Errorf("claude-opus-5 priced")
+	}
+}
+
 func TestViewAgyUserInputAndPlannerCost(t *testing.T) {
 	b := newAgyTestBuilder()
 	for _, line := range []string{

@@ -40,7 +40,7 @@ type modelPrice struct {
 }
 
 var (
-	priceOpus55 = modelPrice{
+	priceOpus55And56 = modelPrice{
 		InputPerM: 4, CacheWrite5mPerM: 5, CacheWrite1hPerM: 8, CacheReadPerM: 0.20, OutputPerM: 20,
 	}
 	priceFable52 = modelPrice{
@@ -94,8 +94,10 @@ const (
 func lookupModelPrice(model string, promptTokens int, forceOver100K bool) (modelPrice, bool) {
 	m := strings.ToLower(strings.TrimSpace(model))
 	switch {
-	case m == "opus" || m == "claude-opus-5-5" || strings.HasPrefix(m, "claude-opus-5-5-"):
-		return priceOpus55, true
+	case m == "opus" ||
+		m == "claude-opus-5-5" || strings.HasPrefix(m, "claude-opus-5-5-") ||
+		m == "claude-opus-5-6" || strings.HasPrefix(m, "claude-opus-5-6-"):
+		return priceOpus55And56, true
 	case m == "fable" || m == "claude-fable-5-2" || strings.HasPrefix(m, "claude-fable-5-2-"):
 		return priceFable52, true
 	case m == "sonnet" || m == "claude-sonnet-5-5" || strings.HasPrefix(m, "claude-sonnet-5-5-"):
