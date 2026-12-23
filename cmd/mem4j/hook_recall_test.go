@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +13,58 @@ import (
 
 	"github.com/nil-park/mem4j/internal/claudecli"
 )
+
+func TestPromptRecallQueryModelAndCost(t *testing.T) {
+	for _, tc := range []struct {
+		action, model string
+		queryFn       func(context.Context, claudecli.QueryInput) (claudecli.QueryResult, claudecli.CallMetrics, func(), error)
+		reportedCost  float64
+		wantCost      float64
+	}{
+		{"claude-user-prompt", "sonnet", claudecli.RunQuery, 0.003, 0.003},
+		{"codex-user-prompt", "gpt-6.2-sol", claudecli.RunCodexQuery, 0, 0.006822},
+	} {
+		t.Run(tc.action, func(t *testing.T) {
+			deps := defaultPromptRecallDeps(&store{}, &vertexEmbedder{}, tc.action)
+			if reflect.ValueOf(deps.queryFn).Pointer() != reflect.ValueOf(tc.queryFn).Pointer() {
+				t.Fatal("incorrect query function selected")
+			}
+			deps.listEntities = func(context.Context) ([]Entity, error) { return nil, nil }
+			deps.embedFn = func(context.Context, string) ([]float64, error) { return []float64{1}, nil }
+			deps.recallStatements = func(context.Context, []string, []float64, float64, int) ([]Statement, error) {
+				return nil, nil
+			}
+			deps.recallEvents = func(context.Context, []string, []float64, float64, int) ([]Event, error) {
+				return nil, nil
+			}
+			for _, fail := range []bool{false, true} {
+				deps.queryFn = func(context.Context, claudecli.QueryInput) (claudecli.QueryResult, claudecli.CallMetrics, func(), error) {
+					if fail {
+						return claudecli.QueryResult{}, claudecli.CallMetrics{}, func() {}, errors.New("query failed")
+					}
+					return claudecli.QueryResult{}, claudecli.CallMetrics{
+						Tokens:  claudecli.TokenUsage{InputTokens: 2990, CacheReadInputTokens: 5120, OutputTokens: 33},
+						CostUSD: tc.reportedCost,
+					}, func() {}, nil
+				}
+				out := runPromptRecall(t.Context(), promptRecallInput{Prompt: "check"}, deps)
+				entry := hookLogEntry{}
+				applyPromptRecallLog(&entry, out)
+				if entry.QueryModel != tc.model {
+					t.Fatalf("fail=%v model=%q, want %q", fail, entry.QueryModel, tc.model)
+				}
+				if fail {
+					if entry.QueryError == "" || entry.QueryCostUSD != 0 || entry.QueryTokens != nil {
+						t.Fatalf("failed query log = %+v", entry)
+					}
+				} else if entry.QueryError != "" || math.Abs(entry.QueryCostUSD-tc.wantCost) > 1e-9 ||
+					entry.QueryTokens == nil || entry.QueryTokens.Input != 2990 || entry.QueryTokens.CacheRead != 5120 || entry.QueryTokens.Output != 33 {
+					t.Fatalf("query log = %+v, want cost %f", entry, tc.wantCost)
+				}
+			}
+		})
+	}
+}
 
 func TestSanitizeQueryResultAndCapCandidates(t *testing.T) {
 	known := map[string]struct{}{

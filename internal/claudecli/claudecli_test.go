@@ -120,7 +120,7 @@ func TestReadQueryResultStreamJSON(t *testing.T) {
 func TestRunQueryCommandReturnsOnResultAndCleansUp(t *testing.T) {
 	bin := buildFakeQueryCLI(t)
 	start := time.Now()
-	got, metrics, cleanup, err := runQueryCommand(t.Context(), bin, []string{"linger"}, "", 5*time.Second)
+	got, metrics, cleanup, err := runQueryCommand(t.Context(), bin, []string{"linger"}, "", 5*time.Second, readQueryResult)
 	elapsed := time.Since(start)
 	if err != nil {
 		t.Fatalf("runQueryCommand failed: %v", err)
@@ -136,7 +136,7 @@ func TestRunQueryCommandReturnsOnResultAndCleansUp(t *testing.T) {
 	}
 	cleanup()
 
-	if _, _, _, err := runQueryCommand(t.Context(), bin, []string{"hang"}, "", 150*time.Millisecond); err == nil || !strings.Contains(err.Error(), "timed out") {
+	if _, _, _, err := runQueryCommand(t.Context(), bin, []string{"hang"}, "", 150*time.Millisecond, readQueryResult); err == nil || !strings.Contains(err.Error(), "timed out") {
 		t.Fatalf("expected timeout error, got %v", err)
 	}
 }
@@ -152,11 +152,49 @@ func buildFakeQueryCLI(t *testing.T) string {
 	bin := filepath.Join(dir, exeName)
 	code := `package main
 import (
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 )
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "exec" {
+		var schemaPath string
+		for i, arg := range os.Args {
+			if arg == "--output-schema" {
+				schemaPath = os.Args[i+1]
+			}
+		}
+		schema, err := os.ReadFile(schemaPath)
+		if err != nil || !json.Valid(schema) {
+			panic("missing query schema")
+		}
+		prompt, err := os.ReadFile(filepath.Join(filepath.Dir(schemaPath), "prompt.md"))
+		if err != nil || !strings.Contains(string(prompt), "You choose what to look up") {
+			panic("missing system prompt")
+		}
+		input, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			panic(err)
+		}
+		switch {
+		case strings.Contains(string(input), "<current_user_prompt>hang"):
+			time.Sleep(10 * time.Second)
+			return
+		case strings.Contains(string(input), "<current_user_prompt>fail"):
+			fmt.Println("{\"type\":\"turn.failed\",\"error\":{\"message\":\"rate limited\"}}")
+			return
+		case strings.Contains(string(input), "<current_user_prompt>exit"):
+			return
+		}
+		fmt.Println("{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"{\\\"entities\\\":[\\\"mem4j\\\"],\\\"queries\\\":[\\\"timeout\\\"]}\"}}")
+		fmt.Println("{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":8110,\"cached_input_tokens\":5120,\"output_tokens\":33}}")
+		time.Sleep(5 * time.Second)
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "hang" {
 		time.Sleep(10 * time.Second)
 		return

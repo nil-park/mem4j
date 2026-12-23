@@ -59,6 +59,10 @@ func QueryArgs() []string {
 }
 
 func ParseQueryOutput(raw string) (QueryResult, error) {
+	return parseQueryOutput(raw, "claude")
+}
+
+func parseQueryOutput(raw, cli string) (QueryResult, error) {
 	trimmed := strings.TrimSpace(raw)
 	if a, z := strings.IndexByte(trimmed, '{'), strings.LastIndexByte(trimmed, '}'); a >= 0 && z > a {
 		trimmed = trimmed[a : z+1]
@@ -68,10 +72,10 @@ func ParseQueryOutput(raw string) (QueryResult, error) {
 		Queries  []string `json:"queries"`
 	}
 	if err := json.Unmarshal([]byte(trimmed), &parsed); err != nil {
-		return QueryResult{}, fmt.Errorf("parse claude query payload: %w", err)
+		return QueryResult{}, fmt.Errorf("parse %s query payload: %w", cli, err)
 	}
 	if parsed.Entities == nil || parsed.Queries == nil {
-		return QueryResult{}, errors.New("claude query output missing required fields")
+		return QueryResult{}, fmt.Errorf("%s query output missing required fields", cli)
 	}
 	return QueryResult{
 		Entities: parsed.Entities,
@@ -114,10 +118,10 @@ type queryOutcome struct {
 // result event arrives. Callers must invoke the returned cleanup function so
 // the child process never outlives the hook.
 func RunQuery(ctx context.Context, in QueryInput) (QueryResult, CallMetrics, func(), error) {
-	return runQueryCommand(ctx, "claude", QueryArgs(), BuildQueryInput(in), QueryTimeout)
+	return runQueryCommand(ctx, "claude", QueryArgs(), BuildQueryInput(in), QueryTimeout, readQueryResult)
 }
 
-func runQueryCommand(ctx context.Context, bin string, args []string, stdin string, timeout time.Duration) (QueryResult, CallMetrics, func(), error) {
+func runQueryCommand(ctx context.Context, bin string, args []string, stdin string, timeout time.Duration, readResult func(io.Reader) (QueryResult, CallMetrics, bool, error)) (QueryResult, CallMetrics, func(), error) {
 	procCtx, cancel := context.WithCancel(ctx)
 	cmd := exec.CommandContext(procCtx, bin, args...)
 	cmd.Dir = os.TempDir()
@@ -127,21 +131,21 @@ func runQueryCommand(ctx context.Context, bin string, args []string, stdin strin
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		cancel()
-		return QueryResult{}, CallMetrics{}, func() {}, fmt.Errorf("open claude query stdout: %w", err)
+		return QueryResult{}, CallMetrics{}, func() {}, fmt.Errorf("open %s query stdout: %w", bin, err)
 	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 
 	if err := cmd.Start(); err != nil {
 		cancel()
-		return QueryResult{}, CallMetrics{}, func() {}, fmt.Errorf("start claude query: %w", err)
+		return QueryResult{}, CallMetrics{}, func() {}, fmt.Errorf("start %s query: %w", bin, err)
 	}
 
 	outCh := make(chan queryOutcome, 1)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		res, metrics, gotRes, readErr := readQueryResult(stdout)
+		res, metrics, gotRes, readErr := readResult(stdout)
 		outCh <- queryOutcome{res: res, metrics: metrics, gotRes: gotRes, err: readErr}
 		if gotRes {
 			_, _ = io.Copy(io.Discard, stdout)
@@ -172,7 +176,7 @@ func runQueryCommand(ctx context.Context, bin string, args []string, stdin strin
 		return out.res, out.metrics, cleanup, out.err
 	case <-timer.C:
 		cleanup()
-		return QueryResult{}, CallMetrics{}, func() {}, fmt.Errorf("claude query timed out after %s", timeout)
+		return QueryResult{}, CallMetrics{}, func() {}, fmt.Errorf("%s query timed out after %s", bin, timeout)
 	case <-ctx.Done():
 		cleanup()
 		return QueryResult{}, CallMetrics{}, func() {}, ctx.Err()

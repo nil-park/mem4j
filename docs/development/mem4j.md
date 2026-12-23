@@ -106,10 +106,18 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
     - `SessionStart`와 직전 프롬프트가 상태 파일의 `knownEntities`에 이름 목록을 저장해 두며, 목록이 있을 때에는 조회 완료를 기다리지 않고 `query` 단계를 즉시 시작한다.
     - 모델이 고른 `Entity` 이름은 새로 읽은 목록으로 검증한다.
     - 원문 의미 검색은 활성 스코프의 `Reminder`와 전체 `Statement`·`Event`를 찾는다.
-    - `query` 단계는 `claude -p --model sonnet --effort low`를 10초 타임아웃으로 호출한다.
-    - 훅 비활성화, `--tools ""`, `--strict-mcp-config`, `--no-session-persistence`, `--setting-sources ""`, `--system-prompt`를 지정한다.
-    - `--setting-sources ""`가 없으면 `CLAUDE.md`를 매번 읽어 비용과 지연이 크게 늘어난다.
-    - `--output-format stream-json --verbose`로 받아 `result` 이벤트를 읽는 즉시 다음 단계로 넘어가고, 훅이 끝나기 전에 자식 프로세스를 정리한다.
+    - `query` 단계는 하네스별 CLI를 10초 타임아웃으로 호출한다.
+      - Claude Code는 `claude -p --model sonnet --effort low`를 실행한다.
+        - 훅 비활성화, `--tools ""`, `--strict-mcp-config`, `--no-session-persistence`, `--setting-sources ""`, `--system-prompt`를 지정한다.
+        - `--setting-sources ""`가 없으면 `CLAUDE.md`를 매번 읽어 비용과 지연이 크게 늘어난다.
+        - `--output-format stream-json --verbose`로 받아 `result` 이벤트에서 결과를 읽는다.
+      - Codex는 `codex exec -m gpt-6.2-sol --effort low`를 실행한다.
+        - `--ignore-user-config`와 `--disable hooks`를 함께 지정해 훅의 재귀 실행을 차단한다.
+        - `--ephemeral`로 세션 기록을 남기지 않고, 도구와 전역 지침 주입을 끈다.
+        - 임시 디렉터리에 시스템 프롬프트와 출력 스키마를 저장하고 `model_instructions_file`과 `--output-schema`로 지정한다.
+        - `--json`으로 받아 `turn.completed` 이벤트에서 마지막 `agent_message`의 텍스트와 토큰 사용량을 읽는다.
+        - 비용은 캐시 토큰과 일반 입력 토큰을 분리해 뷰어의 모델별 단가표로 계산한다.
+      - 결과를 읽으면 즉시 다음 단계로 넘어간다. 훅이 끝나기 전에 자식 프로세스를 정리하고 임시 디렉터리를 삭제한다.
     - 입력은 전체 `Entity` 이름, 기본 `Entity`, 활성 스코프, 작업 디렉터리, 최근 3턴, 현재 프롬프트다.
     - 출력은 `{"entities":[...],"queries":[...]}`이며, 목록에 없는 이름과 기본 `Entity` 중복을 빼고 `Entity`는 최대 3개, 검색어는 최대 4개로 제한한다.
     - `query` 단계가 실패하거나 10초를 넘기면 기본 `Entity`에 연결된 기억과 원문 검색 결과만 `decision` 단계로 보낸다.

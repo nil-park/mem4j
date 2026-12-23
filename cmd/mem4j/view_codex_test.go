@@ -203,9 +203,9 @@ func TestViewCodexPromptRecallAlignment(t *testing.T) {
 		codexDeveloper(t, "2026-12-23T00:00:03.850Z", "steer", body),
 	}
 	logs := []string{
-		`{"ts":"2026-12-23T00:00:01Z","event":"codex-user-prompt","turn":1,"promptOrdinal":2,"status":"ok","queryModel":"sonnet","durationMs":30}`,
+		`{"ts":"2026-12-23T00:00:01Z","event":"codex-user-prompt","turn":1,"promptOrdinal":2,"status":"ok","queryModel":"gpt-6.2-sol","queryTokens":{"input":2990,"cacheRead":5120,"output":33},"queryCostUsd":0.006822,"durationMs":30}`,
 		`{"ts":"2026-12-23T00:00:02Z","event":"codex-user-prompt","turn":1,"status":"skipped","reason":"peer_prompt","durationMs":5}`,
-		`{"ts":"2026-12-23T00:00:03Z","event":"codex-user-prompt","turn":2,"promptOrdinal":3,"status":"ok","queryModel":"sonnet","decisionModel":"gemini-decision-2","decisionKept":["statement:a"],"durationMs":30}`,
+		`{"ts":"2026-12-23T00:00:03Z","event":"codex-user-prompt","turn":2,"promptOrdinal":3,"status":"ok","queryModel":"gpt-6.2-sol","decisionModel":"gemini-decision-2","decisionKept":["statement:a"],"durationMs":30}`,
 		`{"ts":"2026-12-23T00:00:03Z","event":"codex-user-prompt","turn":3,"promptOrdinal":4,"status":"ok","matchedKeys":["reminder:b"],"durationMs":30}`,
 	}
 	for _, logsFirst := range []bool{false, true} {
@@ -222,6 +222,11 @@ func TestViewCodexPromptRecallAlignment(t *testing.T) {
 		snap := buildSnapshot(b, "recall")
 		if len(snap.Turns) != 4 || len(findTurn(t, snap, 1).Items) != 0 || len(findTurn(t, snap, 2).Items) != 2 {
 			t.Fatalf("unexpected turns: %+v", snap.Turns)
+		}
+		query := findTurn(t, snap, 2).Items[1]
+		if query.Badge != "query" || !strings.Contains(query.Message, "gpt-6.2-sol") || query.CostUSD == nil || *query.CostUSD != 0.006822 ||
+			query.Tokens == nil || query.Tokens.Input != 2990 || query.Tokens.CacheRead != 5120 || query.Tokens.Output != 33 {
+			t.Fatalf("query item = %+v", query)
 		}
 		for _, tc := range []struct {
 			turn int
