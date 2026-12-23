@@ -76,25 +76,28 @@ func findViewSessionByID(roots viewSessionRoots, sessionID string) (resolvedView
 }
 
 func findAgySessionByID(roots viewSessionRoots, sessionID string) (resolvedViewSession, bool) {
-	if roots.AgyBrain == "" {
-		return resolvedViewSession{}, false
+	for _, dir := range roots.AgyDirs {
+		if dir == "" {
+			continue
+		}
+		logsDir := filepath.Join(dir, "brain", sessionID, ".system_generated", "logs")
+		path := filepath.Join(logsDir, "transcript.jsonl")
+		if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		meta := readAgySessionMetadataByID(roots.AgyDirs, sessionID)
+		if meta.parentID != "" {
+			return resolvedViewSession{}, false
+		}
+		return resolvedViewSession{
+			SessionID:          sessionID,
+			Harness:            "agy",
+			TranscriptPath:     path,
+			FullTranscriptPath: filepath.Join(logsDir, "transcript_full.jsonl"),
+			CWD:                meta.cwd,
+		}, true
 	}
-	logsDir := filepath.Join(roots.AgyBrain, sessionID, ".system_generated", "logs")
-	path := filepath.Join(logsDir, "transcript.jsonl")
-	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
-		return resolvedViewSession{}, false
-	}
-	meta := readAgySessionMetadataByID(roots.AgyDB, sessionID)
-	if meta.parentID != "" {
-		return resolvedViewSession{}, false
-	}
-	return resolvedViewSession{
-		SessionID:          sessionID,
-		Harness:            "agy",
-		TranscriptPath:     path,
-		FullTranscriptPath: filepath.Join(logsDir, "transcript_full.jsonl"),
-		CWD:                meta.cwd,
-	}, true
+	return resolvedViewSession{}, false
 }
 
 // findCodexSessionByID finds rollout-*-<id>.jsonl and accepts it only when its

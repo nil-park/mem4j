@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -322,11 +323,17 @@ func TestViewAgyEmptyBrainRootIgnoresWorkingDirectory(t *testing.T) {
 
 func TestViewAgyServerRouting(t *testing.T) {
 	root := t.TempDir()
+	agyDir := filepath.Join(root, "agy")
+	brainDir := filepath.Join(agyDir, "brain")
+	dbPath := filepath.Join(agyDir, "conversation_summaries.db")
 	roots := viewSessionRoots{
-		AgyBrain: filepath.Join(root, "brain"), AgyDB: filepath.Join(root, "conversation_summaries.db"),
+		AgyDirs:       []string{agyDir},
 		CodexSessions: filepath.Join(root, "codex"),
 	}
-	db, err := sql.Open("sqlite", roots.AgyDB)
+	if err := os.MkdirAll(agyDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,7 +348,7 @@ func TestViewAgyServerRouting(t *testing.T) {
 	}
 	body := mem4jPromptContextHeader + "\nfull recall body"
 	for _, id := range []string{"agy-main", "agy-child"} {
-		logs := filepath.Join(roots.AgyBrain, id, ".system_generated", "logs")
+		logs := filepath.Join(brainDir, id, ".system_generated", "logs")
 		writeViewFixture(t, filepath.Join(logs, "transcript.jsonl"), agyUserInput(t, 0, "2026-12-03T03:00:00Z", "hi")+"\n"+agySDKMessage(t, 1, "2026-12-03T03:00:01Z", "PreInvocation", body, true)+"\n")
 		writeViewFixture(t, filepath.Join(logs, "transcript_full.jsonl"), agySDKMessage(t, 1, "2026-12-03T03:00:01Z", "PreInvocation", body, false)+"\n")
 	}

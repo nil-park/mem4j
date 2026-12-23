@@ -27,8 +27,7 @@ type viewSessionEntry struct {
 
 type viewSessionRoots struct {
 	ClaudeProjects string
-	AgyBrain       string
-	AgyDB          string
+	AgyDirs        []string
 	CodexSessions  string
 }
 
@@ -37,12 +36,15 @@ func defaultViewSessionRoots() (viewSessionRoots, error) {
 	if err != nil {
 		return viewSessionRoots{}, fmt.Errorf("resolve home directory: %w", err)
 	}
-	agy := filepath.Join(home, ".gemini", "antigravity")
+	gemini := filepath.Join(home, ".gemini")
 	return viewSessionRoots{
 		ClaudeProjects: filepath.Join(home, ".claude", "projects"),
-		AgyBrain:       filepath.Join(agy, "brain"),
-		AgyDB:          filepath.Join(agy, "conversation_summaries.db"),
-		CodexSessions:  filepath.Join(home, ".codex", "sessions"),
+		AgyDirs: []string{
+			filepath.Join(gemini, "antigravity"),
+			filepath.Join(gemini, "antigravity-cli"),
+			filepath.Join(gemini, "antigravity-ide"),
+		},
+		CodexSessions: filepath.Join(home, ".codex", "sessions"),
 	}, nil
 }
 

@@ -78,8 +78,14 @@ func TestViewSessionScansClaudeAndCodex(t *testing.T) {
 
 func TestViewAgySessionsWAL(t *testing.T) {
 	root := t.TempDir()
-	roots := viewSessionRoots{AgyBrain: filepath.Join(root, "brain"), AgyDB: filepath.Join(root, "conversation_summaries.db")}
-	db, err := sql.Open("sqlite", roots.AgyDB)
+	agyDir := filepath.Join(root, "agy")
+	brainDir := filepath.Join(agyDir, "brain")
+	dbPath := filepath.Join(agyDir, "conversation_summaries.db")
+	roots := viewSessionRoots{AgyDirs: []string{agyDir}}
+	if err := os.MkdirAll(agyDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,22 +100,140 @@ func TestViewAgySessionsWAL(t *testing.T) {
 		}
 	}
 	for _, id := range []string{"main", "child", "missing"} {
-		writeViewFixture(t, filepath.Join(roots.AgyBrain, id, ".system_generated", "logs", "transcript.jsonl"), strings.Join([]string{
+		writeViewFixture(t, filepath.Join(brainDir, id, ".system_generated", "logs", "transcript.jsonl"), strings.Join([]string{
 			`{"type":"USER_INPUT","source":"USER_EXPLICIT","created_at":"2026-12-03T03:00:00Z"}`,
 			`{"type":"USER_INPUT","source":"OTHER","created_at":"2026-12-03T03:00:01Z"}`,
 			`{"type":"PLANNER_RESPONSE","model":"gemini-test","created_at":"2026-12-03T03:00:02Z"}`,
 		}, "\n"))
 	}
-	if _, err := os.Stat(roots.AgyDB + "-wal"); err != nil {
+	if _, err := os.Stat(dbPath + "-wal"); err != nil {
 		t.Fatalf("WAL: %v", err)
 	}
 	sessions := scanViewSessions(roots)
 	if len(sessions) != 2 || sessions[0].SessionID != "main" || sessions[0].CWD != "c:/Git/mem4j" || sessions[0].DirName != "mem4j" || sessions[0].Model != "gemini-test" || sessions[0].PromptCount != 1 || sessions[1].SessionID != "missing" || sessions[1].CWD != "" {
 		t.Fatalf("agy sessions: %+v", sessions)
 	}
-	roots.AgyDB = filepath.Join(root, "missing.db")
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if err := os.Remove(dbPath + suffix); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
 	if got := scanViewSessions(roots); len(got) != 3 {
 		t.Fatalf("missing db: %+v", got)
+	}
+}
+
+func TestViewAgyMultipleRootsAndDefaults(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defaults, err := defaultViewSessionRoots()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDefaults := []string{
+		filepath.Join(home, ".gemini", "antigravity"),
+		filepath.Join(home, ".gemini", "antigravity-cli"),
+		filepath.Join(home, ".gemini", "antigravity-ide"),
+	}
+	if len(defaults.AgyDirs) != len(wantDefaults) {
+		t.Fatalf("default AgyDirs = %v, want %v", defaults.AgyDirs, wantDefaults)
+	}
+	for i, want := range wantDefaults {
+		if defaults.AgyDirs[i] != want {
+			t.Fatalf("default AgyDirs = %v, want %v", defaults.AgyDirs, wantDefaults)
+		}
+	}
+
+	root := t.TempDir()
+	dir1 := filepath.Join(root, "first")
+	dir2 := filepath.Join(root, "second")
+	dir3 := filepath.Join(root, "third-no-db")
+	roots := viewSessionRoots{AgyDirs: []string{dir1, dir2, dir3, filepath.Join(root, "missing")}}
+	writeDB := func(dir string, rows ...string) {
+		t.Helper()
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		db, err := sql.Open("sqlite", filepath.Join(dir, "conversation_summaries.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if _, err := db.Exec(`CREATE TABLE conversation_summaries (conversation_id TEXT, workspace_uris TEXT, parent_conversation_id TEXT, last_modified_time INTEGER)`); err != nil {
+			t.Fatal(err)
+		}
+		for _, stmt := range rows {
+			if _, err := db.Exec(stmt); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	writeTranscript := func(dir, id, model, ts string) {
+		t.Helper()
+		writeViewFixture(t, filepath.Join(dir, "brain", id, ".system_generated", "logs", "transcript.jsonl"), strings.Join([]string{
+			fmt.Sprintf(`{"type":"USER_INPUT","source":"USER_EXPLICIT","created_at":%q}`, ts),
+			fmt.Sprintf(`{"type":"PLANNER_RESPONSE","model":%q,"created_at":%q}`, model, ts),
+		}, "\n"))
+	}
+
+	writeDB(
+		dir1,
+		`INSERT INTO conversation_summaries VALUES ('cli-main','["file:///c%3A/work/repo-one"]',NULL,1)`,
+		`INSERT INTO conversation_summaries VALUES ('ide-main','[]','',2)`,
+		`INSERT INTO conversation_summaries VALUES ('ide-child','["file:///c%3A/work/other"]','',3)`,
+	)
+	writeDB(
+		dir2,
+		`INSERT INTO conversation_summaries VALUES ('cli-main','[]',NULL,10)`,
+		`INSERT INTO conversation_summaries VALUES ('ide-main','["file:///c%3A/work/repo-two"]',NULL,20)`,
+		`INSERT INTO conversation_summaries VALUES ('ide-child','[]','ide-main',30)`,
+	)
+	writeTranscript(dir1, "dup", "gemini-first", "2026-12-03T03:00:03Z")
+	writeTranscript(dir2, "dup", "gemini-second", "2026-12-03T03:00:04Z")
+	writeTranscript(dir2, "cli-main", "gemini-cli", "2026-12-03T03:00:02Z")
+	writeTranscript(dir3, "ide-main", "gemini-ide", "2026-12-03T03:00:01Z")
+	writeTranscript(dir3, "ide-child", "gemini-child", "2026-12-03T03:00:05Z")
+
+	sessions := scanViewSessions(roots)
+	if len(sessions) != 3 {
+		t.Fatalf("sessions = %+v", sessions)
+	}
+	byID := make(map[string]viewSessionEntry, len(sessions))
+	for _, s := range sessions {
+		byID[s.SessionID] = s
+	}
+	if byID["dup"].Model != "gemini-first" {
+		t.Fatalf("dup = %+v, want gemini-first", byID["dup"])
+	}
+	if byID["cli-main"].CWD != "c:/work/repo-one" || byID["cli-main"].DirName != "repo-one" {
+		t.Fatalf("cli-main = %+v", byID["cli-main"])
+	}
+	if byID["ide-main"].CWD != "c:/work/repo-two" || byID["ide-main"].DirName != "repo-two" {
+		t.Fatalf("ide-main = %+v", byID["ide-main"])
+	}
+
+	dupResolved, err := findViewSessionByID(roots, "dup")
+	wantDupPath := filepath.Join(dir1, "brain", "dup", ".system_generated", "logs", "transcript.jsonl")
+	if err != nil || dupResolved.TranscriptPath != wantDupPath {
+		t.Fatalf("find dup = %+v, %v; want %s", dupResolved, err, wantDupPath)
+	}
+	cliResolved, err := findViewSessionByID(roots, "cli-main")
+	wantCLIPath := filepath.Join(dir2, "brain", "cli-main", ".system_generated", "logs", "transcript.jsonl")
+	if err != nil || cliResolved.TranscriptPath != wantCLIPath || cliResolved.CWD != "c:/work/repo-one" {
+		t.Fatalf("find cli-main = %+v, %v; want %s", cliResolved, err, wantCLIPath)
+	}
+	ideResolved, err := findViewSessionByID(roots, "ide-main")
+	wantIDEPath := filepath.Join(dir3, "brain", "ide-main", ".system_generated", "logs", "transcript.jsonl")
+	if err != nil || ideResolved.TranscriptPath != wantIDEPath || ideResolved.CWD != "c:/work/repo-two" {
+		t.Fatalf("find ide-main = %+v, %v; want %s", ideResolved, err, wantIDEPath)
+	}
+	if childResolved, err := findViewSessionByID(roots, "ide-child"); err == nil {
+		t.Fatalf("find ide-child resolved to %+v", childResolved)
 	}
 }
 
