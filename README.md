@@ -55,4 +55,5 @@ make install
 ### 실험 기록
 
 - [docs/experiments/prompt-hook-source.md](docs/experiments/prompt-hook-source.md): 프롬프트 훅 입력 출처 확인
+- [docs/experiments/query-backend-latency.md](docs/experiments/query-backend-latency.md): `query` 경로별 응답 시간과 입력 토큰 비교
 - [docs/experiments/worker-fork-cache.md](docs/experiments/worker-fork-cache.md): 워커 세션 분기와 프롬프트 캐시 재사용 측정
