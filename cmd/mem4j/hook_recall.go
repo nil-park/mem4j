@@ -82,9 +82,13 @@ func defaultPromptRecallDeps(s *store, emb *vertexEmbedder, action string) promp
 		recallEvents:     s.recallEvents,
 		scoreByKeys:      s.scoreByKeys,
 	}
-	if action == "codex-user-prompt" {
+	switch action {
+	case "codex-user-prompt":
 		deps.queryModel = claudecli.CodexQueryModel
 		deps.queryFn = claudecli.RunCodexQuery
+	case "agy-pre-invocation":
+		deps.queryModel = claudecli.AgyQueryModel
+		deps.queryFn = claudecli.RunAgyQuery
 	}
 	return deps
 }
@@ -240,7 +244,7 @@ func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecal
 		out.QueryModel = deps.queryModel
 		out.QueryTokens = tokenUsageFromCLI(metrics.Tokens)
 		out.QueryCostUSD = metrics.CostUSD
-		if out.QueryModel == claudecli.CodexQueryModel {
+		if out.QueryModel == claudecli.CodexQueryModel || out.QueryModel == claudecli.AgyQueryModel {
 			if tokens := hookTokensToView(out.QueryTokens); tokens != nil {
 				out.QueryCostUSD, _ = estimateCostUSD(out.QueryModel, *tokens, false)
 			}

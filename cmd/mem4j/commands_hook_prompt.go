@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"time"
+
+	"github.com/nil-park/mem4j/internal/claudecli"
 )
 
 type userPromptSubmitInput struct {
@@ -20,6 +23,7 @@ type userPromptSubmitInput struct {
 
 type agyPreInvocationInput struct {
 	ConversationID        string   `json:"conversationId"`
+	RootConversationID    string   `json:"rootConversationId"`
 	ArtifactDirectoryPath string   `json:"artifactDirectoryPath"`
 	WorkspacePaths        []string `json:"workspacePaths"`
 	TranscriptPath        string   `json:"transcriptPath"`
@@ -31,7 +35,24 @@ type promptHookInput struct {
 	workDirs       []string
 	sessionDir     string
 	sessionID      string
+	rootSessionID  string
 	transcriptPath string
+}
+
+type agyPromptDeps struct {
+	openStore    func(ctx context.Context, credPath string) (*store, func(), error)
+	fetchSession func(ctx context.Context, s *store, activeScopes, excludedScopes []string, entityState sessionEntityState, statePath string) (string, []string, []string, error, error)
+	recall       func(ctx context.Context, s *store, opts hookOptions, action string, in promptRecallInput) (promptRecallOutput, error)
+}
+
+func defaultAgyPromptDeps() agyPromptDeps {
+	return agyPromptDeps{
+		openStore: openStore,
+		fetchSession: func(ctx context.Context, s *store, activeScopes, excludedScopes []string, entityState sessionEntityState, statePath string) (string, []string, []string, error, error) {
+			return fetchSessionContext(ctx, s, activeScopes, excludedScopes, entityState, statePath, 0)
+		},
+		recall: recallWithStore,
+	}
 }
 
 func parsePromptHook(action string, args []string, stdin io.Reader) (parsedCommand, error) {
@@ -96,50 +117,111 @@ func runPromptHook(action string, opts hookOptions, stdin io.Reader, stdout, std
 	}
 	statePath, _ := resolveSessionStatePath(isAgy, in.sessionDir, in.sessionID, opts.stateDir)
 	if isAgy {
-		runAgyPromptHook(opts, in, statePath, &entry, stdout, stderr)
+		runAgyPromptHook(opts, in, statePath, &entry, stdout, stderr, defaultAgyPromptDeps())
 		return
 	}
 	runSynchronousPromptHook(action, opts, in, statePath, &entry, stdout, stderr, recallSynchronousPrompt)
 }
 
-func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, entry *hookLogEntry, stdout, stderr io.Writer) {
-	st, _ := loadSessionState(statePath)
-	userInputs, checkpoints, scanErr := scanAgyTranscript(in.transcriptPath)
-	turnKey := agyTurnKeyFromCount(userInputs, scanErr == nil, in.prompt)
-	needReload := scanErr == nil && checkpoints > st.LastCheckpointCount
-	if !needReload && turnKey != "" && st.LastTurnKey == turnKey {
+func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, entry *hookLogEntry, stdout, stderr io.Writer, deps agyPromptDeps) {
+	var userInputs, checkpoints int
+	var turns []claudecli.QueryTurn
+	hasTranscript := false
+	if in.transcriptPath != "" {
+		var scanErr error
+		userInputs, checkpoints, turns, scanErr = scanAgyTranscript(in.transcriptPath, in.prompt)
+		if scanErr != nil {
+			appendEntryError(entry, fmt.Errorf("read transcript turns: %w", scanErr))
+			fmt.Fprintln(stderr, "mem4j hook:", scanErr)
+		} else {
+			hasTranscript = true
+		}
+	}
+	turnKey := agyTurnKeyFromCount(userInputs, hasTranscript, in.prompt)
+
+	prev, _ := loadSessionState(statePath)
+	needReload := hasTranscript && checkpoints > prev.LastCheckpointCount
+	sameTurn := turnKey != "" && prev.LastTurnKey == turnKey
+	isSubagent := in.rootSessionID != "" && in.rootSessionID != in.sessionID
+	if isSubagent && !needReload {
+		entry.Turn = prev.Turn.Index
+		entry.Status = "skipped"
+		entry.Reason = nonUserPromptReasonSubagent
+		writeAgyEmptyOutput(stdout)
+		return
+	}
+	if !isSubagent && !needReload && sameTurn {
+		entry.Turn = prev.Turn.Index
 		entry.Status = "skipped"
 		entry.Reason = "duplicate_turn"
 		writeAgyEmptyOutput(stdout)
 		return
 	}
-	cfg, cfgLoaded := loadPromptHookConfig(opts.configPath, entry, stderr)
-	if cfgLoaded {
-		cfgAdd, cfgExcluded := resolveConfiguredScopeSets(cfg, in.workDirs)
-		st.applyConfiguredScopes(cfgAdd, cfgExcluded)
-		cfgEntityFilter, cfgDefaultEntities := resolveConfiguredEntityFilter(cfg, in.workDirs)
-		st.applyConfiguredEntities(cfgEntityFilter, cfgDefaultEntities)
-	}
-	activeScopes := st.activeScopes(nil)
-	entry.ActiveScopes = activeScopes
-	entityState := st.entityState()
-	recordEntityFilterLog(entry, entityState)
 
-	doRecall := shouldRecallPrompt(in.prompt)
+	cfg := resolvePromptConfig(opts, in.workDirs, entry, stderr)
+	newTurn := !isSubagent && !sameTurn
+	doRecall := newTurn && shouldRecallPrompt(in.prompt)
+
+	var st sessionState
+	if err := updateSessionState(statePath, func(cur *sessionState) {
+		if cfg.loaded {
+			cur.ExcludedScopes = cfg.excluded
+			cur.applyConfiguredEntities(cfg.entityFilter, cfg.defaultEntities)
+		}
+		if newTurn {
+			cur.Turn = turnState{
+				Index:  cur.Turn.Index + 1,
+				Prompt: in.prompt,
+			}
+			cur.LastTurnKey = turnKey
+		}
+		if needReload {
+			cur.InjectedKeys = nil
+		}
+		st = *cur
+	}); err != nil {
+		appendEntryError(entry, err)
+		fmt.Fprintln(stderr, "mem4j hook:", err)
+		st, _ = loadSessionState(statePath)
+		if cfg.loaded {
+			st.ExcludedScopes = cfg.excluded
+			st.applyConfiguredEntities(cfg.entityFilter, cfg.defaultEntities)
+		}
+		if needReload {
+			st.InjectedKeys = nil
+		}
+	}
+	entry.Turn = st.Turn.Index
+	activeScopes := st.activeScopes(cfg.add)
+	entry.ActiveScopes = activeScopes
+	defaultEntities := st.DefaultEntities
+	if len(defaultEntities) > 0 {
+		entry.ActiveEntities = defaultEntities
+	}
+	entityState := st.entityState()
+
 	if !doRecall && !needReload {
 		if entry.Status != "error" {
 			entry.Status = "skipped"
 		}
 		entry.Reason = "short_prompt"
-		st.LastTurnKey = turnKey
-		_ = saveSessionState(statePath, st)
+		writeAgyEmptyOutput(stdout)
+		return
+	}
+	if isSubagent && len(activeScopes) == 0 {
+		advanceAgyCheckpoint(statePath, checkpoints, nil, entry, stderr)
+		entry.Status = "skipped"
+		entry.Reason = nonUserPromptReasonSubagent
 		writeAgyEmptyOutput(stdout)
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), hookTimeout)
-	defer cancel()
-	s, closeStore, err := openStore(ctx, opts.credPath)
+	hookCtx, hookCancel := context.WithTimeout(context.Background(), promptRecallTimeout)
+	defer hookCancel()
+
+	storeCtx, storeCancel := context.WithTimeout(hookCtx, hookTimeout)
+	s, closeStore, err := deps.openStore(storeCtx, opts.credPath)
+	storeCancel()
 	if err != nil {
 		failOpenHook(true, entry, stdout, stderr, err)
 		return
@@ -147,30 +229,64 @@ func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, en
 	defer closeStore()
 
 	var sessionMsg, promptMsg string
-	if needReload && len(activeScopes) > 0 {
-		var missingEntities []string
-		sessionMsg, missingEntities, _, _, err = fetchSessionContext(ctx, s, activeScopes, st.ExcludedScopes, entityState, statePath, 0, true, entityState.enabled)
-		if err != nil {
-			failOpenHook(true, entry, stdout, stderr, err)
-			return
+	if needReload {
+		if len(activeScopes) == 0 {
+			advanceAgyCheckpoint(statePath, checkpoints, nil, entry, stderr)
+		} else {
+			sessCtx, sessCancel := context.WithTimeout(hookCtx, hookTimeout)
+			text, missingEntities, entityNames, cacheErr, sessErr := deps.fetchSession(sessCtx, s, activeScopes, st.ExcludedScopes, entityState, statePath)
+			sessCancel()
+			if sessErr != nil {
+				entry.Status = "error"
+				appendEntryError(entry, sessErr)
+				fmt.Fprintln(stderr, "mem4j hook:", sessErr)
+			} else {
+				sessionMsg = text
+				recordMissingEntities(entry, stderr, missingEntities)
+				if cacheErr != nil {
+					appendEntryError(entry, fmt.Errorf("cache known entities: %w", cacheErr))
+					fmt.Fprintln(stderr, "mem4j hook:", cacheErr)
+				}
+				if entityNames != nil {
+					st.KnownEntities = entityNames
+				}
+				advanceAgyCheckpoint(statePath, checkpoints, entityNames, entry, stderr)
+			}
 		}
-		recordMissingEntities(entry, stderr, missingEntities)
 	}
 	if doRecall {
-		promptMsg, err = recallPromptContext(ctx, s, opts, activeScopes, entityState, in.prompt, entry)
-		if err != nil {
-			failOpenHook(true, entry, stdout, stderr, err)
-			return
+		out, recallErr := deps.recall(hookCtx, s, opts, "agy-pre-invocation", buildPromptRecallInput(opts, in, st, activeScopes, defaultEntities, turns))
+		if recallErr != nil {
+			entry.Status = "error"
+			appendEntryError(entry, recallErr)
+			fmt.Fprintln(stderr, "mem4j hook:", recallErr)
+		} else {
+			if len(out.MissingEntities) > 0 && slices.Equal(entry.MissingEntities, out.MissingEntities) {
+				out.MissingEntities = nil
+			}
+			promptMsg = recordPromptRecallResult(statePath, activeScopes, out, entry, stderr)
 		}
 	}
-	st.LastTurnKey = turnKey
-	if checkpoints > st.LastCheckpointCount {
-		st.LastCheckpointCount = checkpoints
+	if isSubagent {
+		entry.Reason = nonUserPromptReasonSubagent
 	}
-	_ = saveSessionState(statePath, st)
 	if err := writeAgyStepsOutput(stdout, sessionMsg, promptMsg); err != nil {
 		entry.Status = "error"
-		entry.Error = err.Error()
+		appendEntryError(entry, err)
+		fmt.Fprintln(stderr, "mem4j hook:", err)
+	}
+}
+
+func advanceAgyCheckpoint(statePath string, checkpoints int, entityNames []string, entry *hookLogEntry, stderr io.Writer) {
+	if err := updateSessionState(statePath, func(cur *sessionState) {
+		if checkpoints > cur.LastCheckpointCount {
+			cur.LastCheckpointCount = checkpoints
+		}
+		if entityNames != nil {
+			cur.KnownEntities = entityNames
+		}
+	}); err != nil {
+		appendEntryError(entry, err)
 		fmt.Fprintln(stderr, "mem4j hook:", err)
 	}
 }
@@ -196,7 +312,8 @@ func decodePromptInput(action string, stdin io.Reader) (promptHookInput, error) 
 		}
 		return promptHookInput{
 			prompt: in.LastUserInput, workDirs: in.WorkspacePaths,
-			sessionDir: in.ArtifactDirectoryPath, sessionID: in.ConversationID, transcriptPath: in.TranscriptPath,
+			sessionDir: in.ArtifactDirectoryPath, sessionID: in.ConversationID,
+			rootSessionID: in.RootConversationID, transcriptPath: in.TranscriptPath,
 		}, nil
 	}
 	var in userPromptSubmitInput

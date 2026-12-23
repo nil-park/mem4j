@@ -31,8 +31,10 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
   - `UserPromptSubmit`은 `additionalContextLimit`을 10,000으로 지정한다.
 - `agy` `PreInvocation` 중복 호출 방지
   - 한 턴 안에서 도구를 여러 번 호출하면 `PreInvocation`도 매 호출마다 실행된다.
-  - `agy-pre-invocation`은 세션 상태 파일(`mem4j-state.json`)에 마지막으로 처리한 사용자 입력 위치를 기록해, 같은 턴의 후속 모델 호출에서는 리마인더 조회를 건너뛴다.
-  - `agy-pre-invocation`은 압축 뒤에 복원되지 않는 instant 지침 성격에 맞춰 `ephemeralMessage`로 주입한다.
+  - `agy-pre-invocation`은 세션 상태 파일(`mem4j-state.json`)에 마지막으로 처리한 사용자 입력 위치를 기록해, 같은 턴의 후속 모델 호출에서는 회상을 건너뛴다.
+    - 회상이 실패해도 같은 턴의 다음 모델 호출에서 다시 시도하지 않도록 저장소 연결 전에 `lastTurnKey`를 기록한다.
+  - `agy-pre-invocation`은 지원 중단 예정인 `ephemeralMessage` 대신 `systemMessage`로 주입한다.
+    - 컴팩션 뒤 세션 컨텍스트와 프롬프트 기억을 함께 보낼 때에는 세션 컨텍스트를 앞 스텝으로, 프롬프트 기억을 뒤 스텝으로 나눈다.
 - 세션 상태 파일 경로와 폴백
   - Claude Code는 훅 stdin의 `scratchpad_dir` 아래 `mem4j-state.json`을, `agy`는 `artifactDirectoryPath` 아래 `scratch/mem4j-state.json`을 사용한다.
   - 해당 디렉터리 필드가 비어 있는 환경에서는 `~/.config/mem4j/state/<세션ID>.json`으로 폴백한다.
@@ -42,7 +44,10 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
 - `agy` 컴팩션 뒤 복원
   - `agy`는 컨텍스트 압축 뒤에 `SessionStart`를 다시 호출하지 않는다.
   - 대신 `agy-pre-invocation`이 `transcript.jsonl`의 `CHECKPOINT` 수 증가를 감지한다.
-  - 새 체크포인트가 감지되면 `mem4j-state.json`의 활성 스코프 기준으로 상시 지침과 스코프 목록을 `systemMessage`로 재주입한다.
+  - 새 체크포인트가 감지되면 회상 전에 상태 파일의 `injectedKeys`를 비우고, 활성 스코프 기준으로 상시 지침과 스코프 목록을 `systemMessage`로 재주입한다.
+  - 같은 턴 안에서 체크포인트가 늘어나면 `injectedKeys`를 비우고 세션 컨텍스트만 다시 주입하며, `turn.index` 증가와 회상은 건너뛴다.
+  - `lastCheckpointCount`는 세션 컨텍스트 복원이 성공했을 때에만 올린다.
+  - 세션 복원과 회상 가운데 한쪽만 실패하면 성공한 쪽의 결과는 그대로 주입하고 오류만 로그에 남긴다.
 - 스코프 선택 방식
   - 동작 규칙은 [실행 구조 문서](../architecture/runtime.md#훅-연동과-로컬-설정)를 따른다.
   - 훅은 그래프의 `Scope` 링크를 일괄 자동 확장하지 않는다.
@@ -56,12 +61,12 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
     - Codex 훅은 `cwd`를 사용하며 프롬프트마다 설정을 다시 읽는다.
 - 기본 `Entity` 설정 전제
   - 동작 규칙은 [실행 구조 문서](../architecture/runtime.md#훅-연동과-로컬-설정)를 따른다.
-  - `recallStatements`와 `recallEvents`는 빈 슬라이스(`[]string{}`)도 전체 검색으로 처리하므로, `agy` 제한 모드에서 유효 `Entity`가 비어 있으면 호출을 건너뛴다.
   - 메인 세션은 `Entity`를 직접 고르지 않으므로 `SessionStart` 안내 절에 전체 `Entity` 이름 목록을 넣지 않는다.
   - 이전 상태 파일에 `addedEntities` 필드가 남아 있어도 JSON 해석 시 무시되어 세션이 정상 동작한다.
-- 프롬프트 단독 질의의 한계
-  - `agy` 프롬프트 훅은 현재 프롬프트만 임베딩해 질의로 사용한다.
-  - Claude Code와 Codex의 프롬프트 훅은 최근 3턴을 `query` 단계와 `decision` 단계에 함께 넘겨 앞선 대화 맥락을 반영한다.
+- 최근 대화 턴 반영
+  - Claude Code, `agy`, Codex의 프롬프트 훅은 모두 최근 3턴을 `query` 단계와 `decision` 단계에 함께 넘긴다.
+  - `agy`는 `transcript.jsonl`에서 `source`가 `USER_EXPLICIT`인 `USER_INPUT`과 `PLANNER_RESPONSE`의 `content`만 읽고 `thinking`, 도구 호출, `SYSTEM_MESSAGE`는 무시한다.
+  - 트랜스크립트를 읽지 못하면 오류를 로그에 남기고 최근 턴 없이 회상을 계속한다.
 - 프롬프트 실행 로그와 쿼리 병렬화
   - 프롬프트 훅은 단일 쿼리 임베딩으로 `Reminder`·`Statement`·`Event` 세 읽기 쿼리를 병렬 실행해 대기 시간을 줄인다.
   - 훅과 워커 로그는 세션 ID가 있으면 `~/.config/mem4j/logs/<세션 ID>.jsonl`에, 없으면 `~/.config/mem4j/hook.log`에 JSONL 형식으로 기록한다.
@@ -72,17 +77,17 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
     - 프롬프트 길이 필터 기준은 [실행 구조 문서](../architecture/runtime.md#훅-연동과-로컬-설정)를 참고한다.
 - 타임아웃과 장애 허용
   - `mem4j hook`은 그래프 저장소 연결, 임베딩, 읽기 조회에 10초 타임아웃을 적용한다.
-    - Claude Code와 Codex의 프롬프트 훅은 저장소 연결부터 회상 결과를 얻기까지 25초 상한을 적용한다.
+    - Claude Code, `agy`, Codex의 프롬프트 훅은 저장소 연결부터 회상 결과를 얻기까지 25초 상한을 적용한다.
       - 30초 훅 타임아웃 전에 알림과 폴백 결과를 출력한다.
     - `query` 단계에는 10초 타임아웃을, `decision` 단계 HTTP 요청마다 10초 타임아웃을 적용한다.
   - 설정·자격 증명·네트워크 오류가 발생해도 종료 코드 0과 빈 응답을 반환한다.
     - 원문 검색이 실패하면 로그 상태는 `error`로 기록한다.
-- Claude Code와 Codex 상태 파일 잠금 및 중복 주입 방지
+- 상태 파일 잠금 및 중복 주입 방지
   - Claude Code에서는 병렬 도구 호출로 `PostToolUse`가 동시에 실행될 수 있다.
-  - 두 하네스 모두 상태 파일 갱신은 `<상태 파일>.lock`을 `O_CREATE|O_EXCL`로 생성해 직렬화한다.
+  - 세 하네스 모두 상태 파일 갱신은 `<상태 파일>.lock`을 `O_CREATE|O_EXCL`로 생성해 직렬화한다.
   - 잠금은 짧은 재시도와 총 대기 상한을 적용하며, 오래된 잠금 파일은 제거하고 잠금 획득에 실패하면 상태 쓰기만 건너뛴 채 주입을 계속한다.
   - 주입한 항목의 키는 유형 접두사(`reminder:`, `statement:`, `event:`)를 붙여 상태 파일에 기록하고, 이미 기록된 항목은 다시 주입하지 않는다.
-  - 누적된 키는 `source: "compact"`인 `SessionStart`에서 초기화한다.
+  - 누적된 키는 Claude Code와 Codex에서 `source: "compact"`인 `SessionStart`에서, `agy`에서 `CHECKPOINT` 수 증가 시점에 초기화한다.
 - Claude Code 알림 파일과 소비 방식
   - 알림 파일은 상태 파일과 같은 디렉터리의 `mem4j-notifications.jsonl`이며, 각 줄은 `{"ts": "<UTC RFC3339>", "text": "<알림 문구>"}` 형식이다.
   - `claude-user-prompt`는 파일을 고유한 임시 이름으로 바꾼 뒤 읽고 삭제해 기록 프로세스와의 경합을 피한다.
@@ -99,10 +104,11 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
   - 다른 `Stop` 훅이 응답을 차단해 턴이 이어지면 같은 턴 번호로 기록이 여러 줄 남을 수 있으며, 마지막 줄이 최종 응답에 해당한다.
 - 프롬프트 `query` 단계와 `decision` 단계
   - 하네스에 의존하지 않는 공통 회상 함수(`runPromptRecall`)가 `query` 단계 호출, 후보 수집, `decision` 단계 호출, 실패 처리를 수행한다.
-    - Claude Code와 Codex 훅은 트랜스크립트에서 최근 3턴을 읽어 공통 함수에 넘기고, 결과 주입과 상태 저장을 맡는다.
+    - Claude Code, `agy`, Codex 훅은 트랜스크립트에서 최근 3턴을 읽어 공통 함수에 넘기고, 결과 주입과 상태 저장을 맡는다.
+    - `agy`에서 `rootConversationId`가 설정되어 있고 `conversationId`와 다르면 `subagent_prompt` 사유로 회상을 건너뛴다.
     - Codex에서 훅을 실행할 때 rollout에는 현재 턴의 `task_started`가 있고 `UserMessage`는 아직 없다.
     - `turn_trigger`가 `user` 외의 비어 있지 않은 값이거나 세션에 `parent_thread_id`가 있으면 회상을 건너뛴다.
-  - `claude-user-prompt`와 `codex-user-prompt`는 원문 의미 검색, 전체 `Entity` 이름 갱신, `query` 단계를 병렬로 시작한다.
+  - `claude-user-prompt`, `agy-pre-invocation`, `codex-user-prompt`는 원문 의미 검색, 전체 `Entity` 이름 갱신, `query` 단계를 병렬로 시작한다.
     - `SessionStart`와 직전 프롬프트가 상태 파일의 `knownEntities`에 이름 목록을 저장해 두며, 목록이 있을 때에는 조회 완료를 기다리지 않고 `query` 단계를 즉시 시작한다.
     - 모델이 고른 `Entity` 이름은 새로 읽은 목록으로 검증한다.
     - 원문 의미 검색은 활성 스코프의 `Reminder`와 전체 `Statement`·`Event`를 찾는다.
@@ -111,6 +117,16 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
         - 훅 비활성화, `--tools ""`, `--strict-mcp-config`, `--no-session-persistence`, `--setting-sources ""`, `--system-prompt`를 지정한다.
         - `--setting-sources ""`가 없으면 `CLAUDE.md`를 매번 읽어 비용과 지연이 크게 늘어난다.
         - `--output-format stream-json --verbose`로 받아 `result` 이벤트에서 결과를 읽는다.
+      - `agy`는 `agy --no-server --add-dir <임시 폴더> --agent mem4j-query --model gemini-helium-low --input-format stream-json --output-format stream-json`을 실행한다.
+        - 호출마다 임시 폴더의 `.agents/agents/mem4j-query.md`에 내장 프롬프트를 쓴다.
+        - 프런트매터에 `mainAgent: true`, `subagent: false`, `tools: []`, `excludeDefaultComponents: true`, `inheritCustomizations: false`를 넣어 훅 재귀 실행을 차단한다.
+        - 모델을 한 번 더 호출하므로 `--json-schema`는 사용하지 않는다.
+        - stdin으로 HTML 이스케이프 없는 `{"event":"user","message":{"content":"..."}}` NDJSON 한 줄을 넘긴다.
+        - `init` 이벤트에서 UUID 형식의 `conversation_id`를 기억하고 `result` 이벤트가 오면 바로 반환한다.
+        - `input_tokens`는 `cache_read_tokens`를 뺀 값이고 `output_tokens`는 `thinking_tokens`를 포함한 값이다.
+        - 비용은 뷰어의 모델별 단가표(`gemini-helium`)로 계산한다.
+        - `result` 직후 백그라운드에서(실패나 타임아웃 시에는 반환 전에) 자식 프로세스를 멈추고 `agy conversations clean -y <ID>`, `~/.gemini/antigravity-cli/brain/<ID>`, 임시 폴더를 지운다.
+        - 정리는 호출자 컨텍스트와 분리된 5초 타임아웃으로 제한하며, 정리 실패가 정상 회상 결과를 오류로 바꾸지 않는다.
       - Codex는 `codex exec -m gpt-6.2-sol --effort low`를 실행한다.
         - `--ignore-user-config`와 `--disable hooks`를 함께 지정해 훅의 재귀 실행을 차단한다.
         - `--ephemeral`로 세션 기록을 남기지 않고, 도구와 전역 지침 주입을 끈다.
@@ -253,8 +269,8 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
 - `agy` 상세 화면은 `transcript.jsonl`, `transcript_full.jsonl`, 훅 로그를 함께 읽는다.
   - `source`가 `USER_EXPLICIT`인 `USER_INPUT`만 프롬프트로 센다.
   - 훅 로그에는 턴 번호가 없으므로 훅 행과 주입 본문은 시각이 같거나 앞선 마지막 프롬프트가 속한 턴에 배치한다.
-  - `agy-pre-invocation`의 `duplicate_turn` 건너뜀 행은 숨기고, 매칭 없이 끝난 정상 실행에는 `no match`를 붙인다.
-  - 매칭 키가 있으면 `inject` 행에 최고 점수, 유형별 건수(`R/S/E`), 키 목록을 표시한다.
+  - `agy-pre-invocation`의 `duplicate_turn` 건너뜀 행은 숨기고, `query`와 `decision` 필드가 있으면 배지와 집계를 Codex와 같은 방식으로 표시한다.
+  - `query`와 `decision` 필드가 없는 과거 `agy-pre-invocation` 로그는 매칭 없이 끝난 정상 실행에 `no match`를 붙이고, 매칭 키가 있으면 최고 점수, 유형별 건수(`R/S/E`), 키 목록을 표시한다.
   - 주입 본문은 mem4j 헤더로 시작하는 `SYSTEM_SDK` `SYSTEM_MESSAGE`에서 읽는다.
     - `transcript.jsonl`은 본문을 잘라 기록하므로 `transcript_full.jsonl`의 전문을 우선 사용한다.
     - 컴팩트한 뒤 다시 주입한 세션 지침은 `SessionStart` 주입 행으로 따로 표시한다.

@@ -77,7 +77,7 @@ func TestSessionStatePathsAndAgyTurnDedup(t *testing.T) {
 	if err := os.WriteFile(transcript, []byte(lines), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	u1, cp1, err := scanAgyTranscript(transcript)
+	u1, cp1, _, err := scanAgyTranscript(transcript, "계속 진행해줘")
 	if err != nil || u1 != 1 || cp1 != 0 {
 		t.Fatalf("scan1 = (%d, %d, %v), want (1, 0, nil)", u1, cp1, err)
 	}
@@ -96,7 +96,7 @@ func TestSessionStatePathsAndAgyTurnDedup(t *testing.T) {
 	if err := os.WriteFile(transcript, []byte(lines), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	u2, cp2, err := scanAgyTranscript(transcript)
+	u2, cp2, _, err := scanAgyTranscript(transcript, "계속 진행해줘")
 	if err != nil || u2 != 2 || cp2 != 1 {
 		t.Fatalf("scan2 = (%d, %d, %v), want (2, 1, nil)", u2, cp2, err)
 	}
@@ -169,7 +169,6 @@ func TestHookOutputFormatting(t *testing.T) {
 		[]Scope{{Name: "박광석", Description: "사용자"}},
 		sessionEntityContext{},
 		claudeSessionSoftLimit,
-		false,
 	)
 	if !strings.Contains(sessionText, "활성 스코프: 박광석") || !strings.Contains(sessionText, "세션 상태 파일: C:/tmp/scratch/mem4j-state.json") {
 		t.Fatalf("unexpected session text: %s", sessionText)
@@ -200,8 +199,17 @@ func TestHookOutputFormatting(t *testing.T) {
 	if err := writeAgyStepsOutput(&agyOut, sessionText, promptText); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(agyOut.String(), `"systemMessage":`) || !strings.Contains(agyOut.String(), `"ephemeralMessage":`) {
-		t.Fatalf("unexpected agy steps json: %s", agyOut.String())
+	if strings.Contains(agyOut.String(), `"ephemeralMessage"`) {
+		t.Fatalf("agy steps must not emit deprecated ephemeralMessage: %s", agyOut.String())
+	}
+	var agyParsed agyInjectOutput
+	if err := json.Unmarshal(agyOut.Bytes(), &agyParsed); err != nil {
+		t.Fatalf("invalid agy steps json: %v\n%s", err, agyOut.String())
+	}
+	if len(agyParsed.InjectSteps) != 2 ||
+		agyParsed.InjectSteps[0].SystemMessage == nil || agyParsed.InjectSteps[0].SystemMessage.SystemMessage != sessionText ||
+		agyParsed.InjectSteps[1].SystemMessage == nil || agyParsed.InjectSteps[1].SystemMessage.SystemMessage != promptText {
+		t.Fatalf("unexpected agy steps order or content: %+v", agyParsed.InjectSteps)
 	}
 }
 

@@ -114,7 +114,7 @@ Codex CLI의 `/hooks`에서 명령을 검토하고 신뢰한 뒤 새 세션을 �
 
 - 훅은 `~/.config/mem4j/config.json`에서 기본 설정과 디렉터리별 `scopes`, `entities` 매핑을 읽는다.
   - 특정 디렉터리에서 기본 스코프를 빼려면 이름 앞에 `-`를 붙인다.
-  - `entities`는 Claude Code와 Codex에서 항상 후보에 포함하는 기본 목록이며, `agy`에서 `Statement`와 `Event` 검색 대상을 제한하는 목록이다.
+  - `entities`는 Claude Code, `agy`, Codex 모두에서 항상 후보에 포함하는 기본 목록이다.
   - 세부 규칙은 [실행 구조 문서](../architecture/runtime.md#훅-연동과-로컬-설정)를 따른다.
 
 ```json
@@ -133,6 +133,7 @@ Codex CLI의 `/hooks`에서 명령을 검토하고 신뢰한 뒤 새 세션을 �
 ```
 
 - 샘플 JSON을 stdin으로 넘겨 각 훅의 출력을 직접 확인할 수 있다.
+  - `agy-pre-invocation`은 `query` 단계에서 로그인한 `agy` CLI를 호출한다.
 
 ```bash
 echo '{"cwd":"C:/Git/mem4j","source":"startup"}' | mem4j hook claude-session-start

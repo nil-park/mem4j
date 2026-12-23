@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -51,35 +50,23 @@ func TestResolveConfiguredEntityFilter(t *testing.T) {
 	}
 }
 
-func TestSessionStateEntityStateAndRecallQuery(t *testing.T) {
+func TestSessionStateEntityState(t *testing.T) {
 	unfiltered := sessionState{EntityFilter: false}
 	esUnfiltered := unfiltered.entityState()
-	if esUnfiltered.enabled || len(esUnfiltered.active) != 0 {
+	if esUnfiltered.enabled || len(esUnfiltered.defaults) != 0 {
 		t.Fatalf("unfiltered must stay disabled: %+v", esUnfiltered)
-	}
-	if shouldQuery, filter := resolveEntityRecallQuery(esUnfiltered); !shouldQuery || filter != nil {
-		t.Fatalf("unfiltered recall query = (%v, %v), want (true, nil)", shouldQuery, filter)
-	}
-	if shouldQuery, filter := resolveEntityRecallQuery(sessionEntityState{enabled: false, active: []string{"mem4j"}}); !shouldQuery || filter != nil {
-		t.Fatalf("disabled state with active slice must return (true, nil): (%v, %v)", shouldQuery, filter)
 	}
 
 	emptyRestricted := sessionState{EntityFilter: true}
 	esEmpty := emptyRestricted.entityState()
-	if !esEmpty.enabled || len(esEmpty.active) != 0 {
-		t.Fatalf("empty restricted = %+v, want enabled with empty active", esEmpty)
-	}
-	if shouldQuery, filter := resolveEntityRecallQuery(esEmpty); shouldQuery || filter != nil {
-		t.Fatalf("empty restricted recall query = (%v, %v), want (false, nil)", shouldQuery, filter)
+	if !esEmpty.enabled || len(esEmpty.defaults) != 0 {
+		t.Fatalf("empty restricted = %+v, want enabled with empty defaults", esEmpty)
 	}
 
 	restricted := sessionState{EntityFilter: true, DefaultEntities: []string{"other-domain", "mem4j"}}
 	esRestricted := restricted.entityState()
-	if !esRestricted.enabled || !slices.Equal(esRestricted.active, []string{"other-domain", "mem4j"}) {
-		t.Fatalf("restricted active = %+v", esRestricted)
-	}
-	if shouldQuery, filter := resolveEntityRecallQuery(esRestricted); !shouldQuery || !slices.Equal(filter, []string{"other-domain", "mem4j"}) {
-		t.Fatalf("restricted recall query = (%v, %v), want (true, [other-domain mem4j])", shouldQuery, filter)
+	if !esRestricted.enabled || !slices.Equal(esRestricted.defaults, []string{"other-domain", "mem4j"}) {
+		t.Fatalf("restricted defaults = %+v", esRestricted)
 	}
 }
 
@@ -97,7 +84,7 @@ func TestLegacySessionStateIgnoresAddedEntities(t *testing.T) {
 	if !st.EntityFilter || !slices.Equal(st.DefaultEntities, []string{"repo-a"}) || !slices.Equal(st.InjectedKeys, []string{"statement:s1"}) {
 		t.Fatalf("unexpected legacy state load: %+v", st)
 	}
-	if es := st.entityState(); !slices.Equal(es.active, []string{"repo-a"}) {
+	if es := st.entityState(); !slices.Equal(es.defaults, []string{"repo-a"}) {
 		t.Fatalf("legacy addedEntities must not activate: %+v", es)
 	}
 }
@@ -107,7 +94,6 @@ func TestBuildSessionEntityContextFiltersMissingNames(t *testing.T) {
 		sessionEntityState{
 			enabled:  true,
 			defaults: []string{" other-domain ", "typo-name", "typo-name"},
-			active:   []string{"other-domain", "typo-name", "mem4j"},
 		},
 		[]Entity{{Name: "mem4j"}, {Name: "other-domain"}, {Name: "mem4j"}},
 	)
@@ -117,8 +103,8 @@ func TestBuildSessionEntityContextFiltersMissingNames(t *testing.T) {
 	if !slices.Equal(ctx.missing, []string{"typo-name"}) {
 		t.Fatalf("missing = %v", ctx.missing)
 	}
-	if !slices.Equal(ctx.defaults, []string{"other-domain"}) || !slices.Equal(ctx.active, []string{"mem4j", "other-domain"}) {
-		t.Fatalf("valid defaults/active must exclude missing names: defaults=%v active=%v", ctx.defaults, ctx.active)
+	if !slices.Equal(ctx.defaults, []string{"other-domain"}) {
+		t.Fatalf("valid defaults must exclude missing names: defaults=%v", ctx.defaults)
 	}
 }
 
@@ -131,7 +117,6 @@ func TestFormatSessionContextEntitySection(t *testing.T) {
 			[]Scope{{Name: "user-a", Description: "user"}},
 			sessionEntityContext{},
 			claudeSessionSoftLimit,
-			false,
 		)
 		if strings.Contains(text, "Entity") {
 			t.Fatalf("unfiltered session must omit entity section: %s", text)
@@ -143,7 +128,6 @@ func TestFormatSessionContextEntitySection(t *testing.T) {
 			sessionEntityState{
 				enabled:  true,
 				defaults: []string{"repo-a", "missing-a"},
-				active:   []string{"repo-a", "missing-a"},
 			},
 			[]Entity{{Name: "repo-a"}, {Name: "other-repo"}},
 		)
@@ -154,7 +138,6 @@ func TestFormatSessionContextEntitySection(t *testing.T) {
 			[]Scope{{Name: "user-a", Description: "user"}},
 			entityCtx,
 			claudeSessionSoftLimit,
-			false,
 		)
 		wants := []string{
 			"</scope>\n\n### 기본 Entity",
@@ -182,58 +165,9 @@ func TestFormatSessionContextEntitySection(t *testing.T) {
 			[]Scope{{Name: "user-a", Description: "user"}},
 			sessionEntityContext{sessionEntityState: sessionEntityState{enabled: true}},
 			0,
-			false,
 		)
 		if strings.Contains(text, "Entity") {
-			t.Fatalf("empty claude defaults must omit entity section: %s", text)
-		}
-	})
-
-	t.Run("agy shows filter wording without entity use instructions", func(t *testing.T) {
-		entityCtx := buildSessionEntityContext(
-			sessionEntityState{
-				enabled:  true,
-				defaults: []string{"repo-a", "missing-a"},
-				active:   []string{"repo-a", "missing-a"},
-			},
-			[]Entity{{Name: "repo-a"}, {Name: "other-repo"}},
-		)
-		text := formatSessionContext(
-			[]string{"user-a"},
-			"C:/tmp/state.json",
-			nil,
-			[]Scope{{Name: "user-a", Description: "user"}},
-			entityCtx,
-			0,
-			true,
-		)
-		if !strings.Contains(text, "### 활성 Entity 필터") ||
-			!strings.Contains(text, "이 세션에는 다음 Entity에 연결된 Statement와 Event만 자동으로 주입한다: repo-a") ||
-			!strings.Contains(text, "missing-a") {
-			t.Fatalf("unexpected agy entity section:\n%s", text)
-		}
-		for _, forbidden := range []string{"entity use", "등록된 전체 Entity"} {
-			if strings.Contains(text, forbidden) {
-				t.Errorf("unexpected %q in:\n%s", forbidden, text)
-			}
-		}
-	})
-
-	t.Run("agy explicit empty defaults omit linking rule and show none", func(t *testing.T) {
-		text := formatSessionContext(
-			[]string{"user-a"},
-			"",
-			nil,
-			[]Scope{{Name: "user-a", Description: "user"}},
-			sessionEntityContext{sessionEntityState: sessionEntityState{enabled: true}},
-			0,
-			true,
-		)
-		if !strings.Contains(text, "이 세션에는 자동으로 주입할 Statement와 Event가 없다.") {
-			t.Fatalf("expected empty active filter line: %s", text)
-		}
-		if strings.Contains(text, "새 기억(Statement, Event)") {
-			t.Fatalf("empty defaults must omit linking rule: %s", text)
+			t.Fatalf("empty defaults must omit entity section: %s", text)
 		}
 	})
 }
@@ -264,14 +198,14 @@ func TestPromptHooksReplaceDefaultEntities(t *testing.T) {
 	}
 
 	e1 := runPrompt("C:/Git/domain-a")
-	if e1.EntityFilter || !slices.Equal(e1.ActiveEntities, []string{"domain-a"}) {
+	if !slices.Equal(e1.ActiveEntities, []string{"domain-a"}) {
 		t.Fatalf("claude domain-a log = %+v", e1)
 	}
 	if err := os.WriteFile(cfgPath, []byte(`{"default":{"scopes":["user-a","host-a"]}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	e2 := runPrompt("C:/Git/domain-a")
-	if e2.EntityFilter || len(e2.ActiveEntities) != 0 {
+	if len(e2.ActiveEntities) != 0 {
 		t.Fatalf("cleared config log = %+v", e2)
 	}
 	st, _ := loadSessionState(statePath)
@@ -348,7 +282,7 @@ func TestShortPromptConfigErrorAndLockFallbackKeepEntityFilter(t *testing.T) {
 		t.Fatal(err)
 	}
 	lockEntry := readLastJSONLog(t, filepath.Join(dir, "logs", "s-elock.jsonl"))
-	if lockEntry.EntityFilter || !slices.Equal(lockEntry.ActiveEntities, []string{"domain-a"}) {
+	if !slices.Equal(lockEntry.ActiveEntities, []string{"domain-a"}) {
 		t.Fatalf("lock fallback log = %+v", lockEntry)
 	}
 }
@@ -381,14 +315,8 @@ func TestSessionStartPersistsDefaultEntities(t *testing.T) {
 		t.Fatal(err)
 	}
 	xEntry := readLastJSONLog(t, filepath.Join(dir, "logs", "x-ent2.jsonl"))
-	if xEntry.EntityFilter || !slices.Equal(xEntry.ActiveEntities, []string{"domain-a"}) {
+	if !slices.Equal(xEntry.ActiveEntities, []string{"domain-a"}) {
 		t.Fatalf("codex-session-start log = %+v", xEntry)
-	}
-
-	// Verify JSON omits entityFilter when disabled.
-	raw, _ := json.Marshal(xEntry)
-	if strings.Contains(string(raw), "entityFilter") {
-		t.Fatalf("codex-session-start log should omit entityFilter: %s", string(raw))
 	}
 }
 
@@ -397,13 +325,13 @@ func TestResolveSessionEntitiesCacheFailureAndPersistError(t *testing.T) {
 	failList := func(context.Context) ([]Entity, error) { return nil, boom }
 
 	// Cache-only lookup failure returns cacheErr instead of fatalErr.
-	entCtx, names, fatalErr, cacheErr := resolveSessionEntities(context.Background(), sessionEntityState{enabled: false}, true, failList)
+	entCtx, names, fatalErr, cacheErr := resolveSessionEntities(context.Background(), sessionEntityState{enabled: false}, failList)
 	if fatalErr != nil || !errors.Is(cacheErr, boom) || names != nil || entCtx.enabled {
 		t.Fatalf("cache-only failure = (ctx=%+v, names=%v, fatal=%v, cache=%v)", entCtx, names, fatalErr, cacheErr)
 	}
 
 	// Enabled entity filter failure remains fatal.
-	_, _, fatalErr2, cacheErr2 := resolveSessionEntities(context.Background(), sessionEntityState{enabled: true, defaults: []string{"repo-a"}}, true, failList)
+	_, _, fatalErr2, cacheErr2 := resolveSessionEntities(context.Background(), sessionEntityState{enabled: true, defaults: []string{"repo-a"}}, failList)
 	if !errors.Is(fatalErr2, boom) || cacheErr2 != nil {
 		t.Fatalf("enabled filter failure = (fatal=%v, cache=%v)", fatalErr2, cacheErr2)
 	}

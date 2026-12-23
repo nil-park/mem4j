@@ -11,6 +11,86 @@ import (
 
 const promptRecallTimeout = 25 * time.Second
 
+type promptHookConfig struct {
+	loaded          bool
+	add             []string
+	excluded        []string
+	entityFilter    bool
+	defaultEntities []string
+}
+
+func resolvePromptConfig(opts hookOptions, workDirs []string, entry *hookLogEntry, stderr io.Writer) promptHookConfig {
+	cfg, ok := loadPromptHookConfig(opts.configPath, entry, stderr)
+	if !ok {
+		return promptHookConfig{}
+	}
+	add, excluded := resolveConfiguredScopeSets(cfg, workDirs)
+	entityFilter, defaultEntities := resolveConfiguredEntityFilter(cfg, workDirs)
+	return promptHookConfig{
+		loaded:          true,
+		add:             add,
+		excluded:        excluded,
+		entityFilter:    entityFilter,
+		defaultEntities: defaultEntities,
+	}
+}
+
+func buildPromptRecallInput(opts hookOptions, in promptHookInput, st sessionState, activeScopes, defaultEntities []string, turns []claudecli.QueryTurn) promptRecallInput {
+	workDir := ""
+	if len(in.workDirs) > 0 {
+		workDir = in.workDirs[0]
+	}
+	return promptRecallInput{
+		Prompt:          in.prompt,
+		RecentTurns:     turns,
+		WorkingDir:      workDir,
+		ActiveScopes:    activeScopes,
+		DefaultEntities: defaultEntities,
+		KnownEntities:   st.KnownEntities,
+		InjectedKeys:    st.InjectedKeys,
+		Threshold:       opts.threshold,
+		Limit:           opts.limit,
+	}
+}
+
+func recordPromptRecallResult(statePath string, activeScopes []string, out promptRecallOutput, entry *hookLogEntry, stderr io.Writer) string {
+	recordMissingEntities(entry, stderr, out.MissingEntities)
+	applyPromptRecallLog(entry, out)
+	if out.RawSearchFailed {
+		entry.Status = "error"
+	}
+	for _, recErr := range out.Errors {
+		appendEntryError(entry, recErr)
+		fmt.Fprintln(stderr, "mem4j hook:", recErr)
+	}
+
+	injectedKeys := typedKeysForItems(out.Reminders, out.Statements, out.Events)
+	if len(injectedKeys) > 0 || out.KnownEntities != nil {
+		if err := updateSessionState(statePath, func(cur *sessionState) {
+			if len(injectedKeys) > 0 {
+				cur.InjectedKeys = appendUniqueStrings(cur.InjectedKeys, injectedKeys)
+				cur.Turn.InjectedKeys = appendUniqueStrings(cur.Turn.InjectedKeys, injectedKeys)
+			}
+			if out.KnownEntities != nil {
+				cur.KnownEntities = out.KnownEntities
+			}
+		}); err != nil {
+			appendEntryError(entry, err)
+			fmt.Fprintln(stderr, "mem4j hook:", err)
+		}
+	}
+
+	return formatPromptContext(activeScopes, out.Reminders, out.Statements, out.Events)
+}
+
+func recallWithStore(ctx context.Context, s *store, opts hookOptions, action string, in promptRecallInput) (promptRecallOutput, error) {
+	emb, err := newVertexEmbedder(ctx, opts.gcpCredPath)
+	if err != nil {
+		return promptRecallOutput{}, err
+	}
+	return runPromptRecall(ctx, in, defaultPromptRecallDeps(s, emb, action)), nil
+}
+
 func runSynchronousPromptHook(action string, opts hookOptions, in promptHookInput, statePath string, entry *hookLogEntry, stdout, stderr io.Writer, recallFn func(context.Context, hookOptions, string, promptRecallInput) (promptRecallOutput, error)) {
 	var turns []claudecli.QueryTurn
 	var reason string
@@ -33,13 +113,7 @@ func runSynchronousPromptHook(action string, opts hookOptions, in promptHookInpu
 		return
 	}
 
-	cfg, cfgLoaded := loadPromptHookConfig(opts.configPath, entry, stderr)
-	var cfgAdd, cfgExcluded, cfgDefaultEntities []string
-	var cfgEntityFilter bool
-	if cfgLoaded {
-		cfgAdd, cfgExcluded = resolveConfiguredScopeSets(cfg, in.workDirs)
-		cfgEntityFilter, cfgDefaultEntities = resolveConfiguredEntityFilter(cfg, in.workDirs)
-	}
+	cfg := resolvePromptConfig(opts, in.workDirs, entry, stderr)
 
 	var st sessionState
 	if err := updateSessionState(statePath, func(cur *sessionState) {
@@ -47,9 +121,9 @@ func runSynchronousPromptHook(action string, opts hookOptions, in promptHookInpu
 			Index:  cur.Turn.Index + 1,
 			Prompt: in.prompt,
 		}
-		if cfgLoaded {
-			cur.ExcludedScopes = cfgExcluded
-			cur.applyConfiguredEntities(cfgEntityFilter, cfgDefaultEntities)
+		if cfg.loaded {
+			cur.ExcludedScopes = cfg.excluded
+			cur.applyConfiguredEntities(cfg.entityFilter, cfg.defaultEntities)
 		}
 		st = *cur
 	}); err != nil {
@@ -57,12 +131,12 @@ func runSynchronousPromptHook(action string, opts hookOptions, in promptHookInpu
 		fmt.Fprintln(stderr, "mem4j hook:", err)
 		st, _ = loadSessionState(statePath)
 	}
-	if cfgLoaded {
-		st.ExcludedScopes = cfgExcluded
-		st.applyConfiguredEntities(cfgEntityFilter, cfgDefaultEntities)
+	if cfg.loaded {
+		st.ExcludedScopes = cfg.excluded
+		st.applyConfiguredEntities(cfg.entityFilter, cfg.defaultEntities)
 	}
 	entry.Turn = st.Turn.Index
-	activeScopes := st.activeScopes(cfgAdd)
+	activeScopes := st.activeScopes(cfg.add)
 	entry.ActiveScopes = activeScopes
 	defaultEntities := st.DefaultEntities
 	if len(defaultEntities) > 0 {
@@ -104,21 +178,7 @@ func runSynchronousPromptHook(action string, opts hookOptions, in promptHookInpu
 	hookCtx, hookCancel := context.WithTimeout(context.Background(), promptRecallTimeout)
 	defer hookCancel()
 
-	workDir := ""
-	if len(in.workDirs) > 0 {
-		workDir = in.workDirs[0]
-	}
-	out, err := recallFn(hookCtx, opts, action, promptRecallInput{
-		Prompt:          in.prompt,
-		RecentTurns:     turns,
-		WorkingDir:      workDir,
-		ActiveScopes:    activeScopes,
-		DefaultEntities: defaultEntities,
-		KnownEntities:   st.KnownEntities,
-		InjectedKeys:    st.InjectedKeys,
-		Threshold:       opts.threshold,
-		Limit:           opts.limit,
-	})
+	out, err := recallFn(hookCtx, opts, action, buildPromptRecallInput(opts, in, st, activeScopes, defaultEntities, turns))
 	if err != nil {
 		failOpenHook(false, entry, stdout, stderr, err)
 		if notifBlock != "" {
@@ -127,33 +187,7 @@ func runSynchronousPromptHook(action string, opts hookOptions, in promptHookInpu
 		return
 	}
 
-	recordMissingEntities(entry, stderr, out.MissingEntities)
-	applyPromptRecallLog(entry, out)
-	if out.RawSearchFailed {
-		entry.Status = "error"
-	}
-	for _, recErr := range out.Errors {
-		appendEntryError(entry, recErr)
-		fmt.Fprintln(stderr, "mem4j hook:", recErr)
-	}
-
-	injectedKeys := typedKeysForItems(out.Reminders, out.Statements, out.Events)
-	if len(injectedKeys) > 0 || out.KnownEntities != nil {
-		if err := updateSessionState(statePath, func(cur *sessionState) {
-			if len(injectedKeys) > 0 {
-				cur.InjectedKeys = appendUniqueStrings(cur.InjectedKeys, injectedKeys)
-				cur.Turn.InjectedKeys = appendUniqueStrings(cur.Turn.InjectedKeys, injectedKeys)
-			}
-			if out.KnownEntities != nil {
-				cur.KnownEntities = out.KnownEntities
-			}
-		}); err != nil {
-			appendEntryError(entry, err)
-			fmt.Fprintln(stderr, "mem4j hook:", err)
-		}
-	}
-
-	promptMsg := formatPromptContext(activeScopes, out.Reminders, out.Statements, out.Events)
+	promptMsg := recordPromptRecallResult(statePath, activeScopes, out, entry, stderr)
 	if err := writeHookAdditionalContext(stdout, "UserPromptSubmit", prependNotificationBlock(notifBlock, promptMsg)); err != nil {
 		entry.Status = "error"
 		appendEntryError(entry, err)
@@ -169,11 +203,7 @@ func recallSynchronousPrompt(ctx context.Context, opts hookOptions, action strin
 		return promptRecallOutput{}, err
 	}
 	defer closeStore()
-	emb, err := newVertexEmbedder(ctx, opts.gcpCredPath)
-	if err != nil {
-		return promptRecallOutput{}, err
-	}
-	return runPromptRecall(ctx, in, defaultPromptRecallDeps(s, emb, action)), nil
+	return recallWithStore(ctx, s, opts, action, in)
 }
 
 func consumePromptNotifications(statePath string, entry *hookLogEntry, stderr io.Writer) string {

@@ -230,6 +230,73 @@ func TestViewAgyHookLogAlignment(t *testing.T) {
 	}
 }
 
+func TestViewAgyQueryDecisionBadgesAndAggregates(t *testing.T) {
+	b := newAgyTestBuilder()
+	body := mem4jPromptContextHeader + "\nrecalled memory"
+	for _, line := range []string{
+		agyUserInput(t, 0, "2026-12-24T00:00:00Z", "first query"),
+		agyPlanner(t, 1, "2026-12-24T00:00:05Z", "gemini-4-neon-xhigh", 1000, 0, 100),
+		agySDKMessage(t, 2, "2026-12-24T00:00:02Z", "PreInvocation", body, false),
+		agyUserInput(t, 3, "2026-12-24T00:01:00Z", "legacy turn"),
+		agySDKMessage(t, 4, "2026-12-24T00:01:02Z", "PreInvocation", body, false),
+	} {
+		b.ingestAgyTranscriptLine(line)
+	}
+	for _, line := range []string{
+		`{"ts":"2026-12-24T00:00:02Z","event":"agy-pre-invocation","status":"ok","queryMs":5500,"queryModel":"gemini-helium-low","queryTokens":{"input":1000,"cacheRead":2000,"output":200},"queryCostUsd":0.00315,"queryEntities":["repo-a"],"queryTerms":["timeout"],"decisionMs":400,"decisionModel":"gemini-decision-2","decisionTokens":{"input":10000},"decisionCostUsd":0.001,"decisionCandidates":["statement:s1","event:e1"],"decisionScores":{"statement:s1":0.9,"event:e1":0.1},"decisionKept":["statement:s1"],"decisionDropped":["event:e1"],"matchedKeys":["statement:s1","event:e1"],"durationMs":6000}`,
+		`{"ts":"2026-12-24T00:01:02Z","event":"agy-pre-invocation","status":"ok","matchedKeys":["reminder:r1"],"topScore":0.85,"durationMs":800}`,
+	} {
+		if !b.ingestHookLogLine(line) {
+			t.Fatalf("rejected %s", line)
+		}
+	}
+	snap := buildSnapshot(b, "agy-qd")
+	turn1 := findTurn(t, snap, 1).Items
+	badges := map[string]viewItem{}
+	for _, it := range turn1 {
+		badges[it.Badge] = it
+	}
+	for _, name := range []string{"query", "decision", "hook", "inject"} {
+		if _, ok := badges[name]; !ok {
+			t.Fatalf("turn 1 missing badge %q: %+v", name, turn1)
+		}
+	}
+	if q := badges["query"]; !strings.Contains(q.Message, "gemini-helium-low") || q.CostUSD == nil || math.Abs(*q.CostUSD-0.00315) > 1e-9 || q.Tokens == nil || q.Tokens.CacheRead != 2000 {
+		t.Fatalf("query item = %+v", q)
+	}
+	if d := badges["decision"]; !strings.Contains(d.Message, "decision kept 1/2") || d.CostUSD == nil || math.Abs(*d.CostUSD-0.001) > 1e-9 {
+		t.Fatalf("decision item = %+v", d)
+	}
+	if h := badges["hook"]; strings.Contains(h.Message, "no match") {
+		t.Fatalf("hook item unexpectedly says no match: %+v", h)
+	}
+	if inj := badges["inject"]; inj.Message != "PreInvocation injected [statement:s1]" || inj.InjectID != "agy-step-2" {
+		t.Fatalf("inject item = %+v", inj)
+	}
+
+	turn2 := findTurn(t, snap, 2).Items
+	if got := messages(turn2); strings.Join(got, "\n") != "inject: PreInvocation injected (top 0.850, R1) [reminder:r1]\nhook: PreInvocation hook ok (800ms)" {
+		t.Fatalf("legacy turn 2 = %q", got)
+	}
+
+	cats := map[string]viewCategoryRow{}
+	for _, row := range snap.Summary.Rows {
+		cats[row.Category] = row
+	}
+	if cats["query"].CostUSD == nil || math.Abs(*cats["query"].CostUSD-0.00315) > 1e-9 || cats["query"].Tokens.Input != 1000 {
+		t.Fatalf("summary query = %+v", cats["query"])
+	}
+	if cats["decision"].CostUSD == nil || math.Abs(*cats["decision"].CostUSD-0.001) > 1e-9 || cats["decision"].Tokens.Input != 10000 {
+		t.Fatalf("summary decision = %+v", cats["decision"])
+	}
+	if cats["total"].CostUSD == nil || math.Abs(*cats["total"].CostUSD-(0.0045+0.00315+0.001)) > 1e-9 {
+		t.Fatalf("summary total = %+v", cats["total"])
+	}
+	if snap.Summary.BackgroundMainRatio == nil || math.Abs(*snap.Summary.BackgroundMainRatio-(0.00415/0.0045*100.0)) > 1e-6 {
+		t.Fatalf("backgroundMainRatio = %v", snap.Summary.BackgroundMainRatio)
+	}
+}
+
 func TestViewAgyOutOfOrderPromptsAndZeroTokens(t *testing.T) {
 	prompts := []viewPrompt{{Turn: 1, Timestamp: "2026-12-03T03:00:10Z"}, {Turn: 2, Timestamp: "2026-12-03T03:00:05Z"}}
 	items := []viewItem{{Turn: -1, Timestamp: "2026-12-03T03:00:07Z"}, {Turn: -1, Timestamp: "2026-12-03T03:00:12Z"}, {Turn: -1, Timestamp: "2026-12-03T03:00:01Z"}}
