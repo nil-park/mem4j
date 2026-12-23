@@ -16,11 +16,13 @@ type promptRecallInput struct {
 	DefaultEntities []string
 	KnownEntities   []string
 	InjectedKeys    []string
+	QueryBackend    string
 	Threshold       float64
 	Limit           int
 }
 
 type promptRecallDeps struct {
+	queryBackend     string
 	queryModel       string
 	queryFn          func(ctx context.Context, in claudecli.QueryInput) (claudecli.QueryResult, claudecli.CallMetrics, func(), error)
 	embedFn          func(ctx context.Context, text string) ([]float64, error)
@@ -46,12 +48,13 @@ type promptRecallOutput struct {
 	DroppedKeys        []string
 	RawSearchFailed    bool
 	QueryMs            int64
+	QueryBackend       string
 	QueryModel         string
 	QueryTokens        *hookTokenUsage
 	QueryCostUSD       float64
 	QueryEntities      []string
 	QueryTerms         []string
-	QueryError         string
+	QueryErr           error
 	RecallMs           int64
 	DecisionMs         int64
 	DecisionModel      string
@@ -66,10 +69,11 @@ type promptRecallOutput struct {
 	Errors             []error
 }
 
-func defaultPromptRecallDeps(s *store, emb *vertexEmbedder, action string) promptRecallDeps {
+func defaultPromptRecallDeps(s *store, emb *vertexEmbedder, action, queryBackend string) promptRecallDeps {
 	deps := promptRecallDeps{
-		queryModel: claudecli.QueryModel,
-		queryFn:    claudecli.RunQuery,
+		queryBackend: queryBackendCLI,
+		queryModel:   claudecli.QueryModel,
+		queryFn:      claudecli.RunQuery,
 		embedFn: func(ctx context.Context, text string) ([]float64, error) {
 			return emb.Embed(ctx, text, taskTypeQuery)
 		},
@@ -81,6 +85,12 @@ func defaultPromptRecallDeps(s *store, emb *vertexEmbedder, action string) promp
 		recallStatements: s.recallStatements,
 		recallEvents:     s.recallEvents,
 		scoreByKeys:      s.scoreByKeys,
+	}
+	if queryBackend == queryBackendSIWC {
+		deps.queryBackend = queryBackendSIWC
+		deps.queryModel = claudecli.CodexQueryModel
+		deps.queryFn = claudecli.RunSIWCQuery
+		return deps
 	}
 	switch action {
 	case "codex-user-prompt":
@@ -118,7 +128,6 @@ func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecal
 		entitiesErr   error
 		rawQuery      claudecli.QueryResult
 		queryRan      bool
-		queryErr      error
 		queryCleanup  = func() {}
 		rawWG         sync.WaitGroup
 		entitiesWG    sync.WaitGroup
@@ -223,7 +232,7 @@ func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecal
 		} else {
 			<-entitiesReady
 			if !entitiesOK {
-				queryErr = entitiesErr
+				out.QueryErr = entitiesErr
 				return
 			}
 			promptEntities = freshNames
@@ -241,6 +250,7 @@ func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecal
 		})
 		queryCleanup = cleanup
 		out.QueryMs = time.Since(queryStart).Milliseconds()
+		out.QueryBackend = deps.queryBackend
 		out.QueryModel = deps.queryModel
 		out.QueryTokens = tokenUsageFromCLI(metrics.Tokens)
 		out.QueryCostUSD = metrics.CostUSD
@@ -250,7 +260,7 @@ func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecal
 			}
 		}
 		if qErr != nil {
-			queryErr = qErr
+			out.QueryErr = qErr
 			addErr(qErr)
 			return
 		}
@@ -264,9 +274,6 @@ func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecal
 	if rawErr != nil {
 		out.RawSearchFailed = true
 		addErr(rawErr)
-	}
-	if queryErr != nil {
-		out.QueryError = queryErr.Error()
 	}
 
 	var (
@@ -426,12 +433,17 @@ func applyPromptRecallLog(entry *hookLogEntry, out promptRecallOutput) {
 	recordPromptMatches(entry, out.MatchedReminders, out.MatchedStatements, out.MatchedEvents)
 	entry.DroppedKeys = appendUniqueStrings(entry.DroppedKeys, out.DroppedKeys)
 	entry.QueryMs = out.QueryMs
+	entry.QueryBackend = out.QueryBackend
 	entry.QueryModel = out.QueryModel
 	entry.QueryTokens = out.QueryTokens
 	entry.QueryCostUSD = out.QueryCostUSD
 	entry.QueryEntities = out.QueryEntities
 	entry.QueryTerms = out.QueryTerms
-	entry.QueryError = out.QueryError
+	if out.QueryErr != nil {
+		entry.QueryError = out.QueryErr.Error()
+	} else {
+		entry.QueryError = ""
+	}
 	entry.RecallMs = out.RecallMs
 	entry.DecisionMs = out.DecisionMs
 	entry.DecisionModel = out.DecisionModel

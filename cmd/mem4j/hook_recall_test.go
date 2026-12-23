@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,7 +28,7 @@ func TestPromptRecallQueryModelAndCost(t *testing.T) {
 		{"agy-pre-invocation", "gemini-helium-low", claudecli.RunAgyQuery, 0, 0.0051165},
 	} {
 		t.Run(tc.action, func(t *testing.T) {
-			deps := defaultPromptRecallDeps(&store{}, &vertexEmbedder{}, tc.action)
+			deps := defaultPromptRecallDeps(&store{}, &vertexEmbedder{}, tc.action, queryBackendCLI)
 			if reflect.ValueOf(deps.queryFn).Pointer() != reflect.ValueOf(tc.queryFn).Pointer() {
 				t.Fatal("incorrect query function selected")
 			}
@@ -227,6 +229,7 @@ func TestRunPromptRecallUsesCachedEntitiesImmediatelyAndValidatesFresh(t *testin
 }
 
 func TestRunPromptRecallFallsBackToCachedEntitiesWhenRefreshFails(t *testing.T) {
+	var listedMu sync.Mutex
 	var listed []string
 	deps := promptRecallDeps{
 		listEntities: func(context.Context) ([]Entity, error) {
@@ -243,7 +246,9 @@ func TestRunPromptRecallFallsBackToCachedEntitiesWhenRefreshFails(t *testing.T) 
 		recallStatements: func(context.Context, []string, []float64, float64, int) ([]Statement, error) { return nil, nil },
 		recallEvents:     func(context.Context, []string, []float64, float64, int) ([]Event, error) { return nil, nil },
 		listStatements: func(_ context.Context, entity string) ([]Statement, error) {
+			listedMu.Lock()
 			listed = append(listed, entity)
+			listedMu.Unlock()
 			return []Statement{{Key: "s-" + entity}}, nil
 		},
 		listEvents: func(context.Context, string) ([]Event, error) { return nil, nil },
@@ -393,7 +398,7 @@ func TestRunPromptRecallFullFlowAndThreshold(t *testing.T) {
 func TestRunPromptRecallEmptyQueryBehavior(t *testing.T) {
 	t.Run("no defaults skips lookup and decision", func(t *testing.T) {
 		decideCalled := false
-		listCalled := false
+		var listCalled atomic.Bool
 		deps := promptRecallDeps{
 			listEntities: func(context.Context) ([]Entity, error) { return []Entity{{Name: "mem4j"}}, nil },
 			queryFn: func(context.Context, claudecli.QueryInput) (claudecli.QueryResult, claudecli.CallMetrics, func(), error) {
@@ -407,16 +412,16 @@ func TestRunPromptRecallEmptyQueryBehavior(t *testing.T) {
 				return []Statement{{Key: "s-raw", Score: 0.9}}, nil
 			},
 			recallEvents:   func(context.Context, []string, []float64, float64, int) ([]Event, error) { return nil, nil },
-			listStatements: func(context.Context, string) ([]Statement, error) { listCalled = true; return nil, nil },
-			listEvents:     func(context.Context, string) ([]Event, error) { listCalled = true; return nil, nil },
+			listStatements: func(context.Context, string) ([]Statement, error) { listCalled.Store(true); return nil, nil },
+			listEvents:     func(context.Context, string) ([]Event, error) { listCalled.Store(true); return nil, nil },
 			decideFn: func(context.Context, string, []decisionCandidate) (decisionResult, error) {
 				decideCalled = true
 				return decisionResult{}, nil
 			},
 		}
 		out := runPromptRecall(context.Background(), promptRecallInput{Prompt: "thanks", ActiveScopes: []string{"user-a"}, Threshold: 0.75, Limit: 5}, deps)
-		if decideCalled || listCalled || len(out.Statements) != 0 || len(out.Events) != 0 || len(out.Reminders) != 1 {
-			t.Fatalf("unexpected empty-query result: decide=%v list=%v out=%+v", decideCalled, listCalled, out)
+		if decideCalled || listCalled.Load() || len(out.Statements) != 0 || len(out.Events) != 0 || len(out.Reminders) != 1 {
+			t.Fatalf("unexpected empty-query result: decide=%v list=%v out=%+v", decideCalled, listCalled.Load(), out)
 		}
 	})
 
@@ -502,8 +507,30 @@ func TestRunPromptRecallFallbacksAndDeadline(t *testing.T) {
 			},
 		}
 		out := runPromptRecall(context.Background(), promptRecallInput{Prompt: "help me debug", DefaultEntities: []string{"repo-a"}, Threshold: 0.75, Limit: 5}, deps)
-		if out.RawSearchFailed || !strings.Contains(out.QueryError, "timed out") || !slices.Equal(decKeys, []string{"statement:s-raw", "statement:s-def"}) || !slices.Equal(out.DecisionKept, []string{"statement:s-raw"}) {
-			t.Fatalf("query failure fallback unexpected: rawFail=%v err=%q decKeys=%v kept=%v", out.RawSearchFailed, out.QueryError, decKeys, out.DecisionKept)
+		if out.RawSearchFailed || out.QueryErr == nil || !strings.Contains(out.QueryErr.Error(), "timed out") || !slices.Equal(decKeys, []string{"statement:s-raw", "statement:s-def"}) || !slices.Equal(out.DecisionKept, []string{"statement:s-raw"}) {
+			t.Fatalf("query failure fallback unexpected: rawFail=%v err=%v decKeys=%v kept=%v", out.RawSearchFailed, out.QueryErr, decKeys, out.DecisionKept)
+		}
+	})
+
+	t.Run("entity list failure without cache populates QueryErr and log QueryError", func(t *testing.T) {
+		deps := promptRecallDeps{
+			listEntities: func(context.Context) ([]Entity, error) {
+				return nil, errors.New("entity store down")
+			},
+			queryFn: func(context.Context, claudecli.QueryInput) (claudecli.QueryResult, claudecli.CallMetrics, func(), error) {
+				t.Fatal("queryFn must not run when entity list fails without cache")
+				return claudecli.QueryResult{}, claudecli.CallMetrics{}, func() {}, nil
+			},
+			embedFn:          func(context.Context, string) ([]float64, error) { return []float64{1}, nil },
+			recallReminders:  func(context.Context, []string, []float64, float64, int) ([]Reminder, error) { return nil, nil },
+			recallStatements: func(context.Context, []string, []float64, float64, int) ([]Statement, error) { return nil, nil },
+			recallEvents:     func(context.Context, []string, []float64, float64, int) ([]Event, error) { return nil, nil },
+		}
+		out := runPromptRecall(context.Background(), promptRecallInput{Prompt: "hello world", Threshold: 0.75, Limit: 5}, deps)
+		entry := hookLogEntry{}
+		applyPromptRecallLog(&entry, out)
+		if out.QueryErr == nil || !strings.Contains(out.QueryErr.Error(), "entity store down") || entry.QueryError != out.QueryErr.Error() {
+			t.Fatalf("expected entity list error in QueryErr and log: out.QueryErr=%v entry.QueryError=%q", out.QueryErr, entry.QueryError)
 		}
 	})
 

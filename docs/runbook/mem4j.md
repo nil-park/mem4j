@@ -73,7 +73,6 @@ mem4j event recall -query "앱 이름 변경"
 
 ## Sign in with ChatGPT (`mem4j siwc`)
 
-- 훅은 아직 SIWC를 사용하지 않으며, 현재는 CLI 명령으로 로그인과 연결 상태만 확인한다.
 - 자격 증명 파일 기본 경로는 `~/.config/mem4j/.secrets/siwc.json`이다.
 
 ```bash
@@ -93,6 +92,18 @@ mem4j siwc logout
 - `logout`은 서버에 리프레시 토큰 폐기를 요청한 뒤 저장된 액세스 토큰과 리프레시 토큰을 지운다.
   - 서버 폐기를 확인하지 못해도 로컬 토큰은 지우며, ChatGPT 설정에서 앱 연결을 끊으라는 안내를 출력한다.
 
+### 훅 `query` 백엔드 전환
+
+- `~/.config/mem4j/config.json`의 `default.queryBackend`에 `"cli"` 또는 `"siwc"`를 적는다.
+  - 키가 없으면 `"cli"`로 동작하며, 이 설정은 Claude Code, `agy`, Codex 세 하네스에 함께 적용한다.
+  - `"siwc"`를 쓰려면 `mem4j siwc login`으로 먼저 로그인한다.
+  - 세부 규칙은 [실행 구조 문서](../architecture/runtime.md#훅-연동과-로컬-설정)를 따른다.
+  - 백엔드별 응답 시간 비교는 [실험 문서](../experiments/query-backend-latency.md)에서 확인한다.
+- `"siwc"`일 때 로그아웃 상태이거나 요금제 권한이 없으면 경고가 나타난다.
+  - 기억은 프롬프트만으로 계속 찾지만 덜 정확하다는 내용과 `mem4j siwc login` 안내를 함께 보여 준다.
+  - Claude Code와 Codex는 세션 시작과 프롬프트 제출 시 화면 경고 메시지로 표시한다.
+  - `agy`는 세션 시작과 프롬프트 제출 시 에이전트가 이번 답변에서 한 줄로 알린다.
+
 ### 다른 ChatGPT 계정으로 로그인
 
 - 로그아웃한 뒤 자격 증명 파일을 지우고 다시 로그인한다.
@@ -107,7 +118,7 @@ mem4j siwc login
 
 `mem4j`를 설치한 뒤 Codex 사용자 설정 디렉터리의 `hooks.json`에 다음 훅을 등록한다. 기본 경로는 `~/.codex/hooks.json`이다.
 이미 등록한 훅이 있다면 `hooks.SessionStart`와 `hooks.UserPromptSubmit` 배열에 아래 항목을 추가한다.
-`query` 단계에서는 로그인한 Codex CLI의 `codex exec`를 호출한다.
+`default.queryBackend`가 `"cli"`(기본값)이면 `query` 단계에서 로그인한 Codex CLI의 `codex exec`를 호출한다.
 
 ```json
 {
@@ -165,7 +176,7 @@ Codex CLI의 `/hooks`에서 명령을 검토하고 신뢰한 뒤 새 세션을 �
 ```
 
 - 샘플 JSON을 stdin으로 넘겨 각 훅의 출력을 직접 확인할 수 있다.
-  - `agy-pre-invocation`은 `query` 단계에서 로그인한 `agy` CLI를 호출한다.
+  - `default.queryBackend`가 `"cli"`(기본값)이면 `agy-pre-invocation`은 `query` 단계에서 로그인한 `agy` CLI를 호출한다.
 
 ```bash
 echo '{"cwd":"C:/Git/mem4j","source":"startup"}' | mem4j hook claude-session-start

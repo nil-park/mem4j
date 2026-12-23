@@ -34,6 +34,7 @@ type sessionState struct {
 	SessionEnded        bool      `json:"sessionEnded,omitempty"`
 	LastTurnKey         string    `json:"lastTurnKey,omitempty"`
 	LastCheckpointCount int       `json:"lastCheckpointCount,omitempty"`
+	SIWCAuthWarned      bool      `json:"siwcAuthWarned,omitempty"`
 }
 
 func (st *sessionState) applyConfiguredScopes(add, excluded []string) {

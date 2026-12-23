@@ -8,6 +8,18 @@ import (
 	"time"
 )
 
+type sessionStartDeps struct {
+	openStore func(ctx context.Context, credPath string) (*store, func(), error)
+	checkSIWC func(ctx context.Context) error
+}
+
+func defaultSessionStartDeps() sessionStartDeps {
+	return sessionStartDeps{
+		openStore: openStore,
+		checkSIWC: defaultCheckSIWC,
+	}
+}
+
 type sessionStartJSONInput struct {
 	SessionID     string `json:"session_id"`
 	ScratchpadDir string `json:"scratchpad_dir"`
@@ -48,6 +60,10 @@ func parseSessionStartHook(action string, args []string, stdin io.Reader) (parse
 }
 
 func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdout, stderr io.Writer) {
+	runSessionStartHookWithDeps(action, opts, stdin, stdout, stderr, defaultSessionStartDeps())
+}
+
+func runSessionStartHookWithDeps(action string, opts hookOptions, stdin io.Reader, stdout, stderr io.Writer, deps sessionStartDeps) {
 	isAgy := action == "agy-session-start"
 	start := time.Now()
 	entry := hookLogEntry{Event: action, Status: "ok"}
@@ -65,7 +81,7 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 	sessionID = in.sessionID
 	cfg, err := loadHookConfig(opts.configPath)
 	if err != nil {
-		emitSessionStartFailure(isAgy, &entry, stdout, stderr, err, formatConfigLoadError(err))
+		_ = emitSessionStartFailure(isAgy, &entry, stdout, stderr, err, formatConfigLoadError(err))
 		return
 	}
 	if !cfg.autoMemoryEnabledFor(in.workDirs) {
@@ -80,6 +96,11 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 	if isAgy || in.source == "startup" {
 		warning = formatUnregisteredDirWarning(cfg, in.workDirs)
 	}
+
+	shouldCheckSIWC := cfg.queryBackend() == queryBackendSIWC && (isAgy || in.source == "startup" || in.source == "resume")
+	siwcCheck := startSessionSIWCCheck(shouldCheckSIWC, deps.checkSIWC)
+	defer siwcCheck.stop()
+
 	statePath, _ := resolveSessionStatePath(isAgy, in.sessionDir, in.sessionID, opts.stateDir)
 	cfgAdd, cfgExcluded := resolveConfiguredScopeSets(cfg, in.workDirs)
 	cfgEntityFilter, cfgDefaultEntities := resolveConfiguredEntityFilter(cfg, in.workDirs)
@@ -96,7 +117,9 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 		if len(activeScopes) == 0 {
 			entry.Status = "skipped"
 			entry.Reason = "no_scopes"
-			emitSessionWarning(true, stdout, warning)
+			_ = siwcCheck.emit(statePath, &entry, stderr, func(authWarn string) error {
+				return emitSessionWarning(true, stdout, joinWarnings(warning, authWarn))
+			})
 			return
 		}
 		entry.ActiveScopes = activeScopes
@@ -127,7 +150,9 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 		if len(activeScopes) == 0 {
 			entry.Status = "skipped"
 			entry.Reason = "no_scopes"
-			emitSessionWarning(false, stdout, warning)
+			_ = siwcCheck.emit(statePath, &entry, stderr, func(authWarn string) error {
+				return emitSessionWarning(false, stdout, joinWarnings(warning, authWarn))
+			})
 			return
 		}
 		entry.ActiveScopes = activeScopes
@@ -141,9 +166,11 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 
 	ctx, cancel := context.WithTimeout(context.Background(), hookTimeout)
 	defer cancel()
-	s, closeStore, err := openStore(ctx, opts.credPath)
+	s, closeStore, err := deps.openStore(ctx, opts.credPath)
 	if err != nil {
-		emitSessionStartFailure(isAgy, &entry, stdout, stderr, err, warning)
+		_ = siwcCheck.emit(statePath, &entry, stderr, func(authWarn string) error {
+			return emitSessionStartFailure(isAgy, &entry, stdout, stderr, err, joinWarnings(warning, authWarn))
+		})
 		return
 	}
 	defer closeStore()
@@ -154,7 +181,9 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 	}
 	text, missingEntities, entityNames, cacheErr, err := fetchSessionContext(ctx, s, activeScopes, excludedScopes, entityState, statePath, maxRunes)
 	if err != nil {
-		emitSessionStartFailure(isAgy, &entry, stdout, stderr, err, warning)
+		_ = siwcCheck.emit(statePath, &entry, stderr, func(authWarn string) error {
+			return emitSessionStartFailure(isAgy, &entry, stdout, stderr, err, joinWarnings(warning, authWarn))
+		})
 		return
 	}
 	if cacheErr != nil {
@@ -165,12 +194,13 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 		persistKnownEntities(statePath, entityNames, &entry, stderr)
 	}
 	recordMissingEntities(&entry, stderr, missingEntities)
-	if isAgy {
-		err = writeAgySessionOutput(stdout, prependAgyUserNotice(warning, text))
-	} else {
-		err = writeHookSessionOutput(stdout, text, warning)
-	}
-	if err != nil {
+	if err := siwcCheck.emit(statePath, &entry, stderr, func(authWarn string) error {
+		combinedWarn := joinWarnings(warning, authWarn)
+		if isAgy {
+			return writeAgySessionOutput(stdout, prependAgyUserNotice(combinedWarn, text))
+		}
+		return writeHookSessionOutput(stdout, text, combinedWarn)
+	}); err != nil {
 		entry.Status = "error"
 		entry.Error = err.Error()
 		fmt.Fprintln(stderr, "mem4j hook:", err)

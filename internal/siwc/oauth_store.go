@@ -78,7 +78,7 @@ func (c *Client) saveLoginResult(ctx context.Context, fallbackHostID, issuedClie
 
 		if !slices.Contains(scopes, PlanUsageScope) {
 			if exists && current.HasTokens() {
-				return errPlanUsageDisabled
+				return ErrPlanUsageDisabled
 			}
 			pending := current
 			pending.ExtAgentHostID = hostID
@@ -90,7 +90,7 @@ func (c *Client) saveLoginResult(ctx context.Context, fallbackHostID, issuedClie
 			if err := saveCredentials(c.credsPath, pending); err != nil {
 				return fmt.Errorf("save client registration: %w", err)
 			}
-			return errPlanUsageDisabled
+			return ErrPlanUsageDisabled
 		}
 
 		next := Credentials{

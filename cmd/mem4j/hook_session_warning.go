@@ -64,11 +64,21 @@ func quoteConfigNames(names []string) string {
 	return strings.Join(parts, ", ")
 }
 
+func joinWarnings(parts ...string) string {
+	var out []string
+	for _, p := range parts {
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
 func formatAgyUserNotice(msg string) string {
 	if msg == "" {
 		return ""
 	}
-	return msg + "\n첫 답변에서 사용자에게 한 줄로 알린다."
+	return msg + "\n이번 답변에서 사용자에게 한 줄로 알린다."
 }
 
 func prependAgyUserNotice(warning, body string) string {
@@ -82,17 +92,16 @@ func prependAgyUserNotice(warning, body string) string {
 	return notice + "\n\n" + body
 }
 
-func emitSessionWarning(isAgy bool, stdout io.Writer, warning string) {
+func emitSessionWarning(isAgy bool, stdout io.Writer, warning string) error {
 	if isAgy {
-		_ = writeAgySessionOutput(stdout, formatAgyUserNotice(warning))
-		return
+		return writeAgySessionOutput(stdout, formatAgyUserNotice(warning))
 	}
-	_ = writeHookSessionOutput(stdout, "", warning)
+	return writeHookSessionOutput(stdout, "", warning)
 }
 
-func emitSessionStartFailure(isAgy bool, entry *hookLogEntry, stdout, stderr io.Writer, err error, warning string) {
+func emitSessionStartFailure(isAgy bool, entry *hookLogEntry, stdout, stderr io.Writer, err error, warning string) error {
 	entry.Status = "error"
 	appendEntryError(entry, err)
 	fmt.Fprintln(stderr, "mem4j hook:", err)
-	emitSessionWarning(isAgy, stdout, warning)
+	return emitSessionWarning(isAgy, stdout, warning)
 }

@@ -41,8 +41,13 @@ var (
 	// ErrSignedOut marks credentials that are absent, cleared, or rejected
 	// by the token endpoint as unusable.
 	ErrSignedOut         = errors.New("not signed in to ChatGPT")
-	errPlanUsageDisabled = errors.New("ChatGPT plan usage scope (chatgpt.tokens.use.direct) was not granted")
+	ErrPlanUsageDisabled = errors.New("ChatGPT plan usage scope (chatgpt.tokens.use.direct) was not granted")
 )
+
+// NeedsSignIn reports whether err means the user must sign in again.
+func NeedsSignIn(err error) bool {
+	return errors.Is(err, ErrSignedOut) || errors.Is(err, ErrPlanUsageDisabled)
+}
 
 // Credentials stores one ChatGPT sign-in state without persisting the ID token.
 type Credentials struct {

@@ -11,6 +11,11 @@ import (
 	"unicode"
 )
 
+const (
+	queryBackendCLI  = "cli"
+	queryBackendSIWC = "siwc"
+)
+
 type dirConfig struct {
 	Scopes     []string
 	Entities   []string
@@ -18,8 +23,16 @@ type dirConfig struct {
 }
 
 type hookConfig struct {
-	Default dirConfig
-	Dirs    map[string]dirConfig
+	Default      dirConfig
+	QueryBackend string
+	Dirs         map[string]dirConfig
+}
+
+func (c hookConfig) queryBackend() string {
+	if c.QueryBackend == queryBackendSIWC {
+		return queryBackendSIWC
+	}
+	return queryBackendCLI
 }
 
 func (c hookConfig) autoMemoryEnabledFor(workDirs []string) bool {
@@ -136,11 +149,12 @@ func parseHookConfig(raw []byte, path string) (hookConfig, error) {
 	for _, key := range slices.Sorted(maps.Keys(top)) {
 		val := top[key]
 		if key == "default" {
-			dc, err := parseDirConfig(val, key, path)
+			dc, qb, err := parseDirConfig(val, key, path, true)
 			if err != nil {
 				return hookConfig{}, err
 			}
 			cfg.Default = dc
+			cfg.QueryBackend = qb
 			continue
 		}
 		if !isConfigDirPath(key) {
@@ -151,7 +165,7 @@ func parseHookConfig(raw []byte, path string) (hookConfig, error) {
 			return hookConfig{}, fmt.Errorf("parse hook config %s: duplicate directory keys %q and %q", path, prev, key)
 		}
 		seenDirs[norm] = key
-		dc, err := parseDirConfig(val, key, path)
+		dc, _, err := parseDirConfig(val, key, path, false)
 		if err != nil {
 			return hookConfig{}, err
 		}
@@ -163,32 +177,45 @@ func parseHookConfig(raw []byte, path string) (hookConfig, error) {
 	return cfg, nil
 }
 
-func parseDirConfig(raw json.RawMessage, parentKey, path string) (dirConfig, error) {
+func parseDirConfig(raw json.RawMessage, parentKey, path string, allowQueryBackend bool) (dirConfig, string, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil {
-		return dirConfig{}, fmt.Errorf("parse hook config %s: key %q: %w", path, parentKey, err)
+		return dirConfig{}, "", fmt.Errorf("parse hook config %s: key %q: %w", path, parentKey, err)
 	}
 	var dc dirConfig
+	var queryBackend string
 	for _, key := range slices.Sorted(maps.Keys(fields)) {
 		val := fields[key]
 		switch key {
 		case "scopes":
 			if err := json.Unmarshal(val, &dc.Scopes); err != nil {
-				return dirConfig{}, fmt.Errorf("parse hook config %s: key %q.%s: %w", path, parentKey, key, err)
+				return dirConfig{}, "", fmt.Errorf("parse hook config %s: key %q.%s: %w", path, parentKey, key, err)
 			}
 		case "entities":
 			if err := json.Unmarshal(val, &dc.Entities); err != nil {
-				return dirConfig{}, fmt.Errorf("parse hook config %s: key %q.%s: %w", path, parentKey, key, err)
+				return dirConfig{}, "", fmt.Errorf("parse hook config %s: key %q.%s: %w", path, parentKey, key, err)
 			}
 		case "autoMemory":
 			if err := json.Unmarshal(val, &dc.AutoMemory); err != nil {
-				return dirConfig{}, fmt.Errorf("parse hook config %s: key %q.%s: %w", path, parentKey, key, err)
+				return dirConfig{}, "", fmt.Errorf("parse hook config %s: key %q.%s: %w", path, parentKey, key, err)
 			}
+		case "queryBackend":
+			if !allowQueryBackend {
+				return dirConfig{}, "", fmt.Errorf("parse hook config %s: key %q is only allowed in %q, not in %q", path, key, "default", parentKey)
+			}
+			var qb string
+			if err := json.Unmarshal(val, &qb); err != nil {
+				return dirConfig{}, "", fmt.Errorf("parse hook config %s: key %q.%s must be %q or %q", path, parentKey, key, queryBackendCLI, queryBackendSIWC)
+			}
+			if qb != queryBackendCLI && qb != queryBackendSIWC {
+				return dirConfig{}, "", fmt.Errorf("parse hook config %s: key %q.%s must be %q or %q (got %q)", path, parentKey, key, queryBackendCLI, queryBackendSIWC, qb)
+			}
+			queryBackend = qb
 		default:
-			return dirConfig{}, fmt.Errorf("parse hook config %s: unknown key %q in %q", path, key, parentKey)
+			return dirConfig{}, "", fmt.Errorf("parse hook config %s: unknown key %q in %q", path, key, parentKey)
 		}
 	}
-	return dc, nil
+	return dc, queryBackend, nil
 }
 
 func isConfigDirPath(p string) bool {

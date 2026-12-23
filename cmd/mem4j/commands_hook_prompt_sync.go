@@ -17,6 +17,7 @@ type promptHookConfig struct {
 	excluded        []string
 	entityFilter    bool
 	defaultEntities []string
+	queryBackend    string
 }
 
 func resolvePromptConfig(opts hookOptions, workDirs []string, entry *hookLogEntry, stderr io.Writer) promptHookConfig {
@@ -32,10 +33,11 @@ func resolvePromptConfig(opts hookOptions, workDirs []string, entry *hookLogEntr
 		excluded:        excluded,
 		entityFilter:    entityFilter,
 		defaultEntities: defaultEntities,
+		queryBackend:    cfg.queryBackend(),
 	}
 }
 
-func buildPromptRecallInput(opts hookOptions, in promptHookInput, st sessionState, activeScopes, defaultEntities []string, turns []claudecli.QueryTurn) promptRecallInput {
+func buildPromptRecallInput(opts hookOptions, in promptHookInput, st sessionState, activeScopes, defaultEntities []string, turns []claudecli.QueryTurn, queryBackend string) promptRecallInput {
 	workDir := ""
 	if len(in.workDirs) > 0 {
 		workDir = in.workDirs[0]
@@ -48,6 +50,7 @@ func buildPromptRecallInput(opts hookOptions, in promptHookInput, st sessionStat
 		DefaultEntities: defaultEntities,
 		KnownEntities:   st.KnownEntities,
 		InjectedKeys:    st.InjectedKeys,
+		QueryBackend:    queryBackend,
 		Threshold:       opts.threshold,
 		Limit:           opts.limit,
 	}
@@ -88,7 +91,7 @@ func recallWithStore(ctx context.Context, s *store, opts hookOptions, action str
 	if err != nil {
 		return promptRecallOutput{}, err
 	}
-	return runPromptRecall(ctx, in, defaultPromptRecallDeps(s, emb, action)), nil
+	return runPromptRecall(ctx, in, defaultPromptRecallDeps(s, emb, action, in.QueryBackend)), nil
 }
 
 func runSynchronousPromptHook(action string, opts hookOptions, in promptHookInput, statePath string, entry *hookLogEntry, stdout, stderr io.Writer, recallFn func(context.Context, hookOptions, string, promptRecallInput) (promptRecallOutput, error)) {
@@ -156,7 +159,7 @@ func runSynchronousPromptHook(action string, opts hookOptions, in promptHookInpu
 			entry.Reason = "short_prompt"
 			return
 		}
-		if err := writeHookAdditionalContext(stdout, "UserPromptSubmit", notifBlock); err != nil {
+		if err := writeHookEventOutput(stdout, "UserPromptSubmit", notifBlock, ""); err != nil {
 			entry.Status = "error"
 			appendEntryError(entry, err)
 			fmt.Fprintln(stderr, "mem4j hook:", err)
@@ -178,20 +181,23 @@ func runSynchronousPromptHook(action string, opts hookOptions, in promptHookInpu
 	hookCtx, hookCancel := context.WithTimeout(context.Background(), promptRecallTimeout)
 	defer hookCancel()
 
-	out, err := recallFn(hookCtx, opts, action, buildPromptRecallInput(opts, in, st, activeScopes, defaultEntities, turns))
+	out, err := recallFn(hookCtx, opts, action, buildPromptRecallInput(opts, in, st, activeScopes, defaultEntities, turns, cfg.queryBackend))
 	if err != nil {
 		failOpenHook(false, entry, stdout, stderr, err)
 		if notifBlock != "" {
-			_ = writeHookAdditionalContext(stdout, "UserPromptSubmit", notifBlock)
+			_ = writeHookEventOutput(stdout, "UserPromptSubmit", notifBlock, "")
 		}
 		return
 	}
 
 	promptMsg := recordPromptRecallResult(statePath, activeScopes, out, entry, stderr)
-	if err := writeHookAdditionalContext(stdout, "UserPromptSubmit", prependNotificationBlock(notifBlock, promptMsg)); err != nil {
+	authWarn := pendingSIWCAuthWarning(out, st.SIWCAuthWarned)
+	if err := writeHookEventOutput(stdout, "UserPromptSubmit", prependNotificationBlock(notifBlock, promptMsg), authWarn); err != nil {
 		entry.Status = "error"
 		appendEntryError(entry, err)
 		fmt.Fprintln(stderr, "mem4j hook:", err)
+	} else {
+		updateSIWCAuthWarned(statePath, st.SIWCAuthWarned, authWarn, out, entry, stderr)
 	}
 }
 
