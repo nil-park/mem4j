@@ -30,7 +30,9 @@
     - `PostToolUse`에서 `claude-post-tool-use`를, `Stop`에서 `claude-stop`을 실행한다.
     - `PreCompact`에서 `claude-pre-compact`를, `SessionEnd`에서 `claude-session-end`를 실행한다.
   - `agy`: `SessionStart`에서 `agy-session-start`를, `PreInvocation`에서 `agy-pre-invocation`을 실행한다.
-  - Codex는 `SessionStart`에서 `codex-session-start`를 실행한다. 컨텍스트를 압축한 뒤에도 상시 지침을 다시 불러온다.
+  - Codex
+    - `SessionStart`에서 `codex-session-start`를, `UserPromptSubmit`에서 `codex-user-prompt`를 실행한다.
+    - 컨텍스트를 압축한 뒤에도 상시 지침을 다시 불러온다.
 - 머신별 훅 설정은 `~/.config/mem4j/config.json`에서 읽는다.
   - 최상위 키는 `default`와 절대 디렉터리 경로뿐이며, 그 외 키와 객체 안의 알 수 없는 키는 오류로 거부한다.
   - 정규화한 뒤 같아지는 디렉터리 경로 키가 둘 이상이면 오류로 거부한다.
@@ -55,7 +57,7 @@
     - `default.scopes`를 먼저 적용하고, 같은 배열에서는 적힌 순서대로 적용한다.
     - 작업 디렉터리가 여럿이면 하나에서라도 제외된 스코프는 세션 전체에서 제외한다.
   - `entities`: 하네스마다 역할이 다른 기본 `Entity` 목록
-    - Claude Code에서는 항상 후보에 포함하는 기본 목록이며, 의미 검색은 항상 전체 기억을 대상으로 한다.
+    - Claude Code와 Codex에서는 항상 후보에 포함하는 기본 목록이며, 의미 검색은 항상 전체 기억을 대상으로 한다.
       - `entities` 키가 없거나 `[]`이면 기본 목록이 없는 상태로 처리한다.
     - `agy`에서는 `Statement`와 `Event` 의미 검색 대상을 제한하는 목록이다.
       - `entities` 키가 없거나 `null`인 항목은 `Entity` 제한을 적용하지 않으며 경로 매칭에서도 제외한다.
@@ -73,23 +75,23 @@
   - 활성 스코프는 `(scopes ∪ 설정에서 추가한 스코프) − excludedScopes`로 계산한다.
   - 세션 시작 시 기본 스코프와 디렉터리별 스코프를 상태 파일에 기록한다.
   - `SessionStart`의 전체 스코프 목록에서는 제외 스코프를 뺀다.
-  - `agy`의 `PreInvocation`과 Claude Code의 `UserPromptSubmit`은 `excludedScopes`를 최신 설정으로 갱신한다.
+  - `agy`의 `PreInvocation`과 Claude Code 및 Codex의 `UserPromptSubmit`은 `excludedScopes`를 최신 설정으로 갱신한다.
     - 짧은 프롬프트에서도 갱신하고, 설정을 읽지 못하면 기존 `excludedScopes`를 유지한다.
-  - `claude-user-prompt`는 디렉터리별 추가 스코프를 `scopes`에 저장하지 않는다.
+  - `claude-user-prompt`와 `codex-user-prompt`는 디렉터리별 추가 스코프를 `scopes`에 저장하지 않는다.
   - `mem4j instruction recall -state <경로> -scope <이름>` 호출 시 제외 스코프는 저장하지 않는다.
     - 제외한 스코프는 표준 오류로 알리고 나머지 스코프만 누적한다.
   - `-state` 없이 `mem4j instruction recall -scope <이름>`을 호출하면 제외 목록과 무관하게 조회한다.
   - `agy`의 프롬프트 시점 훅은 활성 스코프로 `Reminder`를 조회하고, 같은 쿼리 임베딩으로 관련 `Statement`와 `Event`도 함께 조회해 주입한다.
-  - Claude Code의 프롬프트 시점 훅은 원문 의미 검색과 `query` 단계를 병렬 실행하고, `decision` 단계를 거쳐 주입한다.
+  - Claude Code와 Codex의 프롬프트 시점 훅은 원문 의미 검색과 `query` 단계를 병렬 실행하고, `decision` 단계를 거쳐 주입한다.
+    - Codex는 피어 메시지와 서브에이전트 등 사용자가 직접 입력하지 않은 턴의 회상을 건너뛴다.
   - 상태 파일은 기본 `Entity` 제한 여부(`entityFilter`)와 설정 기본 목록(`defaultEntities`)을 함께 저장한다.
     - `agy`에서 `entityFilter`가 거짓이면 전체 `Statement`와 `Event`를 검색하고, 참이면 `defaultEntities`에 연결된 항목만 검색한다(OR).
     - `agy`에서 `entityFilter`가 참이고 유효 목록이 비어 있으면 `Statement`와 `Event` 조회를 건너뛴다.
-    - Claude Code는 `defaultEntities`를 항상 후보 목록에 포함하며 의미 검색을 제한하지 않는다.
+    - Claude Code와 Codex는 `defaultEntities`를 항상 후보 목록에 포함하며 의미 검색을 제한하지 않는다.
     - 훅은 설정을 정상적으로 읽으면 `entityFilter`와 `defaultEntities`를 현재 디렉터리 결과로 교체한다.
     - 프롬프트 시점에 설정을 읽지 못하면 기존 `entityFilter`와 `defaultEntities`를 유지한다.
     - 설정 기본 목록 가운데 그래프에 없는 이름은 훅 로그(`missingEntities`), 표준 오류, `SessionStart` 주입 본문에 함께 알린다.
     - `defaultEntities`가 비어 있지 않으면 새 기억(`Statement`, `Event`)을 해당하는 기본 `Entity` 하나 이상에도 함께 연결하라는 규칙을 `SessionStart`에 넣는다.
-    - Codex는 `SessionStart`에서 상태 저장, 오타 확인, 안내 절 출력만 적용된다.
 - 프롬프트 시점 훅은 최소 길이 기준을 통과한 입력에만 임베딩과 그래프 조회를 실행한다.
   - 한글을 포함한 입력은 공백과 끝 문장부호를 제외하고 4자 이상일 때 통과한다.
   - 한글이 없는 입력은 공백 기준 2단어 이상일 때 통과한다.

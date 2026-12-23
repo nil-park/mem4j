@@ -17,6 +17,8 @@
 | 사용자 프롬프트 제출 시점 훅     | `UserPromptSubmit`: 프롬프트 제출 직후 Claude 처리 전에 실행된다. 컨텍스트 추가와 프롬프트 차단이 가능하다. | 전용 이벤트 없음. `PreInvocation`이 프롬프트 직후를 포함한 매 모델 호출 전에 실행되며, 입력에 `lastUserInput`이 포함된다. 스텝 주입과 호출 중단이 가능하다. |
 | 컨텍스트 압축 뒤 `SessionStart`  | `source: "compact"`로 `SessionStart`가 다시 실행된다.                                                       | 다시 실행되지 않는다.                                                                                                                                       |
 
+Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalContext` 주입을 확인했다. Codex도 컨텍스트 압축 뒤 `SessionStart`를 다시 실행한다.
+
 ## 훅 전제와 플랫폼 제약
 
 - Claude Code `additionalContext` 제약
@@ -24,6 +26,9 @@
   - `claude-session-start`는 출력이 9,000자를 넘으면 상시 지침 본문을 생략하고 `mem4j instruction recall -state`로 능동 조회하라는 안내만 주입한다.
   - 시스템 명령어 형식의 문구는 프롬프트 인젝션 방어를 유발할 수 있으므로, 훅 출력 머리말은 출처와 사실을 밝히는 서술형으로 작성한다.
   - `~/.claude/CLAUDE.md`와 `~/.gemini/GEMINI.md`에 `<!-- mem4j:start -->`와 `<!-- mem4j:end -->` 관리용 마커 블록으로 `mem4j` 훅 신뢰 선언과 기본 탐색·정정 안내를 배치한다.
+- Codex `additionalContext` 제약
+  - 기본 한도인 약 2,500토큰을 넘으면 Codex가 전문을 파일에 저장하고 일부만 모델에 전달한다.
+  - `UserPromptSubmit`은 `additionalContextLimit`을 10,000으로 지정한다.
 - `agy` `PreInvocation` 중복 호출 방지
   - 한 턴 안에서 도구를 여러 번 호출하면 `PreInvocation`도 매 호출마다 실행된다.
   - `agy-pre-invocation`은 세션 상태 파일(`mem4j-state.json`)에 마지막으로 처리한 사용자 입력 위치를 기록해, 같은 턴의 후속 모델 호출에서는 리마인더 조회를 건너뛴다.
@@ -33,7 +38,7 @@
   - 해당 디렉터리 필드가 비어 있는 환경에서는 `~/.config/mem4j/state/<세션ID>.json`으로 폴백한다.
   - 세션 시작 시 기본 폴백 디렉터리에서 현재 세션 파일을 제외하고 7일 넘게 수정되지 않은 `.json`과 `.mem4j-state-*.tmp` 파일을 정리한다.
   - 상태 파일 쓰기는 반쯤 쓰인 JSON이 읽히지 않도록 임시 파일 작성 뒤 이름 바꾸기로 교체한다(짧은 재시도 포함).
-  - Claude Code는 컴팩션 뒤 `SessionStart`가 다시 실행될 때 상태 파일의 기존 업무 스코프를 그대로 이어받아 상시 지침을 복원한다.
+  - Claude Code와 Codex는 컴팩션 뒤 `SessionStart`에서 상태 파일의 기존 업무 스코프를 이어받아 상시 지침을 복원한다.
 - `agy` 컴팩션 뒤 복원
   - `agy`는 컨텍스트 압축 뒤에 `SessionStart`를 다시 호출하지 않는다.
   - 대신 `agy-pre-invocation`이 `transcript.jsonl`의 `CHECKPOINT` 수 증가를 감지한다.
@@ -48,7 +53,7 @@
     - CLI는 세션의 작업 디렉터리를 알 수 없으므로 `config.json`을 읽지 않는다.
     - Claude Code 훅 입력의 `cwd`는 세션 중 `cd`를 따라 바뀐다.
       - `CLAUDE_PROJECT_DIR`은 세션을 띄운 디렉터리로 유지된다.
-    - Codex에는 프롬프트 훅이 없으므로 설정 변경은 다음 `SessionStart`에서 반영된다.
+    - Codex 훅은 `cwd`를 사용하며 프롬프트마다 설정을 다시 읽는다.
 - 기본 `Entity` 설정 전제
   - 동작 규칙은 [실행 구조 문서](../architecture/runtime.md#훅-연동과-로컬-설정)를 따른다.
   - `recallStatements`와 `recallEvents`는 빈 슬라이스(`[]string{}`)도 전체 검색으로 처리하므로, `agy` 제한 모드에서 유효 `Entity`가 비어 있으면 호출을 건너뛴다.
@@ -56,7 +61,7 @@
   - 이전 상태 파일에 `addedEntities` 필드가 남아 있어도 JSON 해석 시 무시되어 세션이 정상 동작한다.
 - 프롬프트 단독 질의의 한계
   - `agy` 프롬프트 훅은 현재 프롬프트만 임베딩해 질의로 사용한다.
-  - Claude Code 프롬프트 훅은 최근 3턴을 `query` 단계와 `decision` 단계에 함께 넘겨 앞선 대화 맥락을 반영한다.
+  - Claude Code와 Codex의 프롬프트 훅은 최근 3턴을 `query` 단계와 `decision` 단계에 함께 넘겨 앞선 대화 맥락을 반영한다.
 - 프롬프트 실행 로그와 쿼리 병렬화
   - 프롬프트 훅은 단일 쿼리 임베딩으로 `Reminder`·`Statement`·`Event` 세 읽기 쿼리를 병렬 실행해 대기 시간을 줄인다.
   - 훅과 워커 로그는 세션 ID가 있으면 `~/.config/mem4j/logs/<세션 ID>.jsonl`에, 없으면 `~/.config/mem4j/hook.log`에 JSONL 형식으로 기록한다.
@@ -67,12 +72,14 @@
     - 프롬프트 길이 필터 기준은 [실행 구조 문서](../architecture/runtime.md#훅-연동과-로컬-설정)를 참고한다.
 - 타임아웃과 장애 허용
   - `mem4j hook`은 그래프 저장소 연결, 임베딩, 읽기 조회에 10초 타임아웃을 적용한다.
-    - Claude Code 프롬프트 훅은 연결·회상·`query` 단계·`decision` 단계 전체에 25초 상한을 적용해, 30초 기본 훅 타임아웃을 넘기 전에 알림과 폴백 결과를 출력한다.
+    - Claude Code와 Codex의 프롬프트 훅은 저장소 연결부터 회상 결과를 얻기까지 25초 상한을 적용한다.
+      - 30초 훅 타임아웃 전에 알림과 폴백 결과를 출력한다.
     - `query` 단계에는 10초 타임아웃을, `decision` 단계 HTTP 요청마다 10초 타임아웃을 적용한다.
   - 설정·자격 증명·네트워크 오류가 발생해도 종료 코드 0과 빈 응답을 반환한다.
     - 원문 검색이 실패하면 로그 상태는 `error`로 기록한다.
-- Claude Code 상태 파일 잠금과 중복 주입 방지
-  - 병렬 도구 호출로 `PostToolUse`가 동시에 실행될 수 있으므로, 상태 파일 갱신은 `<상태 파일>.lock`을 `O_CREATE|O_EXCL`로 생성해 직렬화한다.
+- Claude Code와 Codex 상태 파일 잠금 및 중복 주입 방지
+  - Claude Code에서는 병렬 도구 호출로 `PostToolUse`가 동시에 실행될 수 있다.
+  - 두 하네스 모두 상태 파일 갱신은 `<상태 파일>.lock`을 `O_CREATE|O_EXCL`로 생성해 직렬화한다.
   - 잠금은 짧은 재시도와 총 대기 상한을 적용하며, 오래된 잠금 파일은 제거하고 잠금 획득에 실패하면 상태 쓰기만 건너뛴 채 주입을 계속한다.
   - 주입한 항목의 키는 유형 접두사(`reminder:`, `statement:`, `event:`)를 붙여 상태 파일에 기록하고, 이미 기록된 항목은 다시 주입하지 않는다.
   - 누적된 키는 `source: "compact"`인 `SessionStart`에서 초기화한다.
@@ -92,8 +99,10 @@
   - 다른 `Stop` 훅이 응답을 차단해 턴이 이어지면 같은 턴 번호로 기록이 여러 줄 남을 수 있으며, 마지막 줄이 최종 응답에 해당한다.
 - 프롬프트 `query` 단계와 `decision` 단계
   - 하네스에 의존하지 않는 공통 회상 함수(`runPromptRecall`)가 `query` 단계 호출, 후보 수집, `decision` 단계 호출, 실패 처리를 수행한다.
-    - Claude Code 훅은 트랜스크립트에서 최근 3턴을 읽어 공통 함수에 넘기고, 결과 주입과 상태 저장만 맡는다.
-  - `claude-user-prompt`는 원문 의미 검색, 전체 `Entity` 이름 갱신, `query` 단계를 병렬로 시작한다.
+    - Claude Code와 Codex 훅은 트랜스크립트에서 최근 3턴을 읽어 공통 함수에 넘기고, 결과 주입과 상태 저장을 맡는다.
+    - Codex에서 훅을 실행할 때 rollout에는 현재 턴의 `task_started`가 있고 `UserMessage`는 아직 없다.
+    - `turn_trigger`가 `user` 외의 비어 있지 않은 값이거나 세션에 `parent_thread_id`가 있으면 회상을 건너뛴다.
+  - `claude-user-prompt`와 `codex-user-prompt`는 원문 의미 검색, 전체 `Entity` 이름 갱신, `query` 단계를 병렬로 시작한다.
     - `SessionStart`와 직전 프롬프트가 상태 파일의 `knownEntities`에 이름 목록을 저장해 두며, 목록이 있을 때에는 조회 완료를 기다리지 않고 `query` 단계를 즉시 시작한다.
     - 모델이 고른 `Entity` 이름은 새로 읽은 목록으로 검증한다.
     - 원문 의미 검색은 활성 스코프의 `Reminder`와 전체 `Statement`·`Event`를 찾는다.
@@ -252,10 +261,12 @@
   - 턴의 첫 프롬프트에는 `task_started` 시각을 쓰고, steering 메시지에는 각자의 시각을 쓴다.
     - Codex는 처음 시작할 때와 재개할 때 모두 턴 안에서 `SessionStart` 주입을 `UserMessage`보다 먼저 기록한다.
     - 따라서 첫 `SessionStart` 주입도 `agy`처럼 `Prompt #1`에 배치한다([#19](https://github.com/nil-park/mem4j/issues/19)).
-  - 훅 행과 주입 본문은 `agy`와 같은 시각 기준으로 턴에 배치한다.
+  - `SessionStart` 훅 행과 주입 본문은 `agy`와 같은 시각 기준으로 턴에 배치한다.
     - 훅 로그 시각은 초 단위로 절삭되므로 `ok` 상태의 `codex-session-start` 로그를 주입 메시지와 순서대로 짝짓는다.
     - 짝지은 훅 행에는 주입 메시지의 밀리초 시각을 부여해 두 행을 항상 같은 턴에 배치한다.
   - 주입 본문은 mem4j 헤더로 시작하는 `developer` 메시지의 `input_text` 블록에서 읽고, `payload.id`를 주입 ID로 쓴다.
+  - `UserPromptSubmit` 훅 행은 훅 로그의 프롬프트 순번에 따라 배치한다.
+    - 주입 본문은 해당 `UserMessage` 뒤에 기록한 `developer` 메시지에서 읽는다.
   - 토큰은 `token_usage_record`를 `response_id` 기준으로 중복을 제거해 집계한다.
     - 입력 토큰에서 캐시 읽기와 캐시 쓰기를 뺀 값을 비캐시 입력으로 표시한다.
     - `output_tokens`에 추론 토큰이 이미 포함되어 있으므로 따로 더하지 않는다.

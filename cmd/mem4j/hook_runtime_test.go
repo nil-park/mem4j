@@ -30,6 +30,14 @@ func TestFilterOutInjected(t *testing.T) {
 }
 
 func TestSessionStartCompactResetsInjectedKeysAndSavesModel(t *testing.T) {
+	for _, action := range []string{"claude-session-start", "codex-session-start"} {
+		t.Run(action, func(t *testing.T) {
+			testSessionStartCompact(t, action)
+		})
+	}
+}
+
+func testSessionStartCompact(t *testing.T, action string) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
 	if err := os.WriteFile(cfgPath, []byte(`{"default":{"scopes":[]}}`), 0o600); err != nil {
@@ -50,11 +58,11 @@ func TestSessionStartCompactResetsInjectedKeysAndSavesModel(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	if err := run(
-		[]string{"hook", "claude-session-start", "-config", cfgPath, "-state-dir", stateDir, "-log", filepath.Join(dir, "hook.log")},
+		[]string{"hook", action, "-config", cfgPath, "-state-dir", stateDir, "-log", filepath.Join(dir, "hook.log")},
 		strings.NewReader(`{"session_id":"s1","source":"compact","model":"claude-opus-5"}`),
 		&stdout, &stderr,
 	); err != nil {
-		t.Fatalf("claude-session-start failed: %v", err)
+		t.Fatalf("%s failed: %v", action, err)
 	}
 
 	got, err := loadSessionState(statePath)

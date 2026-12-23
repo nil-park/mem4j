@@ -285,6 +285,14 @@ func (b *viewStateBuilder) ingestHookLogLine(line string) bool {
 		return b.ingestTimeAlignedHookLog(e)
 	case "claude-user-prompt":
 		return b.ingestUserPromptHook(e)
+	case "codex-user-prompt":
+		if e.Status == "skipped" && (e.Reason == nonUserPromptReasonSubagent || e.Reason == nonUserPromptReasonSystem || e.Reason == "memory_disabled") {
+			return false
+		}
+		if e.PromptOrdinal > 0 {
+			e.Turn = e.PromptOrdinal
+		}
+		return b.ingestUserPromptHook(e)
 	case "claude-post-tool-use":
 		return b.ingestPostToolUseHook(e)
 	case "claude-stop":

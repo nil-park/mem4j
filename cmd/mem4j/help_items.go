@@ -84,5 +84,6 @@ var actionHelpItems = map[string][]helpItem{
 		{"agy-session-start", "Inject active instructions and scope list on agy SessionStart"},
 		{"agy-pre-invocation", "Inject matching reminders, statements, and events on agy PreInvocation (once per user turn)"},
 		{"codex-session-start", "Inject active instructions and scope list on Codex SessionStart"},
+		{"codex-user-prompt", "Inject matching reminders, statements, and events on Codex UserPromptSubmit"},
 	},
 }

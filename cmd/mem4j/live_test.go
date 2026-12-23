@@ -1,15 +1,42 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/neo4j/neo4j-go-driver/v5/neo4j"
 )
+
+func TestLiveCodexSessionStartCachesEntities(t *testing.T) {
+	ctx, s := openLiveStore(t)
+	entities, err := s.listEntities(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := buildSessionEntityContext(sessionEntityState{}, entities).allNames
+	if len(want) == 0 {
+		t.Skip("live graph has no entities")
+	}
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	writeViewFixture(t, cfgPath, `{"default":{"scopes":["test-scope"]}}`)
+	stateDir := filepath.Join(dir, "state")
+	var stdout, stderr bytes.Buffer
+	if err := run([]string{"hook", "codex-session-start", "-config", cfgPath, "-state-dir", stateDir, "-log", filepath.Join(dir, "hook.log")}, strings.NewReader(`{"session_id":"test-session","source":"startup"}`), &stdout, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	st, err := loadSessionState(filepath.Join(stateDir, "test-session.json"))
+	if err != nil || !slices.Equal(st.KnownEntities, want) {
+		t.Fatalf("known entities count = %d, want %d (err=%v, stderr=%s)", len(st.KnownEntities), len(want), err, stderr.String())
+	}
+}
 
 func openLiveStore(t *testing.T) (context.Context, *store) {
 	t.Helper()

@@ -117,8 +117,8 @@ func alignViewState(
 }
 
 // alignByTimestamp assigns hook log rows and mem4j attachments (Turn -1) to the
-// last prompt created at or before their time. agy and Codex hook logs carry
-// no turn number, and an agy prompt queued during a turn is written to the
+// last prompt created at or before their time. agy and Codex SessionStart logs
+// carry no turn number, and an agy prompt queued during a turn is written to the
 // transcript after the recall it triggered.
 func alignByTimestamp(prompts []viewPrompt, items []viewItem, attachments []viewInjectAttachment) ([]viewItem, []viewInjectAttachment) {
 	type promptTime struct {

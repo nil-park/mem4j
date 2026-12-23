@@ -186,6 +186,68 @@ func TestViewCodexResumeInjectionPairing(t *testing.T) {
 	}
 }
 
+func TestViewCodexPromptRecallAlignment(t *testing.T) {
+	body := mem4jPromptContextHeader + "\nrecalled memory"
+	transcript := []string{
+		codexTaskStarted(t, "2026-12-23T00:00:00.100Z", "user"),
+		codexUserMessage(t, "2026-12-23T00:00:00.150Z", "first"),
+		codexTaskStarted(t, "2026-12-23T00:00:01.100Z", "user"),
+		codexUserMessage(t, "2026-12-23T00:00:01.150Z", "no matches"),
+		codexTaskStarted(t, "2026-12-23T00:00:02.100Z", "queue"),
+		codexUserMessage(t, "2026-12-23T00:00:02.150Z", "peer message"),
+		codexDeveloper(t, "2026-12-23T00:00:02.200Z", "peer", body),
+		codexTaskStarted(t, "2026-12-23T00:00:03.100Z", "user"),
+		codexUserMessage(t, "2026-12-23T00:00:03.150Z", "with matches"),
+		codexDeveloper(t, "2026-12-23T00:00:03.200Z", "match", body),
+		codexUserMessage(t, "2026-12-23T00:00:03.800Z", "steering"),
+		codexDeveloper(t, "2026-12-23T00:00:03.850Z", "steer", body),
+	}
+	logs := []string{
+		`{"ts":"2026-12-23T00:00:01Z","event":"codex-user-prompt","turn":1,"promptOrdinal":2,"status":"ok","queryModel":"sonnet","durationMs":30}`,
+		`{"ts":"2026-12-23T00:00:02Z","event":"codex-user-prompt","turn":1,"status":"skipped","reason":"peer_prompt","durationMs":5}`,
+		`{"ts":"2026-12-23T00:00:03Z","event":"codex-user-prompt","turn":2,"promptOrdinal":3,"status":"ok","queryModel":"sonnet","decisionModel":"gemini-decision-2","decisionKept":["statement:a"],"durationMs":30}`,
+		`{"ts":"2026-12-23T00:00:03Z","event":"codex-user-prompt","turn":3,"promptOrdinal":4,"status":"ok","matchedKeys":["reminder:b"],"durationMs":30}`,
+	}
+	for _, logsFirst := range []bool{false, true} {
+		b := newCodexTestBuilder()
+		if !logsFirst {
+			ingestCodexLines(t, b, transcript...)
+		}
+		for _, line := range logs {
+			b.ingestHookLogLine(line)
+		}
+		if logsFirst {
+			ingestCodexLines(t, b, transcript...)
+		}
+		snap := buildSnapshot(b, "recall")
+		if len(snap.Turns) != 4 || len(findTurn(t, snap, 1).Items) != 0 || len(findTurn(t, snap, 2).Items) != 2 {
+			t.Fatalf("unexpected turns: %+v", snap.Turns)
+		}
+		for _, tc := range []struct {
+			turn int
+			id   string
+			want int
+		}{{3, "match", 4}, {4, "steer", 2}} {
+			items := findTurn(t, snap, tc.turn).Items
+			if len(items) != tc.want {
+				t.Fatalf("turn %d items = %+v", tc.turn, items)
+			}
+			found := false
+			for _, item := range items {
+				if item.Badge == "inject" && item.InjectID == tc.id && item.HookEvent == "UserPromptSubmit" {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("turn %d missing attachment %s: %+v", tc.turn, tc.id, items)
+			}
+		}
+		if _, ok := b.injectBody("peer"); ok {
+			t.Fatal("peer injection recorded")
+		}
+	}
+}
+
 func TestViewCodexOpenAIPricingTiers(t *testing.T) {
 	rates := map[string][2][3]float64{
 		"gpt-6.2-sol":   {{2, 0.10, 10}, {4, 0.20, 15}},
