@@ -14,6 +14,7 @@ var resourceHelpItems = []helpItem{
 	{"event", "Manage timestamped history linked to entities with embedding recall"},
 	{"graph", "Run read-only Cypher queries against the Neo4j graph"},
 	{"hook", "Handle Claude Code, agy, and Codex CLI hook events"},
+	{"siwc", "Manage Sign in with ChatGPT credentials and verify connectivity"},
 	{"view", "List recent Claude Code, agy, and Codex sessions and view Claude Code sessions live"},
 }
 
@@ -85,5 +86,11 @@ var actionHelpItems = map[string][]helpItem{
 		{"agy-pre-invocation", "Inject matching reminders, statements, and events on agy PreInvocation (once per user turn)"},
 		{"codex-session-start", "Inject active instructions and scope list on Codex SessionStart"},
 		{"codex-user-prompt", "Inject matching reminders, statements, and events on Codex UserPromptSubmit"},
+	},
+	"siwc": {
+		{"login", "Sign in with ChatGPT in the browser and save credentials"},
+		{"logout", "Revoke the stored refresh token and clear local tokens"},
+		{"status", "Show stored Sign in with ChatGPT status without network requests"},
+		{"ping", "Refresh if needed and send a short test request to gpt-6.2-sol"},
 	},
 }

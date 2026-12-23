@@ -71,6 +71,38 @@ mem4j event list -entity "Recallar 안드로이드 앱"
 mem4j event recall -query "앱 이름 변경"
 ```
 
+## Sign in with ChatGPT (`mem4j siwc`)
+
+- 훅은 아직 SIWC를 사용하지 않으며, 현재는 CLI 명령으로 로그인과 연결 상태만 확인한다.
+- 자격 증명 파일 기본 경로는 `~/.config/mem4j/.secrets/siwc.json`이다.
+
+```bash
+mem4j siwc login
+mem4j siwc status
+mem4j siwc ping
+mem4j siwc logout
+```
+
+- `login`은 브라우저를 열어 승인을 받고 토큰을 저장한 뒤, 사용하지 않을 때의 로그인 유지 기한(30일)을 출력한다.
+  - 브라우저를 자동으로 열지 못하면 터미널에 로그인 URL을 출력한다.
+- `status`는 네트워크 요청 없이 로그인 여부, 이메일, 로그인 유지 기한, 자동 갱신되는 액세스 토큰 만료 시각, 요금제 권한 여부를 출력한다.
+  - 사용하지 않을 때의 로그인 유지 기한(리프레시 토큰 저장 후 30일)이 지났을 때만 `expired`로 표시한다.
+- `ping`은 필요하면 토큰을 갱신한 뒤 `gpt-6.2-sol`에 짧은 요청을 보내 성공 여부, 모델, 소요 시간을 출력한다.
+  - 토큰을 갱신했으면 갱신 소요 시간을 따로 출력한다.
+  - 구독 한도를 조금 쓴다.
+- `logout`은 서버에 리프레시 토큰 폐기를 요청한 뒤 저장된 액세스 토큰과 리프레시 토큰을 지운다.
+  - 서버 폐기를 확인하지 못해도 로컬 토큰은 지우며, ChatGPT 설정에서 앱 연결을 끊으라는 안내를 출력한다.
+
+### 다른 ChatGPT 계정으로 로그인
+
+- 로그아웃한 뒤 자격 증명 파일을 지우고 다시 로그인한다.
+
+```bash
+mem4j siwc logout
+rm ~/.config/mem4j/.secrets/siwc.json
+mem4j siwc login
+```
+
 ## Codex 훅 등록
 
 `mem4j`를 설치한 뒤 Codex 사용자 설정 디렉터리의 `hooks.json`에 다음 훅을 등록한다. 기본 경로는 `~/.codex/hooks.json`이다.
