@@ -23,6 +23,7 @@ func TestPromptRecallQueryModelAndCost(t *testing.T) {
 	}{
 		{"claude-user-prompt", "sonnet", claudecli.RunQuery, 0.003, 0.003},
 		{"codex-user-prompt", "gpt-6.2-sol", claudecli.RunCodexQuery, 0, 0.006822},
+		{"agy-pre-invocation", "gemini-helium-low", claudecli.RunAgyQuery, 0, 0.0051165},
 	} {
 		t.Run(tc.action, func(t *testing.T) {
 			deps := defaultPromptRecallDeps(&store{}, &vertexEmbedder{}, tc.action)

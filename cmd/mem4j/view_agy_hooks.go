@@ -10,12 +10,15 @@ import (
 func (b *viewStateBuilder) ingestTimeAlignedHookLog(e hookLogEntry) bool {
 	name := "SessionStart hook"
 	var extras []string
+	var hasQuery, hasDecision bool
 	if e.Event == "agy-pre-invocation" {
 		if e.Status == "skipped" && e.Reason == "duplicate_turn" {
 			return false
 		}
 		name = "PreInvocation hook"
-		if e.Status == "ok" && len(e.MatchedKeys) == 0 {
+		hasQuery = b.addQueryItem(e, -1)
+		hasDecision = b.addDecisionItem(e, -1)
+		if e.Status == "ok" && len(e.MatchedKeys) == 0 && !hasQuery && !hasDecision {
 			extras = append(extras, "no match")
 		}
 	} else if len(e.ActiveScopes) > 0 {
@@ -24,6 +27,10 @@ func (b *viewStateBuilder) ingestTimeAlignedHookLog(e hookLogEntry) bool {
 	if e.Error != "" {
 		extras = append(extras, e.Error)
 	}
+	hookMsg := formatHookStatusWithExtra(name, e.Status, e.Reason, strings.Join(extras, ", "), e.DurationMs)
+	if e.Event == "agy-pre-invocation" && !hasDecision && len(e.DroppedKeys) > 0 {
+		hookMsg = appendKeyLists(hookMsg, formatLabeledKeys("duplicate", e.DroppedKeys))
+	}
 	b.addItem(viewItem{
 		Turn:       -1,
 		Timestamp:  e.Timestamp,
@@ -31,19 +38,33 @@ func (b *viewStateBuilder) ingestTimeAlignedHookLog(e hookLogEntry) bool {
 		Mode:       "sync",
 		Event:      e.Event,
 		HookStatus: e.Status,
-		Message:    formatHookStatusWithExtra(name, e.Status, e.Reason, strings.Join(extras, ", "), e.DurationMs),
+		Message:    hookMsg,
 		DurationMs: e.DurationMs,
 	})
-	if e.Event == "agy-pre-invocation" && len(e.MatchedKeys) > 0 {
-		b.addItem(viewItem{
-			Turn:      -1,
-			Timestamp: e.Timestamp,
-			Badge:     "inject",
-			Mode:      "sync",
-			Event:     "inject",
-			HookEvent: "PreInvocation",
-			Message:   formatAgyRecallMessage(e),
-		})
+	if e.Event == "agy-pre-invocation" {
+		if hasQuery || hasDecision {
+			if keys := injectedKeysForHook("UserPromptSubmit", e); len(keys) > 0 {
+				b.addItem(viewItem{
+					Turn:      -1,
+					Timestamp: e.Timestamp,
+					Badge:     "inject",
+					Mode:      "sync",
+					Event:     "inject",
+					HookEvent: "PreInvocation",
+					Message:   formatKeyInjectMessage("PreInvocation", keys),
+				})
+			}
+		} else if len(e.MatchedKeys) > 0 {
+			b.addItem(viewItem{
+				Turn:      -1,
+				Timestamp: e.Timestamp,
+				Badge:     "inject",
+				Mode:      "sync",
+				Event:     "inject",
+				HookEvent: "PreInvocation",
+				Message:   formatAgyRecallMessage(e),
+			})
+		}
 	}
 	return true
 }

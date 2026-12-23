@@ -15,7 +15,7 @@
 
 - 훅 주입이 기본 전달 경로다.
   - `SessionStart`에서 병합한 상시 지침(`Instruction`)과 전체 `Scope` 목록을 주입한다.
-  - `UserPromptSubmit`에서 프롬프트 원문 검색과 `query` 단계를 병렬 실행하고, 후보를 합쳐 `decision` 단계로 선별한 뒤 조건부 `Reminder`와 함께 동기로 주입한다.
+  - `UserPromptSubmit`(Claude Code, Codex)과 `PreInvocation`(`agy`)에서 프롬프트 원문 검색과 `query` 단계를 병렬 실행하고, 후보를 합쳐 `decision` 단계로 선별한 뒤 조건부 `Reminder`와 함께 동기로 주입한다.
 - `query` 단계가 `Entity`와 검색어를 모두 빈 배열로 반환해도 기본 `Entity`가 있으면 거기에 연결된 기억을 판별한다.
   - 기본 `Entity`도 없을 때에만 `Statement`와 `Event` 조회와 `decision` 단계를 건너뛴다.
 - `Reminder`는 원문 의미 검색 결과를 `decision` 단계 없이 주입한다.
@@ -56,13 +56,9 @@
     - `-`로 시작하는 스코프 이름은 `scope create`와 `instruction recall -scope`에서 거부한다.
     - `default.scopes`를 먼저 적용하고, 같은 배열에서는 적힌 순서대로 적용한다.
     - 작업 디렉터리가 여럿이면 하나에서라도 제외된 스코프는 세션 전체에서 제외한다.
-  - `entities`: 하네스마다 역할이 다른 기본 `Entity` 목록
-    - Claude Code와 Codex에서는 항상 후보에 포함하는 기본 목록이며, 의미 검색은 항상 전체 기억을 대상으로 한다.
-      - `entities` 키가 없거나 `[]`이면 기본 목록이 없는 상태로 처리한다.
-    - `agy`에서는 `Statement`와 `Event` 의미 검색 대상을 제한하는 목록이다.
-      - `entities` 키가 없거나 `null`인 항목은 `Entity` 제한을 적용하지 않으며 경로 매칭에서도 제외한다.
-      - 값이 빈 배열(`[]`)이거나 공백 항목뿐이면 제한을 켜되 추가하는 이름은 없다.
-      - `default.entities`가 없고 작업 디렉터리가 여럿일 때 하나라도 매칭되지 않으면 세션 전체를 전체 검색으로 유지한다.
+  - `entities`: 항상 후보에 포함하는 기본 `Entity` 목록
+    - Claude Code, `agy`, Codex 모두에서 기본 후보 목록으로 사용하며, 의미 검색은 항상 전체 기억을 대상으로 한다.
+    - `entities` 키가 없거나 `[]`이면 기본 목록이 없는 상태로 처리한다.
     - `default.entities`가 있으면 모든 디렉터리에 적용한다.
       - 등록하지 않은 디렉터리와 작업 디렉터리를 알 수 없는 경우에도 `default.entities`를 적용한다.
       - 경로별 `entities` 목록은 `default.entities`에 합집합으로 더한다.
@@ -81,13 +77,12 @@
   - `mem4j instruction recall -state <경로> -scope <이름>` 호출 시 제외 스코프는 저장하지 않는다.
     - 제외한 스코프는 표준 오류로 알리고 나머지 스코프만 누적한다.
   - `-state` 없이 `mem4j instruction recall -scope <이름>`을 호출하면 제외 목록과 무관하게 조회한다.
-  - `agy`의 프롬프트 시점 훅은 활성 스코프로 `Reminder`를 조회하고, 같은 쿼리 임베딩으로 관련 `Statement`와 `Event`도 함께 조회해 주입한다.
-  - Claude Code와 Codex의 프롬프트 시점 훅은 원문 의미 검색과 `query` 단계를 병렬 실행하고, `decision` 단계를 거쳐 주입한다.
+  - Claude Code, `agy`, Codex의 프롬프트 시점 훅은 원문 의미 검색과 `query` 단계를 병렬 실행하고, `decision` 단계를 거쳐 주입한다.
+    - `agy`는 서브에이전트(`rootConversationId`가 `conversationId`와 다른 대화)에서 회상을 건너뛴다.
+    - `agy`는 컨텍스트 압축(`CHECKPOINT` 수 증가)이 감지되면 서브에이전트에서도 상시 지침을 다시 주입한다.
     - Codex는 피어 메시지와 서브에이전트 등 사용자가 직접 입력하지 않은 턴의 회상을 건너뛴다.
-  - 상태 파일은 기본 `Entity` 제한 여부(`entityFilter`)와 설정 기본 목록(`defaultEntities`)을 함께 저장한다.
-    - `agy`에서 `entityFilter`가 거짓이면 전체 `Statement`와 `Event`를 검색하고, 참이면 `defaultEntities`에 연결된 항목만 검색한다(OR).
-    - `agy`에서 `entityFilter`가 참이고 유효 목록이 비어 있으면 `Statement`와 `Event` 조회를 건너뛴다.
-    - Claude Code와 Codex는 `defaultEntities`를 항상 후보 목록에 포함하며 의미 검색을 제한하지 않는다.
+  - 상태 파일은 기본 `Entity` 설정 여부(`entityFilter`)와 설정 기본 목록(`defaultEntities`)을 함께 저장한다.
+    - Claude Code, `agy`, Codex 모두 `defaultEntities`를 항상 후보 목록에 포함하며 의미 검색을 제한하지 않는다.
     - 훅은 설정을 정상적으로 읽으면 `entityFilter`와 `defaultEntities`를 현재 디렉터리 결과로 교체한다.
     - 프롬프트 시점에 설정을 읽지 못하면 기존 `entityFilter`와 `defaultEntities`를 유지한다.
     - 설정 기본 목록 가운데 그래프에 없는 이름은 훅 로그(`missingEntities`), 표준 오류, `SessionStart` 주입 본문에 함께 알린다.

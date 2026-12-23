@@ -34,29 +34,28 @@ type agySystemMessageInner struct {
 }
 
 type agyInjectStep struct {
-	SystemMessage    *agySystemMessageInner `json:"systemMessage,omitempty"`
-	EphemeralMessage string                 `json:"ephemeralMessage,omitempty"`
+	SystemMessage *agySystemMessageInner `json:"systemMessage,omitempty"`
 }
 
 type agyInjectOutput struct {
 	InjectSteps []agyInjectStep `json:"injectSteps"`
 }
 
-func formatSessionContext(activeScopes []string, statePath string, insts []Instruction, allScopes []Scope, entityCtx sessionEntityContext, maxRunes int, isAgy bool) string {
+func formatSessionContext(activeScopes []string, statePath string, insts []Instruction, allScopes []Scope, entityCtx sessionEntityContext, maxRunes int) string {
 	if len(insts) == 0 && len(allScopes) == 0 && !entityCtx.enabled {
 		return ""
 	}
-	full := buildSessionContext(activeScopes, statePath, insts, allScopes, entityCtx, false, isAgy)
+	full := buildSessionContext(activeScopes, statePath, insts, allScopes, entityCtx, false)
 	if maxRunes <= 0 || utf8.RuneCountInString(full) <= maxRunes {
 		return full
 	}
 	if len(insts) > 0 {
-		return buildSessionContext(activeScopes, statePath, nil, allScopes, entityCtx, true, isAgy)
+		return buildSessionContext(activeScopes, statePath, nil, allScopes, entityCtx, true)
 	}
 	return full
 }
 
-func buildSessionContext(activeScopes []string, statePath string, insts []Instruction, allScopes []Scope, entityCtx sessionEntityContext, omittedInstructions, isAgy bool) string {
+func buildSessionContext(activeScopes []string, statePath string, insts []Instruction, allScopes []Scope, entityCtx sessionEntityContext, omittedInstructions bool) string {
 	var b strings.Builder
 	b.WriteString(mem4jSessionContextHeader + "\n")
 	fmt.Fprintf(&b, "활성 스코프: %s\n", strings.Join(activeScopes, ", "))
@@ -77,7 +76,7 @@ func buildSessionContext(activeScopes []string, statePath string, insts []Instru
 		b.WriteString("\n### 등록된 전체 스코프 목록\n\n")
 		writeScopes(&b, allScopes)
 	}
-	if sec := formatSessionEntitySection(entityCtx, isAgy); sec != "" {
+	if sec := formatSessionEntitySection(entityCtx); sec != "" {
 		out := strings.TrimRight(b.String(), "\n")
 		return out + "\n\n" + sec
 	}
@@ -204,7 +203,9 @@ func writeAgyStepsOutput(w io.Writer, sessionMsg, promptMsg string) error {
 		})
 	}
 	if promptMsg != "" {
-		steps = append(steps, agyInjectStep{EphemeralMessage: promptMsg})
+		steps = append(steps, agyInjectStep{
+			SystemMessage: &agySystemMessageInner{SystemMessage: promptMsg},
+		})
 	}
 	if len(steps) == 0 {
 		writeAgyEmptyOutput(w)

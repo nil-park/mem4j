@@ -381,6 +381,104 @@ func (b *viewStateBuilder) ingestHookLogLine(line string) bool {
 	return true
 }
 
+func (b *viewStateBuilder) addQueryItem(e hookLogEntry, turn int) bool {
+	hasQuery := e.QueryMs > 0 || e.QueryTokens != nil || e.QueryCostUSD > 0 || len(e.QueryEntities) > 0 || len(e.QueryTerms) > 0 || e.QueryError != "" || e.QueryModel != ""
+	if !hasQuery {
+		return false
+	}
+	tok := hookTokensToView(e.QueryTokens)
+	var costPtr *float64
+	if e.QueryCostUSD > 0 {
+		c := e.QueryCostUSD
+		costPtr = &c
+	}
+	var latPtr *int64
+	if e.QueryMs > 0 {
+		l := e.QueryMs
+		latPtr = &l
+	}
+	parts := []string{"query"}
+	if e.QueryModel != "" {
+		parts = append(parts, e.QueryModel)
+	}
+	if e.QueryMs > 0 {
+		parts = append(parts, fmt.Sprintf("(%s)", formatDurationBrief(e.QueryMs)))
+	}
+	msg := appendKeyLists(
+		strings.Join(parts, " "),
+		formatLabeledKeys("entities", e.QueryEntities),
+		formatLabeledKeys("queries", e.QueryTerms),
+	)
+	if e.QueryError != "" {
+		msg += "; error: " + e.QueryError
+	}
+	b.addItem(viewItem{
+		Turn:       turn,
+		Timestamp:  e.Timestamp,
+		Badge:      "query",
+		Mode:       "sync",
+		Category:   "query",
+		Event:      "query",
+		Message:    msg,
+		Tokens:     tok,
+		CostUSD:    costPtr,
+		LatencyMs:  latPtr,
+		DurationMs: e.QueryMs,
+	})
+	return true
+}
+
+func (b *viewStateBuilder) addDecisionItem(e hookLogEntry, turn int) bool {
+	hasDecision := e.DecisionMs > 0 || e.DecisionTokens != nil || e.DecisionCostUSD > 0 || len(e.DecisionCandidates) > 0 || e.DecisionError != "" || e.DecisionFallback || e.DecisionModel != ""
+	if !hasDecision {
+		return false
+	}
+	tok := hookTokensToView(e.DecisionTokens)
+	var costPtr *float64
+	if e.DecisionCostUSD > 0 {
+		c := e.DecisionCostUSD
+		costPtr = &c
+	}
+	var latPtr *int64
+	if e.DecisionMs > 0 {
+		l := e.DecisionMs
+		latPtr = &l
+	}
+	parts := []string{fmt.Sprintf("decision kept %d/%d", len(e.DecisionKept), len(e.DecisionCandidates))}
+	if e.DecisionModel != "" {
+		parts = append(parts, e.DecisionModel)
+	}
+	if e.DecisionFallback {
+		parts = append(parts, "fallback")
+	}
+	if e.DecisionMs > 0 {
+		parts = append(parts, fmt.Sprintf("(%s)", formatDurationBrief(e.DecisionMs)))
+	}
+	msg := appendKeyLists(
+		strings.Join(parts, " "),
+		formatScoredKeyList("kept", e.DecisionKept, e.DecisionScores, 0, false),
+		formatScoredKeyList("decision dropped", e.DecisionDropped, e.DecisionScores, decisionDroppedPreviewLimit, true),
+		formatLabeledKeys("duplicate", e.DroppedKeys),
+	)
+	if e.DecisionError != "" {
+		msg += "; error: " + e.DecisionError
+	}
+	b.addItem(viewItem{
+		Turn:       turn,
+		Timestamp:  e.Timestamp,
+		Badge:      "decision",
+		Mode:       "sync",
+		Category:   "decision",
+		Event:      "decision",
+		Message:    msg,
+		Tokens:     tok,
+		CostUSD:    costPtr,
+		LatencyMs:  latPtr,
+		DurationMs: e.DecisionMs,
+	})
+	return true
+}
+
 func (b *viewStateBuilder) ingestUserPromptHook(e hookLogEntry) bool {
 	if e.Status == "skipped" && (e.Reason == nonUserPromptReasonPeer || e.Reason == nonUserPromptReasonTaskNotification) {
 		return false
@@ -394,94 +492,8 @@ func (b *viewStateBuilder) ingestUserPromptHook(e hookLogEntry) bool {
 	if e.Status != "skipped" {
 		b.userPromptActiveTurns[e.Turn] = true
 	}
-	hasQuery := e.QueryMs > 0 || e.QueryTokens != nil || e.QueryCostUSD > 0 || len(e.QueryEntities) > 0 || len(e.QueryTerms) > 0 || e.QueryError != "" || e.QueryModel != ""
-	if hasQuery {
-		tok := hookTokensToView(e.QueryTokens)
-		var costPtr *float64
-		if e.QueryCostUSD > 0 {
-			c := e.QueryCostUSD
-			costPtr = &c
-		}
-		var latPtr *int64
-		if e.QueryMs > 0 {
-			l := e.QueryMs
-			latPtr = &l
-		}
-		parts := []string{"query"}
-		if e.QueryModel != "" {
-			parts = append(parts, e.QueryModel)
-		}
-		if e.QueryMs > 0 {
-			parts = append(parts, fmt.Sprintf("(%s)", formatDurationBrief(e.QueryMs)))
-		}
-		msg := appendKeyLists(
-			strings.Join(parts, " "),
-			formatLabeledKeys("entities", e.QueryEntities),
-			formatLabeledKeys("queries", e.QueryTerms),
-		)
-		if e.QueryError != "" {
-			msg += "; error: " + e.QueryError
-		}
-		b.addItem(viewItem{
-			Turn:       e.Turn,
-			Timestamp:  e.Timestamp,
-			Badge:      "query",
-			Mode:       "sync",
-			Category:   "query",
-			Event:      "query",
-			Message:    msg,
-			Tokens:     tok,
-			CostUSD:    costPtr,
-			LatencyMs:  latPtr,
-			DurationMs: e.QueryMs,
-		})
-	}
-	hasDecision := e.DecisionMs > 0 || e.DecisionTokens != nil || e.DecisionCostUSD > 0 || len(e.DecisionCandidates) > 0 || e.DecisionError != "" || e.DecisionFallback || e.DecisionModel != ""
-	if hasDecision {
-		tok := hookTokensToView(e.DecisionTokens)
-		var costPtr *float64
-		if e.DecisionCostUSD > 0 {
-			c := e.DecisionCostUSD
-			costPtr = &c
-		}
-		var latPtr *int64
-		if e.DecisionMs > 0 {
-			l := e.DecisionMs
-			latPtr = &l
-		}
-		parts := []string{fmt.Sprintf("decision kept %d/%d", len(e.DecisionKept), len(e.DecisionCandidates))}
-		if e.DecisionModel != "" {
-			parts = append(parts, e.DecisionModel)
-		}
-		if e.DecisionFallback {
-			parts = append(parts, "fallback")
-		}
-		if e.DecisionMs > 0 {
-			parts = append(parts, fmt.Sprintf("(%s)", formatDurationBrief(e.DecisionMs)))
-		}
-		msg := appendKeyLists(
-			strings.Join(parts, " "),
-			formatScoredKeyList("kept", e.DecisionKept, e.DecisionScores, 0, false),
-			formatScoredKeyList("decision dropped", e.DecisionDropped, e.DecisionScores, decisionDroppedPreviewLimit, true),
-			formatLabeledKeys("duplicate", e.DroppedKeys),
-		)
-		if e.DecisionError != "" {
-			msg += "; error: " + e.DecisionError
-		}
-		b.addItem(viewItem{
-			Turn:       e.Turn,
-			Timestamp:  e.Timestamp,
-			Badge:      "decision",
-			Mode:       "sync",
-			Category:   "decision",
-			Event:      "decision",
-			Message:    msg,
-			Tokens:     tok,
-			CostUSD:    costPtr,
-			LatencyMs:  latPtr,
-			DurationMs: e.DecisionMs,
-		})
-	}
+	b.addQueryItem(e, e.Turn)
+	hasDecision := b.addDecisionItem(e, e.Turn)
 	hasJudge := e.JudgeMs > 0 || e.JudgeTokens != nil || e.JudgeCostUSD > 0 || len(e.JudgeCandidates) > 0
 	if hasJudge {
 		tok := hookTokensToView(e.JudgeTokens)

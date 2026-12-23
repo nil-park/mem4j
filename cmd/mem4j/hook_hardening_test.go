@@ -97,7 +97,6 @@ func TestFormatSessionContextFallsBackToActiveFetchOverLimit(t *testing.T) {
 		[]Scope{{Name: "박광석", Description: "사용자"}},
 		sessionEntityContext{},
 		claudeSessionSoftLimit,
-		false,
 	)
 	if strings.Contains(text, "<instruction") {
 		t.Fatalf("expected instructions to be omitted over soft limit")
@@ -116,7 +115,6 @@ func TestFormatSessionContextFallsBackToActiveFetchOverLimit(t *testing.T) {
 		[]Scope{{Name: "박광석", Description: "사용자"}},
 		sessionEntityContext{},
 		claudeSessionSoftLimit,
-		false,
 	)
 	if !strings.Contains(noStateText, `mem4j instruction recall -scope "박광석" -scope "코드 작성"`) {
 		t.Fatalf("expected scope-flag fetch hint when statePath is empty, got: %s", noStateText)

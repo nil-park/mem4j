@@ -11,7 +11,6 @@ import (
 type sessionEntityState struct {
 	enabled  bool
 	defaults []string
-	active   []string
 }
 
 type sessionEntityContext struct {
@@ -94,7 +93,6 @@ func buildSessionEntityContext(es sessionEntityState, all []Entity) sessionEntit
 	slices.Sort(allNames)
 
 	validDefaults := filterKnownEntities(es.defaults, known)
-	validActive := filterKnownEntities(es.active, known)
 	var missing []string
 	for _, raw := range es.defaults {
 		name := strings.TrimSpace(normalizeText(raw))
@@ -108,7 +106,6 @@ func buildSessionEntityContext(es sessionEntityState, all []Entity) sessionEntit
 		sessionEntityState: sessionEntityState{
 			enabled:  es.enabled,
 			defaults: validDefaults,
-			active:   validActive,
 		},
 		allNames: allNames,
 		missing:  mergeEntitySlices(missing, nil),
@@ -124,13 +121,6 @@ func filterKnownEntities(names []string, known map[string]struct{}) []string {
 		}
 	}
 	return mergeEntitySlices(out, nil)
-}
-
-func recordEntityFilterLog(entry *hookLogEntry, es sessionEntityState) {
-	if es.enabled {
-		entry.EntityFilter = true
-		entry.ActiveEntities = es.active
-	}
 }
 
 func recordMissingEntities(entry *hookLogEntry, stderr io.Writer, missing []string) {
@@ -149,26 +139,17 @@ func formatEntityFlags(names []string) string {
 	return strings.Join(parts, " ")
 }
 
-func formatSessionEntitySection(ctx sessionEntityContext, isAgy bool) string {
+func formatSessionEntitySection(ctx sessionEntityContext) string {
 	if !ctx.enabled {
 		return ""
 	}
-	if !isAgy && len(ctx.defaults) == 0 && len(ctx.missing) == 0 {
+	if len(ctx.defaults) == 0 && len(ctx.missing) == 0 {
 		return ""
 	}
 	var b strings.Builder
-	if isAgy {
-		b.WriteString("### 활성 Entity 필터\n\n")
-		if len(ctx.active) > 0 {
-			fmt.Fprintf(&b, "이 세션에는 다음 Entity에 연결된 Statement와 Event만 자동으로 주입한다: %s\n", strings.Join(ctx.active, ", "))
-		} else {
-			b.WriteString("이 세션에는 자동으로 주입할 Statement와 Event가 없다.\n")
-		}
-	} else {
-		b.WriteString("### 기본 Entity\n\n")
-		if len(ctx.defaults) > 0 {
-			fmt.Fprintf(&b, "이 세션의 기본 Entity: %s\n", strings.Join(ctx.defaults, ", "))
-		}
+	b.WriteString("### 기본 Entity\n\n")
+	if len(ctx.defaults) > 0 {
+		fmt.Fprintf(&b, "이 세션의 기본 Entity: %s\n", strings.Join(ctx.defaults, ", "))
 	}
 	if len(ctx.missing) > 0 {
 		fmt.Fprintf(&b, "설정된 기본 Entity 중 그래프에 없는 이름: %s (오타 여부를 확인한다)\n", strings.Join(ctx.missing, ", "))

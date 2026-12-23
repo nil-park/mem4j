@@ -63,7 +63,6 @@ type hookLogEntry struct {
 	Reason             string                 `json:"reason,omitempty"`
 	ToolName           string                 `json:"toolName,omitempty"`
 	ActiveScopes       []string               `json:"activeScopes,omitempty"`
-	EntityFilter       bool                   `json:"entityFilter,omitempty"`
 	ActiveEntities     []string               `json:"activeEntities,omitempty"`
 	MissingEntities    []string               `json:"missingEntities,omitempty"`
 	MatchedKeys        []string               `json:"matchedKeys,omitempty"`

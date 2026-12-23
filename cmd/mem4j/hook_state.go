@@ -56,7 +56,6 @@ func (st sessionState) entityState() sessionEntityState {
 	return sessionEntityState{
 		enabled:  true,
 		defaults: st.DefaultEntities,
-		active:   st.DefaultEntities,
 	}
 }
 
