@@ -221,6 +221,7 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
   - 종료 신호를 받을 때까지 실행한다.
 - 목록에는 Claude Code, `agy`, Codex의 최근 세션을 최대 20개까지 표시한다.
   - 각 하네스가 저장한 트랜스크립트를 직접 읽는다.
+  - `agy` 세션은 `~/.gemini` 아래 `antigravity`, `antigravity-cli`, `antigravity-ide`에서 읽는다.
   - `agy`는 작업 디렉터리와 부모 세션 ID를 `conversation_summaries.db`에서 읽는다.
     - SQLite를 읽기 전용으로 열고 WAL에 기록된 변경 사항도 읽는다.
   - `agy`와 Codex에서 부모 세션 ID가 있는 서브에이전트 세션은 제외한다.

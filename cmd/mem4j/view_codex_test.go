@@ -292,8 +292,9 @@ func TestViewCodexOpenAIPricingTiers(t *testing.T) {
 
 func TestViewCodexFindSessionByID(t *testing.T) {
 	root := t.TempDir()
-	roots := viewSessionRoots{AgyBrain: filepath.Join(root, "brain"), CodexSessions: filepath.Join(root, "codex")}
-	if err := os.MkdirAll(roots.AgyBrain, 0700); err != nil {
+	agyDir := filepath.Join(root, "agy")
+	roots := viewSessionRoots{AgyDirs: []string{agyDir}, CodexSessions: filepath.Join(root, "codex")}
+	if err := os.MkdirAll(filepath.Join(agyDir, "brain"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	day := filepath.Join(roots.CodexSessions, "2026", "12", "21")
