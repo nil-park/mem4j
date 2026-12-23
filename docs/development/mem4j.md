@@ -215,7 +215,11 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
 
 ## Sign in with ChatGPT (SIWC) 자격 증명과 토큰 갱신
 
-- 훅은 아직 SIWC를 사용하지 않으며, `internal/siwc/`와 `RunSIWCQuery`는 `mem4j siwc` 명령과 라이브 테스트에서만 호출한다.
+- 훅 연동 규칙은 [실행 구조 문서](../architecture/runtime.md#훅-연동과-로컬-설정)를 따른다.
+  - `agy`의 `SessionStart` 입력에는 시작 사유(`source`)가 없으므로 매번 로그인 상태를 확인한다.
+  - 세션 시작 로그인 확인 컨텍스트는 3초로 제한한다.
+    - 잠금 대기 최대 3초와 취소되지 않는 토큰 갱신 최대 10초를 더해도 13초이므로 Codex `SessionStart` 15초 제한 안에 출력 여유가 남는다.
+  - 훅 로그에는 토큰과 이메일을 기록하지 않는다.
 - 자격 증명 파일은 `~/.config/mem4j/.secrets/siwc.json` 하나에 저장한다.
   - 디렉터리는 `0700`, 파일은 `0600` 권한으로 임시 파일 작성 뒤 이름 바꾸기로 교체한다.
   - 호스트 ID(`urn:uuid:` + UUIDv4)는 첫 로그인 전에 생성해 저장하고, 발급받은 `client_id`와 함께 로그아웃 뒤에도 유지한다.

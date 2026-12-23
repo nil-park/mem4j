@@ -175,7 +175,7 @@ func TestHookOutputFormatting(t *testing.T) {
 	}
 
 	var claudeOut bytes.Buffer
-	if err := writeHookAdditionalContext(&claudeOut, "SessionStart", sessionText); err != nil {
+	if err := writeHookEventOutput(&claudeOut, "SessionStart", sessionText, ""); err != nil {
 		t.Fatal(err)
 	}
 	var parsed hookContextOutput

@@ -40,7 +40,7 @@ func (c *Client) EnsureAccessToken(ctx context.Context) (AccessTokenResult, erro
 		return AccessTokenResult{}, ErrSignedOut
 	}
 	if !creds.HasScope(PlanUsageScope) {
-		return AccessTokenResult{}, errPlanUsageDisabled
+		return AccessTokenResult{}, ErrPlanUsageDisabled
 	}
 	if !creds.needsRefresh(c.Now()) {
 		return AccessTokenResult{AccessToken: creds.AccessToken}, nil
@@ -60,7 +60,7 @@ func (c *Client) EnsureAccessToken(ctx context.Context) (AccessTokenResult, erro
 		return AccessTokenResult{}, ErrSignedOut
 	}
 	if !creds.HasScope(PlanUsageScope) {
-		return AccessTokenResult{}, errPlanUsageDisabled
+		return AccessTokenResult{}, ErrPlanUsageDisabled
 	}
 	if !creds.needsRefresh(c.Now()) {
 		return AccessTokenResult{AccessToken: creds.AccessToken}, nil

@@ -156,7 +156,7 @@ func TestSessionStartWarningTimingAndChannels(t *testing.T) {
 			t.Fatal(err)
 		}
 		out := stdout.String()
-		if !strings.Contains(out, "적용되는 기본값이 없습니다.") || !strings.Contains(out, "첫 답변에서 사용자에게 한 줄로 알린다.") || strings.Contains(out, `"errorMessage"`) {
+		if !strings.Contains(out, "적용되는 기본값이 없습니다.") || !strings.Contains(out, "이번 답변에서 사용자에게 한 줄로 알린다.") || strings.Contains(out, `"errorMessage"`) {
 			t.Fatalf("agy no_scopes stdout = %q", out)
 		}
 	})
@@ -185,7 +185,7 @@ func TestSessionStartWarningTimingAndChannels(t *testing.T) {
 			t.Fatal(err)
 		}
 		out := stdout.String()
-		if !strings.Contains(out, "bad.json") || !strings.Contains(out, "entites") || !strings.Contains(out, "첫 답변에서 사용자에게 한 줄로 알린다.") || strings.Contains(out, `"errorMessage"`) {
+		if !strings.Contains(out, "bad.json") || !strings.Contains(out, "entites") || !strings.Contains(out, "이번 답변에서 사용자에게 한 줄로 알린다.") || strings.Contains(out, `"errorMessage"`) {
 			t.Fatalf("agy bad config stdout = %q", out)
 		}
 	})
@@ -211,7 +211,7 @@ func TestWriteHookSessionOutputKeepsFieldsSeparate(t *testing.T) {
 	if strings.Contains(ctxOnly.String(), "systemMessage") {
 		t.Fatalf("context-only output must omit systemMessage: %s", ctxOnly.String())
 	}
-	if got := prependAgyUserNotice("warn msg", "ctx body"); got != "warn msg\n첫 답변에서 사용자에게 한 줄로 알린다.\n\nctx body" {
+	if got := prependAgyUserNotice("warn msg", "ctx body"); got != "warn msg\n이번 답변에서 사용자에게 한 줄로 알린다.\n\nctx body" {
 		t.Fatalf("prependAgyUserNotice = %q", got)
 	}
 }

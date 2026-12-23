@@ -153,26 +153,18 @@ func writeJSONLine(w io.Writer, v any) error {
 	return err
 }
 
-func writeHookAdditionalContext(w io.Writer, eventName, additionalContext string) error {
-	if additionalContext == "" {
-		return nil
-	}
-	return writeJSONLine(w, hookContextOutput{
-		HookSpecificOutput: &hookSpecificContext{
-			HookEventName:     eventName,
-			AdditionalContext: additionalContext,
-		},
-	})
+func writeHookSessionOutput(w io.Writer, additionalContext, systemMessage string) error {
+	return writeHookEventOutput(w, "SessionStart", additionalContext, systemMessage)
 }
 
-func writeHookSessionOutput(w io.Writer, additionalContext, systemMessage string) error {
+func writeHookEventOutput(w io.Writer, eventName, additionalContext, systemMessage string) error {
 	if additionalContext == "" && systemMessage == "" {
 		return nil
 	}
 	out := hookContextOutput{SystemMessage: systemMessage}
 	if additionalContext != "" {
 		out.HookSpecificOutput = &hookSpecificContext{
-			HookEventName:     "SessionStart",
+			HookEventName:     eventName,
 			AdditionalContext: additionalContext,
 		}
 	}

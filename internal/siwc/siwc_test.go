@@ -603,8 +603,8 @@ func TestLoginMissingScopeAndPreservesWorkingCreds(t *testing.T) {
 	c.tokenURL = srv.URL
 	c.Now = func() time.Time { return now }
 
-	if err := runLogin(c, "oaiapp_issued"); !errors.Is(err, errPlanUsageDisabled) {
-		t.Fatalf("first login err = %v, want errPlanUsageDisabled", err)
+	if err := runLogin(c, "oaiapp_issued"); !errors.Is(err, ErrPlanUsageDisabled) {
+		t.Fatalf("first login err = %v, want ErrPlanUsageDisabled", err)
 	}
 	saved, ok, err := LoadCredentials(credsPath)
 	if err != nil || !ok || saved.HasTokens() || saved.ClientID != "oaiapp_issued" || !saved.NeedsConsent || saved.ExtAgentHostID == "" {
@@ -628,8 +628,8 @@ func TestLoginMissingScopeAndPreservesWorkingCreds(t *testing.T) {
 	}
 
 	grantPlanScope = false
-	if err := runLogin(c, "oaiapp_issued"); !errors.Is(err, errPlanUsageDisabled) {
-		t.Fatalf("third login err = %v, want errPlanUsageDisabled", err)
+	if err := runLogin(c, "oaiapp_issued"); !errors.Is(err, ErrPlanUsageDisabled) {
+		t.Fatalf("third login err = %v, want ErrPlanUsageDisabled", err)
 	}
 	after, err := os.ReadFile(credsPath)
 	if err != nil {

@@ -68,12 +68,15 @@ type hookLogEntry struct {
 	MatchedKeys        []string               `json:"matchedKeys,omitempty"`
 	DroppedKeys        []string               `json:"droppedKeys,omitempty"`
 	QueryMs            int64                  `json:"queryMs,omitempty"`
+	QueryBackend       string                 `json:"queryBackend,omitempty"`
 	QueryModel         string                 `json:"queryModel,omitempty"`
 	QueryTokens        *hookTokenUsage        `json:"queryTokens,omitempty"`
 	QueryCostUSD       float64                `json:"queryCostUsd,omitempty"`
 	QueryEntities      []string               `json:"queryEntities,omitempty"`
 	QueryTerms         []string               `json:"queryTerms,omitempty"`
 	QueryError         string                 `json:"queryError,omitempty"`
+	SIWCCheckMs        *int64                 `json:"siwcCheckMs,omitempty"`
+	SIWCCheckError     string                 `json:"siwcCheckError,omitempty"`
 	DecisionMs         int64                  `json:"decisionMs,omitempty"`
 	DecisionModel      string                 `json:"decisionModel,omitempty"`
 	DecisionTokens     *hookTokenUsage        `json:"decisionTokens,omitempty"`

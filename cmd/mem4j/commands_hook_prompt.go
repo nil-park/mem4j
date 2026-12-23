@@ -228,7 +228,8 @@ func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, en
 	}
 	defer closeStore()
 
-	var sessionMsg, promptMsg string
+	var sessionMsg, promptMsg, authWarn string
+	var recallOut promptRecallOutput
 	if needReload {
 		if len(activeScopes) == 0 {
 			advanceAgyCheckpoint(statePath, checkpoints, nil, entry, stderr)
@@ -255,7 +256,7 @@ func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, en
 		}
 	}
 	if doRecall {
-		out, recallErr := deps.recall(hookCtx, s, opts, "agy-pre-invocation", buildPromptRecallInput(opts, in, st, activeScopes, defaultEntities, turns))
+		out, recallErr := deps.recall(hookCtx, s, opts, "agy-pre-invocation", buildPromptRecallInput(opts, in, st, activeScopes, defaultEntities, turns, cfg.queryBackend))
 		if recallErr != nil {
 			entry.Status = "error"
 			appendEntryError(entry, recallErr)
@@ -265,6 +266,9 @@ func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, en
 				out.MissingEntities = nil
 			}
 			promptMsg = recordPromptRecallResult(statePath, activeScopes, out, entry, stderr)
+			recallOut = out
+			authWarn = pendingSIWCAuthWarning(out, st.SIWCAuthWarned)
+			promptMsg = prependAgyUserNotice(authWarn, promptMsg)
 		}
 	}
 	if isSubagent {
@@ -274,6 +278,8 @@ func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, en
 		entry.Status = "error"
 		appendEntryError(entry, err)
 		fmt.Fprintln(stderr, "mem4j hook:", err)
+	} else {
+		updateSIWCAuthWarned(statePath, st.SIWCAuthWarned, authWarn, recallOut, entry, stderr)
 	}
 }
 

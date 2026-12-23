@@ -10,9 +10,9 @@ import (
 	"github.com/nil-park/mem4j/internal/claudecli"
 )
 
-func TestLiveSIWCVsCodexQuery(t *testing.T) {
+func TestLiveQueryBackendLatency(t *testing.T) {
 	if os.Getenv("MEM4J_LIVE") == "" {
-		t.Skip("set MEM4J_LIVE=1 to run live SIWC vs Codex query comparison")
+		t.Skip("set MEM4J_LIVE=1 to run live query backend latency comparison")
 	}
 	origTransport, ok := http.DefaultTransport.(*http.Transport)
 	if !ok {
@@ -47,6 +47,8 @@ func TestLiveSIWCVsCodexQuery(t *testing.T) {
 	runners := []runner{
 		{"siwc", claudecli.RunSIWCQuery},
 		{"codex", claudecli.RunCodexQuery},
+		{"claude", claudecli.RunQuery},
+		{"agy", claudecli.RunAgyQuery},
 	}
 
 	for i := 1; i <= 5; i++ {

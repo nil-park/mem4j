@@ -36,7 +36,13 @@
 - 머신별 훅 설정은 `~/.config/mem4j/config.json`에서 읽는다.
   - 최상위 키는 `default`와 절대 디렉터리 경로뿐이며, 그 외 키와 객체 안의 알 수 없는 키는 오류로 거부한다.
   - 정규화한 뒤 같아지는 디렉터리 경로 키가 둘 이상이면 오류로 거부한다.
-  - `default`와 각 경로의 값은 `scopes`와 `entities` 문자열 배열, `autoMemory` 불리언을 선택적으로 가질 수 있는 객체다.
+  - `default`는 `scopes`, `entities`, `autoMemory`, `queryBackend`를 선택적으로 가질 수 있는 객체다.
+  - 각 경로의 값은 `scopes`, `entities`, `autoMemory`를 선택적으로 가질 수 있는 객체다.
+  - `queryBackend`는 `query` 단계 실행 백엔드다.
+    - `"cli"` 또는 `"siwc"`만 허용하며 키가 없으면 `"cli"`다.
+    - 디렉터리 항목에 적거나 다른 값을 적으면 설정 오류로 거부한다.
+    - `"siwc"`를 선택하면 Claude Code, `agy`, Codex 모두 ChatGPT 요금제의 Responses API(`gpt-6.2-sol`)를 직접 호출한다.
+    - `"siwc"` 호출이 실패해도 하네스 CLI로 전환하지 않으며 기존 `query` 실패 경로로 진행한다.
   - `autoMemory`는 훅과 워커 활성화 여부다. 경로별 값이 있으면 그 값을, 없으면 `default.autoMemory`를, 둘 다 없으면 참을 쓴다.
     - 거짓이면 상시 지침과 리마인더 주입을 포함한 모든 훅과 워커가 동작하지 않으며, `mem4j` CLI 명령에는 영향이 없다.
     - 작업 디렉터리가 여럿일 때 하나라도 꺼져 있으면 끈다. 세부 동작은 [개발 문서](../development/mem4j.md)를 따른다.
@@ -45,7 +51,7 @@
     - `agy` 훅은 `workspacePaths`를, Codex 훅은 `cwd`를 사용한다.
   - 등록하지 않은 경로에서 새 세션을 시작하면 경고를 보낸다.
     - Claude Code와 Codex는 `source`가 `startup`일 때 최상위 `systemMessage`로 전달한다.
-    - `agy`는 `injectSteps`의 `systemMessage` 본문에 경고와 첫 답변 안내 지시를 함께 넣는다.
+    - `agy`는 `injectSteps`의 `systemMessage` 본문에 경고와 이번 답변 안내 지시를 함께 넣는다.
     - 빈 객체(`{}`)라도 경로 키가 등록되어 있거나 `autoMemory`가 꺼져 있으면 경고를 보내지 않는다.
     - `config.json`을 읽거나 해석하지 못하면 `source`와 관계없이 `SessionStart`마다 같은 통로로 파일 경로와 오류 내용을 알린다.
   - `scopes`: 세션에서 추가하거나 제외할 스코프 목록
@@ -63,6 +69,18 @@
       - 등록하지 않은 디렉터리와 작업 디렉터리를 알 수 없는 경우에도 `default.entities`를 적용한다.
       - 경로별 `entities` 목록은 `default.entities`에 합집합으로 더한다.
     - `-` 빼기 접두 연산자는 지원하지 않는다.
+- `default.queryBackend`가 `"siwc"`이고 `autoMemory`가 켜져 있으면 로그인 상태 확인과 사용자 알림을 수행한다.
+  - 세션 시작 시 로그인 상태를 메모리 조회와 병렬로 확인한다.
+    - Claude Code와 Codex는 `source`가 `startup`이나 `resume`일 때 확인하고, `agy`는 매번 확인한다.
+    - 로그아웃 상태이거나 요금제 권한이 없으면 `mem4j siwc login` 안내를 기존 경고 통로로 전달한다.
+    - 등록하지 않은 경로 경고와 함께 해당하면 두 경고를 합쳐 전달한다.
+    - 네트워크 오류나 시간 초과처럼 재로그인이 필요하지 않은 오류는 훅 로그에만 남기고 경고를 보내지 않는다.
+  - 세션 도중 `query` 단계가 로그아웃이나 요금제 권한 누락으로 실패해도 같은 경고를 전달한다.
+    - Claude Code와 Codex는 최상위 `systemMessage`로, `agy`는 이번 답변에 한 줄로 알리라는 지시로 전달한다.
+    - 다른 주입 내용이 없어도 경고를 전달한다.
+  - 경고는 확인하는 세션 시작마다(재개 포함) 보내며, 같은 세션 안에서는 다시 보내지 않는다.
+    - 세션 시작 때 이미 경고했으면 세션 도중에는 보내지 않는다.
+    - 이후 SIWC `query` 호출이 성공하면 알림 기록을 지우고, 다시 실패하면 한 번 더 알린다.
 - 세션별 활성 스코프는 세션 전용 상태 파일에 유지한다.
   - Claude Code는 `<scratchpad_dir>/mem4j-state.json`을 사용한다.
   - `agy`는 `<artifactDirectoryPath>/scratch/mem4j-state.json`을 사용한다.
