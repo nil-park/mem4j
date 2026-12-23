@@ -75,7 +75,7 @@ mem4j event recall -query "앱 이름 변경"
 
 `mem4j`를 설치한 뒤 Codex 사용자 설정 디렉터리의 `hooks.json`에 다음 훅을 등록한다. 기본 경로는 `~/.codex/hooks.json`이다.
 이미 등록한 훅이 있다면 `hooks.SessionStart`와 `hooks.UserPromptSubmit` 배열에 아래 항목을 추가한다.
-`query` 단계에서 `claude -p`를 실행하므로 Claude Code를 설치하고 로그인해야 한다.
+`query` 단계에서는 로그인한 Codex CLI의 `codex exec`를 호출한다.
 
 ```json
 {

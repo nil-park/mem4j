@@ -119,7 +119,10 @@ func TestCodexPromptHookRecallStateAndOutput(t *testing.T) {
 		}
 		var stdout, stderr bytes.Buffer
 		entry := hookLogEntry{Event: "codex-user-prompt", Status: "ok"}
-		recall := func(ctx context.Context, _ hookOptions, input promptRecallInput) (promptRecallOutput, error) {
+		recall := func(ctx context.Context, _ hookOptions, action string, input promptRecallInput) (promptRecallOutput, error) {
+			if action != "codex-user-prompt" {
+				t.Fatalf("recall action=%q", action)
+			}
 			if _, ok := ctx.Deadline(); !ok || input.WorkingDir != "C:/Git/repo" || !slices.Equal(input.DefaultEntities, []string{"repo-a"}) || !slices.Equal(input.KnownEntities, []string{"repo-a"}) || len(input.RecentTurns) != 0 {
 				t.Fatalf("recall input=%+v", input)
 			}

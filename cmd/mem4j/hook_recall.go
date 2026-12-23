@@ -21,6 +21,7 @@ type promptRecallInput struct {
 }
 
 type promptRecallDeps struct {
+	queryModel       string
 	queryFn          func(ctx context.Context, in claudecli.QueryInput) (claudecli.QueryResult, claudecli.CallMetrics, func(), error)
 	embedFn          func(ctx context.Context, text string) ([]float64, error)
 	decideFn         func(ctx context.Context, input string, candidates []decisionCandidate) (decisionResult, error)
@@ -65,9 +66,10 @@ type promptRecallOutput struct {
 	Errors             []error
 }
 
-func defaultPromptRecallDeps(s *store, emb *vertexEmbedder) promptRecallDeps {
-	return promptRecallDeps{
-		queryFn: claudecli.RunQuery,
+func defaultPromptRecallDeps(s *store, emb *vertexEmbedder, action string) promptRecallDeps {
+	deps := promptRecallDeps{
+		queryModel: claudecli.QueryModel,
+		queryFn:    claudecli.RunQuery,
 		embedFn: func(ctx context.Context, text string) ([]float64, error) {
 			return emb.Embed(ctx, text, taskTypeQuery)
 		},
@@ -80,6 +82,11 @@ func defaultPromptRecallDeps(s *store, emb *vertexEmbedder) promptRecallDeps {
 		recallEvents:     s.recallEvents,
 		scoreByKeys:      s.scoreByKeys,
 	}
+	if action == "codex-user-prompt" {
+		deps.queryModel = claudecli.CodexQueryModel
+		deps.queryFn = claudecli.RunCodexQuery
+	}
+	return deps
 }
 
 func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecallDeps) promptRecallOutput {
@@ -230,9 +237,14 @@ func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecal
 		})
 		queryCleanup = cleanup
 		out.QueryMs = time.Since(queryStart).Milliseconds()
-		out.QueryModel = claudecli.QueryModel
+		out.QueryModel = deps.queryModel
 		out.QueryTokens = tokenUsageFromCLI(metrics.Tokens)
 		out.QueryCostUSD = metrics.CostUSD
+		if out.QueryModel == claudecli.CodexQueryModel {
+			if tokens := hookTokensToView(out.QueryTokens); tokens != nil {
+				out.QueryCostUSD, _ = estimateCostUSD(out.QueryModel, *tokens, false)
+			}
+		}
 		if qErr != nil {
 			queryErr = qErr
 			addErr(qErr)

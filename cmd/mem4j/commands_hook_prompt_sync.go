@@ -11,7 +11,7 @@ import (
 
 const promptRecallTimeout = 25 * time.Second
 
-func runSynchronousPromptHook(action string, opts hookOptions, in promptHookInput, statePath string, entry *hookLogEntry, stdout, stderr io.Writer, recallFn func(context.Context, hookOptions, promptRecallInput) (promptRecallOutput, error)) {
+func runSynchronousPromptHook(action string, opts hookOptions, in promptHookInput, statePath string, entry *hookLogEntry, stdout, stderr io.Writer, recallFn func(context.Context, hookOptions, string, promptRecallInput) (promptRecallOutput, error)) {
 	var turns []claudecli.QueryTurn
 	var reason string
 	if action == "codex-user-prompt" {
@@ -108,7 +108,7 @@ func runSynchronousPromptHook(action string, opts hookOptions, in promptHookInpu
 	if len(in.workDirs) > 0 {
 		workDir = in.workDirs[0]
 	}
-	out, err := recallFn(hookCtx, opts, promptRecallInput{
+	out, err := recallFn(hookCtx, opts, action, promptRecallInput{
 		Prompt:          in.prompt,
 		RecentTurns:     turns,
 		WorkingDir:      workDir,
@@ -161,7 +161,7 @@ func runSynchronousPromptHook(action string, opts hookOptions, in promptHookInpu
 	}
 }
 
-func recallSynchronousPrompt(ctx context.Context, opts hookOptions, in promptRecallInput) (promptRecallOutput, error) {
+func recallSynchronousPrompt(ctx context.Context, opts hookOptions, action string, in promptRecallInput) (promptRecallOutput, error) {
 	storeCtx, storeCancel := context.WithTimeout(ctx, hookTimeout)
 	s, closeStore, err := openStore(storeCtx, opts.credPath)
 	storeCancel()
@@ -173,7 +173,7 @@ func recallSynchronousPrompt(ctx context.Context, opts hookOptions, in promptRec
 	if err != nil {
 		return promptRecallOutput{}, err
 	}
-	return runPromptRecall(ctx, in, defaultPromptRecallDeps(s, emb)), nil
+	return runPromptRecall(ctx, in, defaultPromptRecallDeps(s, emb, action)), nil
 }
 
 func consumePromptNotifications(statePath string, entry *hookLogEntry, stderr io.Writer) string {
