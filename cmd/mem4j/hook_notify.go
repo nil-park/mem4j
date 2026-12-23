@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/nil-park/mem4j/internal/localfile"
 )
 
 const notificationFileName = "mem4j-notifications.jsonl"
@@ -66,7 +68,7 @@ func consumeJSONLQueue[T any](path string, keep func(T) bool) ([]T, error) {
 		return nil, nil
 	}
 	tmpPath := fmt.Sprintf("%s.reading-%d-%d", path, os.Getpid(), time.Now().UnixNano())
-	if err := renameWithRetry(path, tmpPath); err != nil {
+	if err := localfile.RenameWithRetry(path, tmpPath); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
 		}

@@ -1,13 +1,12 @@
 package main
 
 import (
-	"errors"
-	"fmt"
-	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/nil-park/mem4j/internal/localfile"
 )
 
 const (
@@ -22,64 +21,11 @@ func withStateLock(statePath string, fn func() error) error {
 }
 
 func withStateLockParams(statePath string, maxWait, staleAge time.Duration, fn func() error) error {
-	if statePath == "" {
-		return fn()
-	}
-	unlock, err := acquireStateLock(statePath, maxWait, staleAge)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	return fn()
+	return localfile.WithLock(statePath, maxWait, staleAge, fn)
 }
 
 func acquireStateLock(statePath string, maxWait, staleAge time.Duration) (func(), error) {
-	lockPath := statePath + ".lock"
-	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
-		return nil, fmt.Errorf("create state lock dir: %w", err)
-	}
-	deadline := time.Now().Add(maxWait)
-	for {
-		f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if err == nil {
-			_, _ = fmt.Fprintf(f, "%d\n", os.Getpid())
-			_ = f.Close()
-			return func() { _ = os.Remove(lockPath) }, nil
-		}
-		if !errors.Is(err, os.ErrExist) && !errors.Is(err, os.ErrPermission) {
-			return nil, fmt.Errorf("create state lock %s: %w", lockPath, err)
-		}
-		if removeStaleLock(lockPath, staleAge) {
-			continue
-		}
-		if !time.Now().Before(deadline) {
-			if errors.Is(err, os.ErrPermission) {
-				return nil, fmt.Errorf("timed out waiting for state lock %s: %w", lockPath, err)
-			}
-			return nil, fmt.Errorf("timed out waiting for state lock %s", lockPath)
-		}
-		sleep := 10*time.Millisecond + time.Duration(rand.IntN(25))*time.Millisecond
-		if rem := time.Until(deadline); rem < sleep {
-			sleep = rem
-		}
-		if sleep > 0 {
-			time.Sleep(sleep)
-		}
-	}
-}
-
-func removeStaleLock(lockPath string, staleAge time.Duration) bool {
-	if staleAge <= 0 {
-		return false
-	}
-	info, err := os.Stat(lockPath)
-	if err != nil {
-		return errors.Is(err, os.ErrNotExist)
-	}
-	if time.Since(info.ModTime()) < staleAge {
-		return false
-	}
-	return os.Remove(lockPath) == nil
+	return localfile.AcquireLock(statePath, maxWait, staleAge)
 }
 
 func updateSessionState(statePath string, mutate func(*sessionState)) error {

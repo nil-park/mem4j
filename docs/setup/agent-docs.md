@@ -32,6 +32,10 @@ Claude Code, Antigravity CLI(`agy`), Codex의 훅, CLI, 지침 파일을 확인�
 - 훅 이벤트, JSON 입출력 형식, 등록 경로를 확인한다. [훅](https://learn.chatgpt.com/docs/hooks.md)
 - 샌드박스와 승인 정책을 확인한다. [승인 및 보안](https://learn.chatgpt.com/docs/agent-approvals-security.md)
 
+### Sign in with ChatGPT (SIWC)
+
+- `internal/siwc/`와 `internal/claudecli/query_siwc.go`의 OAuth 흐름, 토큰 갱신, 폐기, Responses API 제약을 확인한다. [SIWC 오픈소스 토큰 공유](https://developers.openai.com/siwc/token-sharing-open-source)
+
 ## Markdown 원문 저장
 
 `.spec-docs/`에 받은 지 15일이 지나지 않은 원문이 있으면 그 파일을 읽는다. 사용자가 다시 받으라고 지시하면 새로 받는다.

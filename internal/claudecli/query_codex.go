@@ -121,14 +121,7 @@ func readCodexQueryResult(r io.Reader) (QueryResult, CallMetrics, bool, error) {
 				}
 			case "turn.completed":
 				u := event.Usage
-				cacheRead := max(u.CachedInputTokens, 0)
-				cacheWrite := max(u.CacheWriteInputTokens, 0)
-				metrics := CallMetrics{Tokens: TokenUsage{
-					InputTokens:          max(u.InputTokens-cacheRead-cacheWrite, 0),
-					CacheReadInputTokens: cacheRead,
-					CacheCreation:        &CacheCreationUsage{Ephemeral5mInputTokens: cacheWrite},
-					OutputTokens:         max(u.OutputTokens, 0),
-				}}
+				metrics := CallMetrics{Tokens: openAITokenUsage(u.InputTokens, u.CachedInputTokens, u.CacheWriteInputTokens, u.OutputTokens)}
 				res, err := parseQueryOutput(lastMessage, "codex")
 				return res, metrics, true, err
 			case "turn.failed":
@@ -141,5 +134,16 @@ func readCodexQueryResult(r io.Reader) (QueryResult, CallMetrics, bool, error) {
 			}
 			return QueryResult{}, CallMetrics{}, false, fmt.Errorf("read codex query output: %w", readErr)
 		}
+	}
+}
+
+func openAITokenUsage(inputTokens, cachedInputTokens, cacheWriteInputTokens, outputTokens int) TokenUsage {
+	cacheRead := max(cachedInputTokens, 0)
+	cacheWrite := max(cacheWriteInputTokens, 0)
+	return TokenUsage{
+		InputTokens:          max(inputTokens-cacheRead-cacheWrite, 0),
+		CacheReadInputTokens: cacheRead,
+		CacheCreation:        &CacheCreationUsage{Ephemeral5mInputTokens: cacheWrite},
+		OutputTokens:         max(outputTokens, 0),
 	}
 }
