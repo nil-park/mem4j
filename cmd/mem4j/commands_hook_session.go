@@ -154,6 +154,8 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 	fetchAllEntities := entityState.enabled
 	if action == "claude-session-start" {
 		maxRunes = claudeSessionSoftLimit
+	}
+	if !isAgy {
 		fetchAllEntities = true
 	}
 	text, missingEntities, entityNames, cacheErr, err := fetchSessionContext(ctx, s, activeScopes, excludedScopes, entityState, statePath, maxRunes, isAgy, fetchAllEntities)
@@ -165,7 +167,7 @@ func runSessionStartHook(action string, opts hookOptions, stdin io.Reader, stdou
 		appendEntryError(&entry, fmt.Errorf("cache known entities: %w", cacheErr))
 		fmt.Fprintln(stderr, "mem4j hook:", cacheErr)
 	}
-	if action == "claude-session-start" && entityNames != nil {
+	if !isAgy && entityNames != nil {
 		persistKnownEntities(statePath, entityNames, &entry, stderr)
 	}
 	recordMissingEntities(&entry, stderr, missingEntities)

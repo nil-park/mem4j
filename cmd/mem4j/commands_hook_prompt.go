@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-type claudeUserPromptInput struct {
+type userPromptSubmitInput struct {
 	SessionID      string `json:"session_id"`
 	TranscriptPath string `json:"transcript_path"`
 	ScratchpadDir  string `json:"scratchpad_dir"`
@@ -35,14 +35,13 @@ type promptHookInput struct {
 }
 
 func parsePromptHook(action string, args []string, stdin io.Reader) (parsedCommand, error) {
-	isAgy := action == "agy-pre-invocation"
 	opts, err := parsePromptHookFlags(action, args)
 	if err != nil {
 		return parsedCommand{}, err
 	}
 	return parsedCommand{
 		execNoStore: func(stdout, stderr io.Writer) error {
-			runPromptHook(action, isAgy, opts, stdin, stdout, stderr)
+			runPromptHook(action, opts, stdin, stdout, stderr)
 			return nil
 		},
 	}, nil
@@ -71,7 +70,8 @@ func parsePromptHookFlags(action string, args []string) (hookOptions, error) {
 	}, nil
 }
 
-func runPromptHook(action string, isAgy bool, opts hookOptions, stdin io.Reader, stdout, stderr io.Writer) {
+func runPromptHook(action string, opts hookOptions, stdin io.Reader, stdout, stderr io.Writer) {
+	isAgy := action == "agy-pre-invocation"
 	start := time.Now()
 	entry := hookLogEntry{Event: action, Status: "ok"}
 	sessionID := ""
@@ -80,7 +80,7 @@ func runPromptHook(action string, isAgy bool, opts hookOptions, stdin io.Reader,
 		appendHookLog(opts.logPath, sessionID, entry)
 	}()
 
-	in, err := decodePromptInput(isAgy, stdin)
+	in, err := decodePromptInput(action, stdin)
 	if err != nil {
 		failOpenHook(isAgy, &entry, stdout, stderr, fmt.Errorf("decode stdin: %w", err))
 		return
@@ -99,7 +99,7 @@ func runPromptHook(action string, isAgy bool, opts hookOptions, stdin io.Reader,
 		runAgyPromptHook(opts, in, statePath, &entry, stdout, stderr)
 		return
 	}
-	runClaudePromptHook(opts, in, statePath, &entry, stdout, stderr)
+	runSynchronousPromptHook(action, opts, in, statePath, &entry, stdout, stderr, recallSynchronousPrompt)
 }
 
 func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, entry *hookLogEntry, stdout, stderr io.Writer) {
@@ -188,8 +188,8 @@ func loadPromptHookConfig(configPath string, entry *hookLogEntry, stderr io.Writ
 	return cfg, true
 }
 
-func decodePromptInput(isAgy bool, stdin io.Reader) (promptHookInput, error) {
-	if isAgy {
+func decodePromptInput(action string, stdin io.Reader) (promptHookInput, error) {
+	if action == "agy-pre-invocation" {
 		var in agyPreInvocationInput
 		if err := json.NewDecoder(stdin).Decode(&in); err != nil {
 			return promptHookInput{}, err
@@ -199,12 +199,18 @@ func decodePromptInput(isAgy bool, stdin io.Reader) (promptHookInput, error) {
 			sessionDir: in.ArtifactDirectoryPath, sessionID: in.ConversationID, transcriptPath: in.TranscriptPath,
 		}, nil
 	}
-	var in claudeUserPromptInput
+	var in userPromptSubmitInput
 	if err := json.NewDecoder(stdin).Decode(&in); err != nil {
 		return promptHookInput{}, err
 	}
-	return promptHookInput{
-		prompt: in.Prompt, workDirs: claudeWorkDirs(in.Cwd), sessionDir: in.ScratchpadDir,
-		sessionID: in.SessionID, transcriptPath: in.TranscriptPath,
-	}, nil
+	decoded := promptHookInput{prompt: in.Prompt, sessionID: in.SessionID, transcriptPath: in.TranscriptPath}
+	if action == "codex-user-prompt" {
+		if in.Cwd != "" {
+			decoded.workDirs = []string{in.Cwd}
+		}
+	} else {
+		decoded.workDirs = claudeWorkDirs(in.Cwd)
+		decoded.sessionDir = in.ScratchpadDir
+	}
+	return decoded, nil
 }

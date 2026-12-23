@@ -5,12 +5,27 @@ import (
 	"fmt"
 	"io"
 	"time"
+
+	"github.com/nil-park/mem4j/internal/claudecli"
 )
 
 const promptRecallTimeout = 25 * time.Second
 
-func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string, entry *hookLogEntry, stdout, stderr io.Writer) {
-	if reason := nonUserPromptReason(in.prompt); reason != "" {
+func runSynchronousPromptHook(action string, opts hookOptions, in promptHookInput, statePath string, entry *hookLogEntry, stdout, stderr io.Writer, recallFn func(context.Context, hookOptions, promptRecallInput) (promptRecallOutput, error)) {
+	var turns []claudecli.QueryTurn
+	var reason string
+	if action == "codex-user-prompt" {
+		recent, ordinal, skipReason, err := extractCodexPromptTurns(in.transcriptPath, in.prompt)
+		if err != nil {
+			appendEntryError(entry, fmt.Errorf("read transcript turns: %w", err))
+			fmt.Fprintln(stderr, "mem4j hook:", err)
+		} else {
+			turns, entry.PromptOrdinal, reason = recent, ordinal, skipReason
+		}
+	} else {
+		reason = nonUserPromptReason(in.prompt)
+	}
+	if reason != "" {
 		st, _ := loadSessionState(statePath)
 		entry.Turn = st.Turn.Index
 		entry.Status = "skipped"
@@ -54,19 +69,10 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 		entry.ActiveEntities = defaultEntities
 	}
 
-	notifs, notifErr := consumeNotifications(notificationPathForState(statePath))
-	if notifErr != nil {
-		entry.Status = "error"
-		appendEntryError(entry, notifErr)
-		fmt.Fprintln(stderr, "mem4j hook:", notifErr)
+	var notifBlock string
+	if action == "claude-user-prompt" {
+		notifBlock = consumePromptNotifications(statePath, entry, stderr)
 	}
-	pending, pendingErr := consumePendingInstructions(pendingInstructionPathForState(statePath))
-	if pendingErr != nil {
-		entry.Status = "error"
-		appendEntryError(entry, pendingErr)
-		fmt.Fprintln(stderr, "mem4j hook:", pendingErr)
-	}
-	notifBlock := prependNotificationBlock(formatNotificationBlock(notifs), formatPendingInstructionBlock(pending))
 
 	if !shouldRecallPrompt(in.prompt) {
 		if notifBlock == "" {
@@ -84,43 +90,25 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 		return
 	}
 
-	turns, turnErr := extractRecentTranscriptTurns(in.transcriptPath, in.prompt)
-	if turnErr != nil {
-		appendEntryError(entry, fmt.Errorf("read transcript turns: %w", turnErr))
-		fmt.Fprintln(stderr, "mem4j hook:", turnErr)
+	if action == "claude-user-prompt" {
+		var turnErr error
+		turns, turnErr = extractRecentTranscriptTurns(in.transcriptPath, in.prompt)
+		if turnErr != nil {
+			appendEntryError(entry, fmt.Errorf("read transcript turns: %w", turnErr))
+			fmt.Fprintln(stderr, "mem4j hook:", turnErr)
+		}
 	}
 
-	// Single ceiling below Claude Code's 30s default hook timeout so consumed
+	// Single ceiling below the 30s hook timeout so consumed
 	// notifications and fallback recall items are always written before exit.
 	hookCtx, hookCancel := context.WithTimeout(context.Background(), promptRecallTimeout)
 	defer hookCancel()
-
-	storeCtx, storeCancel := context.WithTimeout(hookCtx, hookTimeout)
-	s, closeStore, err := openStore(storeCtx, opts.credPath)
-	storeCancel()
-	if err != nil {
-		failOpenHook(false, entry, stdout, stderr, err)
-		if notifBlock != "" {
-			_ = writeHookAdditionalContext(stdout, "UserPromptSubmit", notifBlock)
-		}
-		return
-	}
-	defer closeStore()
-
-	emb, err := newVertexEmbedder(hookCtx, opts.gcpCredPath)
-	if err != nil {
-		failOpenHook(false, entry, stdout, stderr, err)
-		if notifBlock != "" {
-			_ = writeHookAdditionalContext(stdout, "UserPromptSubmit", notifBlock)
-		}
-		return
-	}
 
 	workDir := ""
 	if len(in.workDirs) > 0 {
 		workDir = in.workDirs[0]
 	}
-	out := runPromptRecall(hookCtx, promptRecallInput{
+	out, err := recallFn(hookCtx, opts, promptRecallInput{
 		Prompt:          in.prompt,
 		RecentTurns:     turns,
 		WorkingDir:      workDir,
@@ -130,7 +118,14 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 		InjectedKeys:    st.InjectedKeys,
 		Threshold:       opts.threshold,
 		Limit:           opts.limit,
-	}, defaultPromptRecallDeps(s, emb))
+	})
+	if err != nil {
+		failOpenHook(false, entry, stdout, stderr, err)
+		if notifBlock != "" {
+			_ = writeHookAdditionalContext(stdout, "UserPromptSubmit", notifBlock)
+		}
+		return
+	}
 
 	recordMissingEntities(entry, stderr, out.MissingEntities)
 	applyPromptRecallLog(entry, out)
@@ -164,4 +159,35 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 		appendEntryError(entry, err)
 		fmt.Fprintln(stderr, "mem4j hook:", err)
 	}
+}
+
+func recallSynchronousPrompt(ctx context.Context, opts hookOptions, in promptRecallInput) (promptRecallOutput, error) {
+	storeCtx, storeCancel := context.WithTimeout(ctx, hookTimeout)
+	s, closeStore, err := openStore(storeCtx, opts.credPath)
+	storeCancel()
+	if err != nil {
+		return promptRecallOutput{}, err
+	}
+	defer closeStore()
+	emb, err := newVertexEmbedder(ctx, opts.gcpCredPath)
+	if err != nil {
+		return promptRecallOutput{}, err
+	}
+	return runPromptRecall(ctx, in, defaultPromptRecallDeps(s, emb)), nil
+}
+
+func consumePromptNotifications(statePath string, entry *hookLogEntry, stderr io.Writer) string {
+	notifs, notifErr := consumeNotifications(notificationPathForState(statePath))
+	if notifErr != nil {
+		entry.Status = "error"
+		appendEntryError(entry, notifErr)
+		fmt.Fprintln(stderr, "mem4j hook:", notifErr)
+	}
+	pending, pendingErr := consumePendingInstructions(pendingInstructionPathForState(statePath))
+	if pendingErr != nil {
+		entry.Status = "error"
+		appendEntryError(entry, pendingErr)
+		fmt.Fprintln(stderr, "mem4j hook:", pendingErr)
+	}
+	return prependNotificationBlock(formatNotificationBlock(notifs), formatPendingInstructionBlock(pending))
 }

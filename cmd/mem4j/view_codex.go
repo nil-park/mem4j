@@ -69,7 +69,7 @@ func (t *codexPromptTracker) observe(raw *codexRolloutLine) (codexPrompt, bool) 
 		t.turnStartedAt = raw.Timestamp
 		t.turnHasPrompt = false
 	case "item_completed":
-		if raw.Payload.Item.Type != "UserMessage" || (t.turnTrigger != "" && t.turnTrigger != "user") {
+		if raw.Payload.Item.Type != "UserMessage" || !t.isUserTurn() {
 			return codexPrompt{}, false
 		}
 		text := codexJoinText(raw.Payload.Item.Content, "text")
@@ -91,6 +91,10 @@ func (t *codexPromptTracker) observe(raw *codexRolloutLine) (codexPrompt, bool) 
 	return codexPrompt{}, false
 }
 
+func (t *codexPromptTracker) isUserTurn() bool {
+	return t.turnTrigger == "" || t.turnTrigger == "user"
+}
+
 func codexJoinText(blocks []codexTextBlock, blockType string) string {
 	var parts []string
 	for _, blk := range blocks {
@@ -101,17 +105,23 @@ func codexJoinText(blocks []codexTextBlock, blockType string) string {
 	return strings.Join(parts, " ")
 }
 
-func codexMem4jInjection(raw *codexRolloutLine) (id, body string, ok bool) {
+func codexMem4jInjection(raw *codexRolloutLine) (id, event, body string, ok bool) {
 	p := &raw.Payload
 	if raw.Type != "response_item" || p.Type != "message" || p.Role != "developer" || strings.TrimSpace(p.ID) == "" {
-		return "", "", false
+		return "", "", "", false
 	}
 	for _, blk := range p.Content {
-		if blk.Type == "input_text" && strings.HasPrefix(blk.Text, mem4jSessionContextHeader) {
-			return p.ID, blk.Text, true
+		if blk.Type != "input_text" {
+			continue
+		}
+		if strings.HasPrefix(blk.Text, mem4jSessionContextHeader) {
+			return p.ID, "SessionStart", blk.Text, true
+		}
+		if strings.HasPrefix(blk.Text, mem4jPromptContextHeader) {
+			return p.ID, "UserPromptSubmit", blk.Text, true
 		}
 	}
-	return "", "", false
+	return "", "", "", false
 }
 
 func (b *viewStateBuilder) ingestCodexTranscriptLine(line string) bool {
@@ -144,9 +154,15 @@ func (b *viewStateBuilder) ingestCodexTranscriptLine(line string) bool {
 			changed = true
 		}
 	case "response_item":
-		if id, body, ok := codexMem4jInjection(&raw); ok && b.recordInjectAttachment(id, "SessionStart", raw.Timestamp, body, false) {
-			b.attachments[len(b.attachments)-1].Turn = -1
-			changed = true
+		if id, event, body, ok := codexMem4jInjection(&raw); ok {
+			if event == "SessionStart" || (b.codexPrompts.isUserTurn() && b.codexPrompts.turnHasPrompt) {
+				if b.recordInjectAttachment(id, event, raw.Timestamp, body, false) {
+					if event == "SessionStart" {
+						b.attachments[len(b.attachments)-1].Turn = -1
+					}
+					changed = true
+				}
+			}
 		}
 	case "token_usage_record":
 		changed = b.ingestCodexTokenUsage(&raw)

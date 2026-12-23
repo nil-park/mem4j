@@ -58,6 +58,7 @@ type hookLogEntry struct {
 	Timestamp          string                 `json:"ts"`
 	Event              string                 `json:"event"`
 	Turn               int                    `json:"turn,omitempty"`
+	PromptOrdinal      int                    `json:"promptOrdinal,omitempty"`
 	Status             string                 `json:"status"`
 	Reason             string                 `json:"reason,omitempty"`
 	ToolName           string                 `json:"toolName,omitempty"`
