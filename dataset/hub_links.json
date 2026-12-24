@@ -4,11 +4,6 @@
       "from": "claude-workflow-kit 리포지토리",
       "type": "HOSTED_ON",
       "to": "GitHub 리포지토리"
-    },
-    {
-      "from": "듀오 세션 peer",
-      "type": "PART_OF",
-      "to": "듀오 세션"
     }
   ],
   "entityLinks": [
