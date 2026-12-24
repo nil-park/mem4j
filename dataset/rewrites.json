@@ -36,14 +36,14 @@
   },
   {
     "source": "coding-standards",
-    "key": "coding-standards/purpose",
+    "key": "coding-standards",
     "before": "최소한 아래 항목만은",
     "after": "최소한 코드 작성 기준 카탈로그의 항목만은",
     "reason": "단위 분리로 '아래' 지시어 해소"
   },
   {
     "source": "coding-standards",
-    "key": "coding-standards/purpose",
+    "key": "coding-standards",
     "before": "**이 카탈로그는",
     "after": "**코드 작성 기준 카탈로그는",
     "reason": "단독 완결을 위해 지시어 해소"

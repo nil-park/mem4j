@@ -21,7 +21,7 @@
   {
     "name": "coding-standards",
     "scopes": ["{user}", "코드 작성"],
-    "unit_count": 43,
+    "unit_count": 1,
     "missing_lines": [
       "- **이 카탈로그는 전부가 아니다.**",
       "- 작업 중인 도메인에서 최소한 아래 항목만은 확인하라는 뜻이다."
