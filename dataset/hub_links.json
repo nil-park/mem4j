@@ -9,11 +9,6 @@
       "from": "듀오 세션 peer",
       "type": "PART_OF",
       "to": "듀오 세션"
-    },
-    {
-      "from": "듀오 세션",
-      "type": "USES_PEER",
-      "to": "peer CLI: Antigravity CLI"
     }
   ],
   "entityLinks": [

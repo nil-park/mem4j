@@ -5,11 +5,6 @@
     "confirmed": false
   },
   {
-    "quote": "표준 입력을 닫는다",
-    "reason": "표준 입력 스트림을 닫는 동작을 가리키는 기술 용어이다.",
-    "confirmed": false
-  },
-  {
     "quote": "구체적인 예시와 함께 먼저 말한다",
     "reason": "말하는 주체가 에이전트이므로 무생물 주어에 붙은 사람 동사가 아니다.",
     "confirmed": false
