@@ -99,17 +99,6 @@
     "name": "duo-session",
     "scopes": ["{user}", "듀오 세션"],
     "unit_count": 1,
-    "missing_lines": [
-      "- `peer`를 다시 시작해야 할 때는 시작 3단계에서 `instruction-1.md`를 현재 라운드의 지시문 파일 이름으로 바꿔, 아직 다시 시작하지 않았으면 명령을 건네고 사용자가 이미 다시 시작했으면 큰따옴표 안의 영문 한 줄을 건넨다."
-    ],
-    "extra_lines": [
-      "- `peer`를 다시 시작해야 할 때는 peer 시작 명령(`agy --agent duo-session-peer -i ...`)에서 `instruction-1.md`를 현재 라운드의 지시문 파일 이름으로 바꿔, 아직 다시 시작하지 않았으면 명령을 건네고 사용자가 이미 다시 시작했으면 큰따옴표 안의 영문 한 줄을 건넨다."
-    ]
-  },
-  {
-    "name": "duo-session-peer",
-    "scopes": ["{user}", "듀오 세션 peer"],
-    "unit_count": 1,
     "missing_lines": [],
     "extra_lines": []
   }
