@@ -51,16 +51,9 @@
   {
     "source": "duo-session",
     "key": "duo-session",
-    "title": "듀오 세션 진행 절차",
+    "title": "듀오 세션 협업 방식",
     "scopes": ["{user}", "듀오 세션"],
     "file": "bodies/duo-session.md"
-  },
-  {
-    "source": "duo-session-peer",
-    "key": "duo-session-peer",
-    "title": "듀오 세션 peer 작업 지침",
-    "scopes": ["{user}", "듀오 세션 peer"],
-    "file": "bodies/duo-session-peer.md"
   },
   {
     "source": "mem4j",

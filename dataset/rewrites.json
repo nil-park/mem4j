@@ -96,12 +96,5 @@
     "before": "- 하네스 스크래치패드용 파일도",
     "after": "- 하네스 스크래치패드에 접근할 수 없는 환경에서는 하네스 스크래치패드용 파일도",
     "reason": "상위 제목(스크래치패드에 접근할 수 없는 환경) 조건 명시"
-  },
-  {
-    "source": "duo-session",
-    "key": "duo-session",
-    "before": "시작 3단계에서 `instruction-1.md`를",
-    "after": "peer 시작 명령(`agy --agent duo-session-peer -i ...`)에서 `instruction-1.md`를",
-    "reason": "단위 분리로 '시작 3단계' 참조 해소"
   }
 ]
