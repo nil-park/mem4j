@@ -562,7 +562,7 @@
   {
     "source": "anti-claudeism",
     "key": "anti-claudeism",
-    "title": "한국어 문체 교정 / 클로디즘 판정 기준과 절차",
+    "title": "한국어 문체 교정 / 클로디즘 결함 유형과 교정 절차",
     "scopes": ["{user}", "한국어 문체 교정"],
     "file": "bodies/anti-claudeism.md"
   },
