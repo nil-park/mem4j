@@ -15,31 +15,6 @@
     "disableModelInvocation": false
   },
   {
-    "name": "peer CLI: Antigravity CLI",
-    "description": "멀티 세션의 peer로 Antigravity CLI(agy)를 쓰는 세션",
-    "disableModelInvocation": false
-  },
-  {
-    "name": "peer CLI: Claude Code",
-    "description": "멀티 세션의 peer로 Claude Code를 쓰는 세션",
-    "disableModelInvocation": false
-  },
-  {
-    "name": "peer CLI: Codex CLI",
-    "description": "멀티 세션의 peer로 Codex CLI를 쓰는 세션",
-    "disableModelInvocation": false
-  },
-  {
-    "name": "peer CLI: Gemini CLI",
-    "description": "멀티 세션의 peer로 Gemini CLI를 쓰는 세션",
-    "disableModelInvocation": false
-  },
-  {
-    "name": "peer CLI: GitHub Copilot CLI",
-    "description": "멀티 세션의 peer로 GitHub Copilot CLI를 쓰는 세션",
-    "disableModelInvocation": false
-  },
-  {
     "name": "듀오 세션",
     "description": "Claude Code 세션이 지시하고 리뷰하며, agy 세션(peer)이 리포지토리 파일을 편집하는 2인 작업",
     "disableModelInvocation": true
@@ -48,11 +23,6 @@
     "name": "듀오 세션 peer",
     "description": "듀오 세션에서 Claude Code 세션의 지시를 받아 리포지토리 파일을 편집하는 agy 세션",
     "disableModelInvocation": false
-  },
-  {
-    "name": "멀티 세션",
-    "description": "이 세션이 오케스트레이터가 되어 여러 peer 세션에 설계, 구현, 한국어 검수를 나눠 맡기는 작업",
-    "disableModelInvocation": true
   },
   {
     "name": "문서 작성",
@@ -81,7 +51,7 @@
   },
   {
     "name": "한국어 문체 교정",
-    "description": "사용자가 \"anti-claudeism\", \"안티클로디즘\", \"클로디즘\"이라고 말하며 한국어 텍스트의 Claude 문체를 걷어내라고 요청하는 작업",
+    "description": "문서, 코드 주석, 커밋 메시지, 이슈와 PR/MR, 화면 문구 등 한국어 텍스트를 쓰거나 고치는 작업. \"anti-claudeism\", \"안티클로디즘\", \"클로디즘\" 교정 요청도 포함한다.",
     "disableModelInvocation": false
   },
   {
