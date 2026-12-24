@@ -34,7 +34,7 @@
   {
     "name": "docs-standards",
     "scopes": ["{user}", "문서 작성"],
-    "unit_count": 23,
+    "unit_count": 1,
     "missing_lines": [
       "- 아래에 있는 다이어그램·표·예시 규칙이 이 조항보다 우선한다."
     ],

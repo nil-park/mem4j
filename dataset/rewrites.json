@@ -50,7 +50,7 @@
   },
   {
     "source": "docs-standards",
-    "key": "docs-standards/bullet-hierarchy",
+    "key": "docs-standards",
     "before": "아래에 있는 다이어그램·표·예시 규칙이 이 조항보다 우선한다.",
     "after": "다이어그램·표·예시로 보여 주는 편이 산문보다 나을 때 그 형식을 쓰는 규칙이 불릿 계층화 규칙보다 우선한다.",
     "reason": "단위 분리로 '아래에 있는' 지시어 해소"
