@@ -52,6 +52,10 @@ make install
 - [docs/setup/agent-docs.md](docs/setup/agent-docs.md): Claude Code, agy, Codex 공식 문서와 원문 조회 방법
 - [docs/setup/required-tools.md](docs/setup/required-tools.md): 리포지토리 작업에 필요한 CLI 도구 목록
 
+### 결정 기록
+
+- [docs/decisions/0001-distill-server.md](docs/decisions/0001-distill-server.md): 회상과 정제를 원격 서버로 옮기는 결정
+
 ### 실험 기록
 
 - [docs/experiments/prompt-hook-source.md](docs/experiments/prompt-hook-source.md): 프롬프트 훅 입력 출처 확인
