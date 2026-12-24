@@ -1,0 +1,3 @@
+- PR/MR 본문 끝의 AI attribution 한 줄에는 `main`과 `peer`를 모두 적고, 각 도구 이름 뒤에 그 세션이 쓴 모델 이름을 괄호로 붙인다(예: `🤖 Generated with Claude Code (Opus 5.5) & Antigravity CLI (Gemini 4 Neon)`).
+  - `peer`의 모델 이름은 `~/.gemini/antigravity-cli/settings.json`의 `model` 값에서 확인한다.
+  - `main`은 `peer`에게 PR/MR 본문을 요청할 때 이 한 줄을 지시문에 그대로 적는다.

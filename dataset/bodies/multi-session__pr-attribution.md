@@ -1,0 +1,1 @@
+- PR/MR 본문 끝의 AI attribution 한 줄에는 오케스트레이터와 작업에 참여한 모든 peer CLI를 적고, 각 도구 이름 뒤에 그 세션이 쓴 모델 이름을 괄호로 붙인다(예: `🤖 Generated with Claude Code (Opus 5.5) & Antigravity CLI (Gemini 4 Neon)`).

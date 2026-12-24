@@ -19,9 +19,7 @@
 6. `~/.gemini/GEMINI.md`에 `fluent-korean` 한국어 출력 지침이 들어 있는지 확인한다.
    - agy는 이 파일을 모든 세션에 사용자 전역 규칙으로 불러온다.
    - 파일이 없거나 지침이 없으면 `scratch-dir`에 따라 리포지토리 안의 스크래치 디렉터리에 초안을 작성하고, 사용자에게 이 초안으로 파일을 만들라고 요청한다.
-   - 초안은 `~/.claude/CLAUDE.md`를 agy에 맞게 바꾼 내용과 `fluent-korean` 원문으로 구성한다.
-     - `fluent-korean` 원문은 `~/.claude/plugins/marketplaces/fluent-korean/plugins/fluent-korean/output-styles/fluent-korean.md`에 있다.
+   - 초안은 `~/.claude/CLAUDE.md`를 agy에 맞게 바꾼 내용과 커스텀 `fluent-korean` 본문으로 구성한다.
+     - 원본 파일인 `~/.copilot/instructions/fluent-korean.instructions.md`에서 프론트매터를 뺀 본문만 쓴다.
      - Claude Code의 도구 이름은 agy의 도구 이름으로 바꾸고, agy에 없는 기능을 다루는 조항은 뺀다.
-     - `~/.claude/CLAUDE.md`에는 Claude Code의 `anti-claudeism` Stop 훅을 위해 `sed`나 heredoc 같은 셸 명령으로 파일을 고치지 못하게 하는 규칙이 있다.
-       - `main`은 초안에서 이 규칙을 뺀다.
    - 사용자가 파일을 만들기 전에는 작업을 시작하지 않는다.

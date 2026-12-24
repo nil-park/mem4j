@@ -23,7 +23,7 @@ codex exec -s workspace-write resume <세션 ID> -o <결과 파일의 절대 경
   - 컨텍스트가 압축되어도 이 파일에서 peer를 다시 찾는다.
 - 이후 호출은 `codex exec -s workspace-write resume <세션 ID>`로 같은 세션을 이어 간다.
   - `-s workspace-write`는 `resume` 앞에 매번 넘긴다.
-- 호출 명령 끝에는 반드시 `< /dev/null`을 붙여 표준 입력을 `/dev/null`에서 읽도록 한다.
+- 호출 명령 끝에는 반드시 `< /dev/null`을 붙여 표준 입력을 닫는다.
 - 완료 알림을 받으면 `-o`로 지정한 결과 파일을 `Read` 도구로 읽는다.
 - 한 peer의 호출이 끝나기 전에는 같은 세션 ID로 다시 호출하지 않는다.
   - 같은 세션에 호출이 겹치면 Codex가 요청을 거부한다.

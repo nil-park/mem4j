@@ -1029,6 +1029,13 @@
     "file": "bodies/duo-session__commit-and-pr.md"
   },
   {
+    "source": "duo-session",
+    "key": "duo-session/pr-attribution",
+    "title": "듀오 세션 / PR 본문 AI attribution",
+    "scopes": ["{user}", "듀오 세션"],
+    "file": "bodies/duo-session__pr-attribution.md"
+  },
+  {
     "source": "duo-session-peer",
     "key": "duo-session-peer/role-and-receiving",
     "title": "듀오 세션 peer / 역할과 지시 수신",
@@ -1073,7 +1080,7 @@
   {
     "source": "multi-session-shared",
     "key": "multi-session/orchestrator-skills",
-    "title": "멀티 세션 / 오케스트레이터 역할과 적용 스킬",
+    "title": "멀티 세션 / 오케스트레이터 역할과 적용 스코프",
     "scopes": ["{user}", "멀티 세션"],
     "file": "bodies/multi-session__orchestrator-skills.md"
   },
@@ -1391,5 +1398,33 @@
     "title": "멀티 세션 / Gemini CLI 첫 지시 템플릿",
     "scopes": ["{user}", "멀티 세션", "peer CLI: Gemini CLI"],
     "file": "bodies/multi-session__gemini-first-prompt.md"
+  },
+  {
+    "source": "mem4j",
+    "key": "mem4j/remember-request-target",
+    "title": "기억 요청 시 기록 대상",
+    "scopes": ["{user}"],
+    "file": "bodies/mem4j__remember-request-target.md"
+  },
+  {
+    "source": "multi-session",
+    "key": "multi-session/pr-attribution",
+    "title": "멀티 세션 / PR 본문 AI attribution",
+    "scopes": ["{user}", "멀티 세션"],
+    "file": "bodies/multi-session__pr-attribution.md"
+  },
+  {
+    "source": "report",
+    "key": "report/impact-as-user-sees",
+    "title": "설계 영향은 사용자가 겪는 결과로 설명",
+    "scopes": ["{user}"],
+    "file": "bodies/report__impact-as-user-sees.md"
+  },
+  {
+    "source": "report",
+    "key": "report/tradeoff-vs-baseline",
+    "title": "단점 보고 전 기존 동작과 비교",
+    "scopes": ["{user}"],
+    "file": "bodies/report__tradeoff-vs-baseline.md"
   }
 ]
