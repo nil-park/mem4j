@@ -1,101 +1,10 @@
 [
   {
     "source": "work-cycle",
-    "key": "work-cycle/apply-all-files",
-    "title": "작성-리뷰 사이클 / 적용 대상",
+    "key": "work-cycle",
+    "title": "작성-리뷰 사이클",
     "scopes": ["{user}", "파일 작성"],
-    "file": "bodies/work-cycle__apply-all-files.md"
-  },
-  {
-    "source": "work-cycle",
-    "key": "work-cycle/review-targets",
-    "title": "작성-리뷰 사이클 / 리뷰 라운드 대상",
-    "scopes": ["{user}", "파일 작성"],
-    "file": "bodies/work-cycle__review-targets.md"
-  },
-  {
-    "source": "work-cycle",
-    "key": "work-cycle/non-file-excluded",
-    "title": "작성-리뷰 사이클 / 제외 대상",
-    "scopes": ["{user}", "파일 작성"],
-    "file": "bodies/work-cycle__non-file-excluded.md"
-  },
-  {
-    "source": "work-cycle",
-    "key": "work-cycle/outside-git-repo",
-    "title": "작성-리뷰 사이클 / git 리포지토리 밖의 파일",
-    "scopes": ["{user}", "파일 작성"],
-    "file": "bodies/work-cycle__outside-git-repo.md"
-  },
-  {
-    "source": "work-cycle",
-    "key": "work-cycle/domain-judgment",
-    "title": "작성-리뷰 사이클 / 도메인 판정",
-    "scopes": ["{user}", "파일 작성"],
-    "file": "bodies/work-cycle__domain-judgment.md"
-  },
-  {
-    "source": "work-cycle",
-    "key": "work-cycle/standards-original-read",
-    "title": "작성-리뷰 사이클 / docs-standards와 coding-standards 원문 확인",
-    "scopes": ["{user}", "파일 작성"],
-    "file": "bodies/work-cycle__standards-original-read.md"
-  },
-  {
-    "source": "work-cycle",
-    "key": "work-cycle/direct-review",
-    "title": "작성-리뷰 사이클 / 직접 리뷰 원칙",
-    "scopes": ["{user}", "파일 작성"],
-    "file": "bodies/work-cycle__direct-review.md"
-  },
-  {
-    "source": "work-cycle",
-    "key": "work-cycle/clean-pass-three",
-    "title": "작성-리뷰 사이클 / 클린 패스 종료 조건",
-    "scopes": ["{user}", "파일 작성"],
-    "file": "bodies/work-cycle__clean-pass-three.md"
-  },
-  {
-    "source": "work-cycle",
-    "key": "work-cycle/docs-review-method",
-    "title": "작성-리뷰 사이클 / 문서 리뷰 방식",
-    "scopes": ["{user}", "파일 작성"],
-    "file": "bodies/work-cycle__docs-review-method.md"
-  },
-  {
-    "source": "work-cycle",
-    "key": "work-cycle/code-review-method",
-    "title": "작성-리뷰 사이클 / 코드 리뷰 방식",
-    "scopes": ["{user}", "파일 작성"],
-    "file": "bodies/work-cycle__code-review-method.md"
-  },
-  {
-    "source": "work-cycle",
-    "key": "work-cycle/read-full-files",
-    "title": "작성-리뷰 사이클 / 리뷰 대상 파일 전문 읽기",
-    "scopes": ["{user}", "파일 작성"],
-    "file": "bodies/work-cycle__read-full-files.md"
-  },
-  {
-    "source": "work-cycle",
-    "key": "work-cycle/round-log-scratch",
-    "title": "작성-리뷰 사이클 / 라운드 기록 저장",
-    "scopes": ["{user}", "파일 작성"],
-    "file": "bodies/work-cycle__round-log-scratch.md"
-  },
-  {
-    "source": "work-cycle",
-    "key": "work-cycle/when-to-call-user",
-    "title": "작성-리뷰 사이클 / 리뷰 중 사용자 호출 조건",
-    "scopes": ["{user}", "파일 작성"],
-    "file": "bodies/work-cycle__when-to-call-user.md"
-  },
-  {
-    "source": "work-cycle",
-    "key": "work-cycle/final-report",
-    "title": "작성-리뷰 사이클 / 최종 보고 항목",
-    "scopes": ["{user}", "파일 작성"],
-    "file": "bodies/work-cycle__final-report.md"
+    "file": "bodies/work-cycle.md"
   },
   {
     "source": "coding-standards",
@@ -119,354 +28,39 @@
     "file": "bodies/anti-claudeism.md"
   },
   {
-    "source": "git-workflow-shared",
-    "key": "git-workflow/four-stages",
-    "title": "브랜치와 PR 작업 / 4단계 진행과 구현 진입 금지",
+    "source": "git-workflow",
+    "key": "git-workflow",
+    "title": "브랜치와 PR 작업 절차",
     "scopes": ["{user}", "브랜치와 PR 작업"],
-    "file": "bodies/git-workflow__four-stages.md"
-  },
-  {
-    "source": "git-workflow-shared",
-    "key": "git-workflow/stage1-issue-and-scope",
-    "title": "브랜치와 PR 작업 / 1단계: 이슈와 작업 범위 정리",
-    "scopes": ["{user}", "브랜치와 PR 작업"],
-    "file": "bodies/git-workflow__stage1-issue-and-scope.md"
-  },
-  {
-    "source": "git-workflow-shared",
-    "key": "git-workflow/stage1-no-code",
-    "title": "브랜치와 PR 작업 / 1단계: 구현 코드 금지",
-    "scopes": ["{user}", "브랜치와 PR 작업"],
-    "file": "bodies/git-workflow__stage1-no-code.md"
-  },
-  {
-    "source": "git-workflow-shared",
-    "key": "git-workflow/stage2-design-doc",
-    "title": "브랜치와 PR 작업 / 2단계: 설계 문서 작성",
-    "scopes": ["{user}", "브랜치와 PR 작업"],
-    "file": "bodies/git-workflow__stage2-design-doc.md"
-  },
-  {
-    "source": "git-workflow-shared",
-    "key": "git-workflow/stage2-with-ref-doc",
-    "title": "브랜치와 PR 작업 / 2단계: 참고 문서가 있을 때의 설계와 구현",
-    "scopes": ["{user}", "브랜치와 PR 작업"],
-    "file": "bodies/git-workflow__stage2-with-ref-doc.md"
-  },
-  {
-    "source": "git-workflow-shared",
-    "key": "git-workflow/stage2-from-scratch",
-    "title": "브랜치와 PR 작업 / 2단계: 처음부터 설계할 때",
-    "scopes": ["{user}", "브랜치와 PR 작업"],
-    "file": "bodies/git-workflow__stage2-from-scratch.md"
-  },
-  {
-    "source": "git-workflow-shared",
-    "key": "git-workflow/stage2-freeze-during-impl",
-    "title": "브랜치와 PR 작업 / 2단계: 구현 중 설계 변경 절차",
-    "scopes": ["{user}", "브랜치와 PR 작업"],
-    "file": "bodies/git-workflow__stage2-freeze-during-impl.md"
-  },
-  {
-    "source": "git-workflow-shared",
-    "key": "git-workflow/stage3-implementation",
-    "title": "브랜치와 PR 작업 / 3단계: 구현 커밋과 검증",
-    "scopes": ["{user}", "브랜치와 PR 작업"],
-    "file": "bodies/git-workflow__stage3-implementation.md"
-  },
-  {
-    "source": "git-workflow-shared",
-    "key": "git-workflow/stage4-report-items",
-    "title": "브랜치와 PR 작업 / 4단계: 가정과 설계 변경 보고",
-    "scopes": ["{user}", "브랜치와 PR 작업"],
-    "file": "bodies/git-workflow__stage4-report-items.md"
-  },
-  {
-    "source": "git-workflow-shared",
-    "key": "git-workflow/body-repo-conventions",
-    "title": "브랜치와 PR 작업 / 본문 규약과 기본 브랜치 커밋",
-    "scopes": ["{user}", "브랜치와 PR 작업"],
-    "file": "bodies/git-workflow__body-repo-conventions.md"
-  },
-  {
-    "source": "git-workflow-github",
-    "key": "git-workflow/github-stage1-pr-and-branch",
-    "title": "브랜치와 PR 작업 / GitHub 1단계: PR 범위와 브랜치",
-    "scopes": ["{user}", "브랜치와 PR 작업", "GitHub 리포지토리"],
-    "file": "bodies/git-workflow__github-stage1-pr-and-branch.md"
-  },
-  {
-    "source": "git-workflow-github",
-    "key": "git-workflow/github-stage2-mismatch",
-    "title": "브랜치와 PR 작업 / GitHub 2단계: 구현 전 코드와 설계 불일치",
-    "scopes": ["{user}", "브랜치와 PR 작업", "GitHub 리포지토리"],
-    "file": "bodies/git-workflow__github-stage2-mismatch.md"
-  },
-  {
-    "source": "git-workflow-github",
-    "key": "git-workflow/github-stage4-pr-ready",
-    "title": "브랜치와 PR 작업 / GitHub 4단계: PR 마무리와 Ready 전환",
-    "scopes": ["{user}", "브랜치와 PR 작업", "GitHub 리포지토리"],
-    "file": "bodies/git-workflow__github-stage4-pr-ready.md"
-  },
-  {
-    "source": "git-workflow-github",
-    "key": "git-workflow/github-pr-precedence",
-    "title": "브랜치와 PR 작업 / GitHub PR 규칙 우선순위",
-    "scopes": ["{user}", "브랜치와 PR 작업", "GitHub 리포지토리"],
-    "file": "bodies/git-workflow__github-pr-precedence.md"
-  },
-  {
-    "source": "git-workflow-github",
-    "key": "git-workflow/github-pr-title-and-body",
-    "title": "브랜치와 PR 작업 / GitHub PR 제목과 본문 기준",
-    "scopes": ["{user}", "브랜치와 PR 작업", "GitHub 리포지토리"],
-    "file": "bodies/git-workflow__github-pr-title-and-body.md"
-  },
-  {
-    "source": "git-workflow-github",
-    "key": "git-workflow/github-pr-commands",
-    "title": "브랜치와 PR 작업 / GitHub PR 생성·수정·Ready 명령",
-    "scopes": ["{user}", "브랜치와 PR 작업", "GitHub 리포지토리"],
-    "file": "bodies/git-workflow__github-pr-commands.md"
-  },
-  {
-    "source": "git-workflow-gitlab",
-    "key": "git-workflow/gitlab-stage1-mr-and-branch",
-    "title": "브랜치와 PR 작업 / GitLab 1단계: MR 범위와 브랜치",
-    "scopes": ["{user}", "브랜치와 PR 작업", "GitLab 리포지토리"],
-    "file": "bodies/git-workflow__gitlab-stage1-mr-and-branch.md"
-  },
-  {
-    "source": "git-workflow-gitlab",
-    "key": "git-workflow/gitlab-stage2-mismatch",
-    "title": "브랜치와 PR 작업 / GitLab 2단계: 구현 전 코드와 설계 불일치",
-    "scopes": ["{user}", "브랜치와 PR 작업", "GitLab 리포지토리"],
-    "file": "bodies/git-workflow__gitlab-stage2-mismatch.md"
-  },
-  {
-    "source": "git-workflow-gitlab",
-    "key": "git-workflow/gitlab-stage4-mr-ready",
-    "title": "브랜치와 PR 작업 / GitLab 4단계: MR 마무리와 Ready 전환",
-    "scopes": ["{user}", "브랜치와 PR 작업", "GitLab 리포지토리"],
-    "file": "bodies/git-workflow__gitlab-stage4-mr-ready.md"
-  },
-  {
-    "source": "git-workflow-gitlab",
-    "key": "git-workflow/gitlab-mr-precedence",
-    "title": "브랜치와 PR 작업 / GitLab MR 규칙 우선순위",
-    "scopes": ["{user}", "브랜치와 PR 작업", "GitLab 리포지토리"],
-    "file": "bodies/git-workflow__gitlab-mr-precedence.md"
-  },
-  {
-    "source": "git-workflow-gitlab",
-    "key": "git-workflow/gitlab-mr-title-and-body",
-    "title": "브랜치와 PR 작업 / GitLab MR 제목과 본문 기준",
-    "scopes": ["{user}", "브랜치와 PR 작업", "GitLab 리포지토리"],
-    "file": "bodies/git-workflow__gitlab-mr-title-and-body.md"
-  },
-  {
-    "source": "git-workflow-gitlab",
-    "key": "git-workflow/gitlab-mr-commands",
-    "title": "브랜치와 PR 작업 / GitLab MR 생성·수정·Ready 명령",
-    "scopes": ["{user}", "브랜치와 PR 작업", "GitLab 리포지토리"],
-    "file": "bodies/git-workflow__gitlab-mr-commands.md"
+    "file": "bodies/git-workflow.md"
   },
   {
     "source": "scratch-dir",
-    "key": "scratch-dir/two-spaces-overview",
-    "title": "작업 파일 저장 / 두 스크래치 공간 구분",
+    "key": "scratch-dir-refs",
+    "title": "작업 파일 저장 / .refs 디렉터리",
     "scopes": ["{user}", "작업 파일 저장", "claude-workflow-kit 리포지토리"],
-    "file": "bodies/scratch-dir__two-spaces-overview.md"
+    "file": "bodies/scratch-dir-refs.md"
   },
   {
     "source": "scratch-dir",
-    "key": "scratch-dir/harness-scratchpad-use",
-    "title": "작업 파일 저장 / 하네스 스크래치패드 용도",
+    "key": "scratch-dir",
+    "title": "작업 파일 저장 / 하네스 스크래치패드",
     "scopes": ["{user}", "작업 파일 저장"],
-    "file": "bodies/scratch-dir__harness-scratchpad-use.md"
-  },
-  {
-    "source": "scratch-dir",
-    "key": "scratch-dir/multiline-via-file",
-    "title": "작업 파일 저장 / 여러 줄 텍스트 파일 전달",
-    "scopes": ["{user}", "작업 파일 저장"],
-    "file": "bodies/scratch-dir__multiline-via-file.md"
-  },
-  {
-    "source": "scratch-dir",
-    "key": "scratch-dir/harness-path-resolution",
-    "title": "작업 파일 저장 / 하네스 스크래치패드 경로 결정",
-    "scopes": ["{user}", "작업 파일 저장"],
-    "file": "bodies/scratch-dir__harness-path-resolution.md"
-  },
-  {
-    "source": "scratch-dir",
-    "key": "scratch-dir/fallback-no-scratchpad",
-    "title": "작업 파일 저장 / 스크래치패드 접근 불가 시 .refs 사용",
-    "scopes": ["{user}", "작업 파일 저장", "claude-workflow-kit 리포지토리"],
-    "file": "bodies/scratch-dir__fallback-no-scratchpad.md"
-  },
-  {
-    "source": "scratch-dir",
-    "key": "scratch-dir/repo-scratch-dir",
-    "title": "작업 파일 저장 / .refs 디렉터리 용도와 파일명 규약",
-    "scopes": ["{user}", "작업 파일 저장", "claude-workflow-kit 리포지토리"],
-    "file": "bodies/scratch-dir__repo-scratch-dir.md"
-  },
-  {
-    "source": "scratch-dir",
-    "key": "scratch-dir/outside-repo-bak",
-    "title": "작업 파일 저장 / 리포지토리 밖 파일 수정과 .bak 사본",
-    "scopes": ["{user}", "작업 파일 저장", "claude-workflow-kit 리포지토리"],
-    "file": "bodies/scratch-dir__outside-repo-bak.md"
+    "file": "bodies/scratch-dir.md"
   },
   {
     "source": "duo-session",
-    "key": "duo-session/activation-and-sessions",
-    "title": "듀오 세션 / 적용 조건과 세션 구성",
+    "key": "duo-session",
+    "title": "듀오 세션 진행 절차",
     "scopes": ["{user}", "듀오 세션"],
-    "file": "bodies/duo-session__activation-and-sessions.md"
-  },
-  {
-    "source": "duo-session",
-    "key": "duo-session/role-split",
-    "title": "듀오 세션 / main과 peer의 역할 분담",
-    "scopes": ["{user}", "듀오 세션"],
-    "file": "bodies/duo-session__role-split.md"
-  },
-  {
-    "source": "duo-session",
-    "key": "duo-session/shared-dir",
-    "title": "듀오 세션 / 공유 디렉터리와 파일 규약",
-    "scopes": ["{user}", "듀오 세션"],
-    "file": "bodies/duo-session__shared-dir.md"
-  },
-  {
-    "source": "duo-session",
-    "key": "duo-session/precheck",
-    "title": "듀오 세션 / 사전 점검 절차",
-    "scopes": ["{user}", "듀오 세션"],
-    "file": "bodies/duo-session__precheck.md"
-  },
-  {
-    "source": "duo-session",
-    "key": "duo-session/start-procedure",
-    "title": "듀오 세션 / 시작 절차",
-    "scopes": ["{user}", "듀오 세션"],
-    "file": "bodies/duo-session__start-procedure.md"
-  },
-  {
-    "source": "duo-session",
-    "key": "duo-session/round-procedure",
-    "title": "듀오 세션 / 라운드 진행 절차",
-    "scopes": ["{user}", "듀오 세션"],
-    "file": "bodies/duo-session__round-procedure.md"
-  },
-  {
-    "source": "duo-session",
-    "key": "duo-session/peer-restart",
-    "title": "듀오 세션 / peer 재시작 절차",
-    "scopes": ["{user}", "듀오 세션"],
-    "file": "bodies/duo-session__peer-restart.md"
-  },
-  {
-    "source": "duo-session",
-    "key": "duo-session/writing-instructions",
-    "title": "듀오 세션 / 지시문 작성 규칙",
-    "scopes": ["{user}", "듀오 세션"],
-    "file": "bodies/duo-session__writing-instructions.md"
-  },
-  {
-    "source": "duo-session",
-    "key": "duo-session/review-standards-original",
-    "title": "듀오 세션 / 리뷰 시 기준 원문 대조",
-    "scopes": ["{user}", "듀오 세션"],
-    "file": "bodies/duo-session__review-standards-original.md"
-  },
-  {
-    "source": "duo-session",
-    "key": "duo-session/review-execution",
-    "title": "듀오 세션 / 리뷰 수행과 anti-claudeism 검사",
-    "scopes": ["{user}", "듀오 세션"],
-    "file": "bodies/duo-session__review-execution.md"
-  },
-  {
-    "source": "duo-session",
-    "key": "duo-session/premises-rules",
-    "title": "듀오 세션 / 작업 범위·전제 문서 규칙",
-    "scopes": ["{user}", "듀오 세션"],
-    "file": "bodies/duo-session__premises-rules.md"
-  },
-  {
-    "source": "duo-session",
-    "key": "duo-session/premises-and-design-flow",
-    "title": "듀오 세션 / 전제·설계 문서 작성 절차",
-    "scopes": ["{user}", "듀오 세션"],
-    "file": "bodies/duo-session__premises-and-design-flow.md"
-  },
-  {
-    "source": "duo-session",
-    "key": "duo-session/implementation-and-report",
-    "title": "듀오 세션 / 구현 단계와 최종 보고",
-    "scopes": ["{user}", "듀오 세션"],
-    "file": "bodies/duo-session__implementation-and-report.md"
-  },
-  {
-    "source": "duo-session",
-    "key": "duo-session/commit-and-pr",
-    "title": "듀오 세션 / 커밋 메시지와 PR/MR 작성",
-    "scopes": ["{user}", "듀오 세션"],
-    "file": "bodies/duo-session__commit-and-pr.md"
-  },
-  {
-    "source": "duo-session",
-    "key": "duo-session/pr-attribution",
-    "title": "듀오 세션 / PR 본문 AI attribution",
-    "scopes": ["{user}", "듀오 세션"],
-    "file": "bodies/duo-session__pr-attribution.md"
+    "file": "bodies/duo-session.md"
   },
   {
     "source": "duo-session-peer",
-    "key": "duo-session-peer/role-and-receiving",
-    "title": "듀오 세션 peer / 역할과 지시 수신",
+    "key": "duo-session-peer",
+    "title": "듀오 세션 peer 작업 지침",
     "scopes": ["{user}", "듀오 세션 peer"],
-    "file": "bodies/duo-session-peer__role-and-receiving.md"
-  },
-  {
-    "source": "duo-session-peer",
-    "key": "duo-session-peer/replying",
-    "title": "듀오 세션 peer / 회신과 claude-queue 전송",
-    "scopes": ["{user}", "듀오 세션 peer"],
-    "file": "bodies/duo-session-peer__replying.md"
-  },
-  {
-    "source": "duo-session-peer",
-    "key": "duo-session-peer/talking-to-user",
-    "title": "듀오 세션 peer / 사용자 터미널 한국어 보고",
-    "scopes": ["{user}", "듀오 세션 peer"],
-    "file": "bodies/duo-session-peer__talking-to-user.md"
-  },
-  {
-    "source": "duo-session-peer",
-    "key": "duo-session-peer/edit-scope-and-rules",
-    "title": "듀오 세션 peer / 편집 범위, 포매터, git 금지",
-    "scopes": ["{user}", "듀오 세션 peer"],
-    "file": "bodies/duo-session-peer__edit-scope-and-rules.md"
-  },
-  {
-    "source": "duo-session-peer",
-    "key": "duo-session-peer/review-findings",
-    "title": "듀오 세션 peer / 리뷰 지적 사항 처리",
-    "scopes": ["{user}", "듀오 세션 peer"],
-    "file": "bodies/duo-session-peer__review-findings.md"
-  },
-  {
-    "source": "duo-session-peer",
-    "key": "duo-session-peer/before-editing",
-    "title": "듀오 세션 peer / 편집 전 필독 문서",
-    "scopes": ["{user}", "듀오 세션 peer"],
-    "file": "bodies/duo-session-peer__before-editing.md"
+    "file": "bodies/duo-session-peer.md"
   },
   {
     "source": "mem4j",

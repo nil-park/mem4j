@@ -1,6 +1,0 @@
-- 변경된 파일을 모두 처음부터 끝까지 읽고 `git diff`를 확인한다.
-- 리포지토리에 있는 `anti_claudeism.py`를 `-f` 옵션으로 실행해 변경된 파일을 검사한다.
-  - 스크립트 경로는 리포지토리의 `Makefile`(`format` 타깃 등)이나 `.claude/settings.json` Stop 훅 명령에서 확인한다.
-  - 공유 디렉터리에 `commit-message.md`, `pr-title.md`, `pr-body.md`가 작성되어 있으면 함께 검사한다.
-  - 실제 결함은 `peer`에게 리뷰 지적 사항으로 보낸다.
-- 설계 문서는 `main`의 영문 초안에서 뜻이 달라진 곳이 있는지도 함께 확인한다.
