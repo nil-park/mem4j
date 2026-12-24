@@ -81,7 +81,7 @@
   },
   {
     "name": "한국어 문체 교정",
-    "description": "사용자가 \"anti-claudeism\", \"안티클로디즘\", \"클로디즘\"이라고 말하며 한국어 텍스트의 Claude 문체를 걷어내라고 요청하는 작업",
+    "description": "문서, 코드 주석, 커밋 메시지, 이슈와 PR/MR, 화면 문구 등 한국어 텍스트를 쓰거나 고치는 작업. \"anti-claudeism\", \"안티클로디즘\", \"클로디즘\" 교정 요청도 포함한다.",
     "disableModelInvocation": false
   },
   {
