@@ -14,12 +14,14 @@ import (
 	"time"
 
 	"github.com/nil-park/mem4j/internal/graph"
+	"github.com/nil-park/mem4j/internal/siwc"
 	"github.com/nil-park/mem4j/internal/vertex"
 	"golang.org/x/text/unicode/norm"
 )
 
 const (
 	requestTimeout  = 45 * time.Second
+	statusCanceled  = 499 // The client closed the request.
 	maxRequestBytes = 1 << 20
 	recallThreshold = 0.75
 	recallLimit     = 5
@@ -35,6 +37,7 @@ type server struct {
 	apiKey    string
 	embed     func(ctx context.Context, text, taskType string) ([]float64, error)
 	graph     graphReader
+	siwc      *siwc.Client
 	logger    *slog.Logger
 	startedAt time.Time
 }
@@ -61,6 +64,7 @@ type recallTimings struct {
 func (s *server) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/recall", s.handleRecall)
+	mux.HandleFunc("POST /v1/siwc-query", s.handleSIWCQuery)
 	return s.requireAPIKey(mux)
 }
 
@@ -84,13 +88,7 @@ func (s *server) handleRecall(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	var in recallRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBytes)).Decode(&in); err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			http.Error(w, "request body is too large", http.StatusRequestEntityTooLarge)
-			return
-		}
-		http.Error(w, "request body is not valid JSON", http.StatusBadRequest)
+	if !decodeRequest(w, r, &in) {
 		return
 	}
 	if strings.TrimSpace(in.Prompt) == "" {
@@ -100,23 +98,48 @@ func (s *server) handleRecall(w http.ResponseWriter, r *http.Request) {
 
 	out, err := s.recall(ctx, in)
 	if err != nil {
-		if r.Context().Err() != nil {
-			return
-		}
-		s.logger.Warn("recall failed", "error", err)
-		http.Error(w, "recall failed", http.StatusBadGateway)
+		s.writeFailure(w, r, "recall", err)
 		return
 	}
 	out.Timings.InstanceAgeMs = instanceAge.Milliseconds()
 	s.logger.Info("recall finished", "timings", out.Timings,
 		"reminders", len(out.Reminders), "statements", len(out.Statements), "events", len(out.Events))
 
+	s.writeJSON(w, out)
+}
+
+func (s *server) writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(out); err != nil {
+	if err := enc.Encode(v); err != nil {
 		s.logger.Warn("write response failed", "error", err)
 	}
+}
+
+func (s *server) writeFailure(w http.ResponseWriter, r *http.Request, operation string, err error) {
+	if r.Context().Err() != nil {
+		s.logger.Info(operation+" canceled by the client", "error", err)
+		w.WriteHeader(statusCanceled)
+		return
+	}
+	s.logger.Warn(operation+" failed", "error", err)
+	http.Error(w, operation+" failed", http.StatusBadGateway)
+}
+
+// decodeRequest writes the error response itself when it returns false.
+func decodeRequest(w http.ResponseWriter, r *http.Request, v any) bool {
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBytes)).Decode(v)
+	if err == nil {
+		return true
+	}
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		http.Error(w, "request body is too large", http.StatusRequestEntityTooLarge)
+	} else {
+		http.Error(w, "request body is not valid JSON", http.StatusBadRequest)
+	}
+	return false
 }
 
 func (s *server) recall(ctx context.Context, in recallRequest) (recallResponse, error) {
@@ -137,9 +160,13 @@ func (s *server) recall(ctx context.Context, in recallRequest) (recallResponse, 
 		wg                                  sync.WaitGroup
 		reminderErr, statementErr, eventErr error
 	)
-	wg.Go(func() {
-		out.Reminders, reminderErr = s.graph.RecallReminders(ctx, scopes, vec, recallThreshold, recallLimit)
-	})
+	if len(scopes) == 0 {
+		out.Reminders = []graph.Reminder{}
+	} else {
+		wg.Go(func() {
+			out.Reminders, reminderErr = s.graph.RecallReminders(ctx, scopes, vec, recallThreshold, recallLimit)
+		})
+	}
 	wg.Go(func() {
 		out.Statements, statementErr = s.graph.RecallStatements(ctx, nil, vec, recallThreshold, recallLimit)
 	})

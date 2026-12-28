@@ -16,6 +16,7 @@ import (
 
 	"github.com/neo4j/neo4j-go-driver/v5/neo4j"
 	"github.com/nil-park/mem4j/internal/graph"
+	"github.com/nil-park/mem4j/internal/siwc"
 	"github.com/nil-park/mem4j/internal/vertex"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
@@ -58,7 +59,7 @@ func run(logger *slog.Logger) error {
 		defer cancel()
 		_ = driver.Close(closeCtx)
 	}()
-	embedder, err := newEmbedder(ctx)
+	googleClient, projectID, err := newGoogleClient(ctx)
 	if err != nil {
 		return err
 	}
@@ -69,8 +70,9 @@ func run(logger *slog.Logger) error {
 	}
 	s := &server{
 		apiKey:    apiKey,
-		embed:     embedder.Embed,
+		embed:     vertex.NewEmbedder(googleClient, projectID).Embed,
 		graph:     graph.Reader{Driver: driver, DB: cred.Database},
+		siwc:      siwc.NewClientWithStore(newSecretStore(googleClient, projectID, logger)),
 		logger:    logger,
 		startedAt: startedAt,
 	}
@@ -81,6 +83,7 @@ func run(logger *slog.Logger) error {
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      requestTimeout + 5*time.Second,
 		IdleTimeout:       2 * time.Minute,
+		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
 	served := make(chan error, 1)
 	go func() { served <- httpServer.ListenAndServe() }()
@@ -108,15 +111,15 @@ func readAPIKey(path string) (string, error) {
 	return key, nil
 }
 
-func newEmbedder(ctx context.Context) (*vertex.Embedder, error) {
+func newGoogleClient(ctx context.Context) (client *http.Client, projectID string, err error) {
 	creds, err := google.FindDefaultCredentials(ctx, vertex.CloudPlatformScope)
 	if err != nil {
-		return nil, fmt.Errorf("find Google credentials: %w", err)
+		return nil, "", fmt.Errorf("find Google credentials: %w", err)
 	}
 	if creds.ProjectID == "" {
-		return nil, errors.New("Google credentials have no project ID")
+		return nil, "", errors.New("Google credentials have no project ID")
 	}
-	client := oauth2.NewClient(ctx, creds.TokenSource)
+	client = oauth2.NewClient(ctx, creds.TokenSource)
 	client.Timeout = vertex.HTTPTimeout
-	return vertex.NewEmbedder(client, creds.ProjectID), nil
+	return client, creds.ProjectID, nil
 }

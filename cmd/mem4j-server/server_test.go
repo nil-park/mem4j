@@ -113,6 +113,28 @@ func TestRecallReturnsMemoriesForNormalizedInput(t *testing.T) {
 	}
 }
 
+func TestRecallWithoutScopesSkipsReminders(t *testing.T) {
+	var embedded []string
+	rec := post(newTestServer(&fakeGraph{}, &embedded), "/v1/recall", "Bearer test-key", `{"prompt":"p"}`)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"reminders":[]`) {
+		t.Errorf("status = %d, body = %s; want an empty reminder list", rec.Code, rec.Body)
+	}
+}
+
+func TestRecallCanceledByTheClientIsNotReportedAsSuccess(t *testing.T) {
+	var embedded []string
+	s := newTestServer(&fakeGraph{eventErr: context.Canceled}, &embedded)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/recall", strings.NewReader(`{"prompt":"p"}`))
+	req.Header.Set("Authorization", "Bearer test-key")
+	rec := httptest.NewRecorder()
+	s.handler().ServeHTTP(rec, req)
+	if rec.Code != statusCanceled {
+		t.Errorf("status = %d, want %d", rec.Code, statusCanceled)
+	}
+}
+
 func TestRecallRejectsBadBodies(t *testing.T) {
 	for name, tc := range map[string]struct {
 		body string
