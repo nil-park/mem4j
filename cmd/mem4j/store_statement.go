@@ -8,23 +8,6 @@ import (
 	"github.com/neo4j/neo4j-go-driver/v5/neo4j"
 )
 
-type Statement struct {
-	Key      string   `json:"key"`
-	Title    string   `json:"title"`
-	Body     string   `json:"body"`
-	Entities []string `json:"entities,omitempty"`
-	Score    float64  `json:"score,omitempty"`
-}
-
-type Event struct {
-	Key        string   `json:"key"`
-	Title      string   `json:"title"`
-	OccurredAt string   `json:"occurredAt"`
-	Body       string   `json:"body"`
-	Entities   []string `json:"entities,omitempty"`
-	Score      float64  `json:"score,omitempty"`
-}
-
 func (s *store) createFact(ctx context.Context, label, key, title, desc, occurredAt, body string, embedding []float64, entities []string) (string, error) {
 	if err := s.ensureConstraints(ctx); err != nil {
 		return "", err

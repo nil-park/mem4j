@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/neo4j/neo4j-go-driver/v5/neo4j"
+	"github.com/nil-park/mem4j/internal/graph"
 )
 
 func main() {
@@ -69,7 +70,7 @@ func openStore(ctx context.Context, credPath string) (*store, func(), error) {
 			return nil, nil, err
 		}
 	}
-	cred, err := readCredentials(credPath)
+	cred, err := graph.ReadCredentials(credPath)
 	if err != nil {
 		return nil, nil, err
 	}

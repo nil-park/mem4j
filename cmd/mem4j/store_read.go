@@ -5,10 +5,10 @@ import (
 	"fmt"
 
 	"github.com/neo4j/neo4j-go-driver/v5/neo4j"
+	"github.com/nil-park/mem4j/internal/graph"
 )
 
-// candidateLimit bounds reads; hitting it means the graph outgrew this CLI.
-const candidateLimit = 1000
+const candidateLimit = graph.CandidateLimit
 
 type Scope struct {
 	Name                   string

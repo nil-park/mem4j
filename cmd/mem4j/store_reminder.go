@@ -14,15 +14,6 @@ const (
 	maxShortIDRetries   = 5
 )
 
-type Reminder struct {
-	Key         string   `json:"key"`
-	Title       string   `json:"title"`
-	Description string   `json:"description,omitempty"`
-	Body        string   `json:"body"`
-	Scopes      []string `json:"scopes,omitempty"`
-	Score       float64  `json:"score,omitempty"`
-}
-
 func (s *store) createReminder(ctx context.Context, key, title, desc, body string, embedding []float64, scopes []string) (string, error) {
 	if err := s.ensureConstraints(ctx); err != nil {
 		return "", err

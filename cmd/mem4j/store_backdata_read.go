@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/neo4j/neo4j-go-driver/v5/neo4j"
+	"github.com/nil-park/mem4j/internal/graph"
 )
 
 func (s *store) listStatements(ctx context.Context, entity string) ([]Statement, error) {
@@ -22,7 +23,7 @@ func (s *store) listStatements(ctx context.Context, entity string) ([]Statement,
 	if err != nil {
 		return nil, err
 	}
-	return collectStatements(res.Records, false)
+	return graph.CollectStatements(res.Records, false)
 }
 
 func (s *store) listEvents(ctx context.Context, entity string) ([]Event, error) {
@@ -40,68 +41,7 @@ func (s *store) listEvents(ctx context.Context, entity string) ([]Event, error) 
 	if err != nil {
 		return nil, err
 	}
-	return collectEvents(res.Records, false)
-}
-
-func (s *store) recallStatements(ctx context.Context, entities []string, queryVec []float64, threshold float64, limit int) ([]Statement, error) {
-	q := `MATCH (n:Statement) WHERE n.key IS NOT NULL AND n.embedding IS NOT NULL
-		WITH n LIMIT $candidateLimit`
-	if len(entities) > 0 {
-		q = `MATCH (n:Statement)-[:ABOUT]->(e:Entity)
-			WHERE e.name IN $entities AND n.key IS NOT NULL AND n.embedding IS NOT NULL
-			WITH DISTINCT n LIMIT $candidateLimit`
-	}
-	q += `
-		WITH n, vector.similarity.cosine(n.embedding, $queryVec) AS score
-		WHERE score >= $threshold
-		RETURN n.key AS key, coalesce(n.title, '') AS title, coalesce(n.body, '') AS body,
-		       [(n)-[:ABOUT]->(t:Entity) | t.name] AS entities, score
-		ORDER BY score DESC, n.key ASC LIMIT $limit`
-	res, err := neo4j.ExecuteQuery(ctx, s.driver, q,
-		map[string]any{
-			"entities":       dedup(entities),
-			"candidateLimit": candidateLimit,
-			"queryVec":       queryVec,
-			"threshold":      threshold,
-			"limit":          limit,
-		},
-		neo4j.EagerResultTransformer, neo4j.ExecuteQueryWithDatabase(s.db), neo4j.ExecuteQueryWithReadersRouting(),
-		neo4j.ExecuteQueryWithTransactionConfig(neo4j.WithTxTimeout(txTimeout)))
-	if err != nil {
-		return nil, err
-	}
-	return collectStatements(res.Records, true)
-}
-
-func (s *store) recallEvents(ctx context.Context, entities []string, queryVec []float64, threshold float64, limit int) ([]Event, error) {
-	q := `MATCH (n:Event) WHERE n.key IS NOT NULL AND n.embedding IS NOT NULL
-		WITH n LIMIT $candidateLimit`
-	if len(entities) > 0 {
-		q = `MATCH (n:Event)-[:ABOUT]->(e:Entity)
-			WHERE e.name IN $entities AND n.key IS NOT NULL AND n.embedding IS NOT NULL
-			WITH DISTINCT n LIMIT $candidateLimit`
-	}
-	q += `
-		WITH n, vector.similarity.cosine(n.embedding, $queryVec) AS score
-		WHERE score >= $threshold
-		RETURN n.key AS key, coalesce(n.title, '') AS title,
-		       coalesce(n.occurredAt, '') AS occurredAt, coalesce(n.body, '') AS body,
-		       [(n)-[:ABOUT]->(t:Entity) | t.name] AS entities, score
-		ORDER BY score DESC, n.occurredAt DESC, n.key ASC LIMIT $limit`
-	res, err := neo4j.ExecuteQuery(ctx, s.driver, q,
-		map[string]any{
-			"entities":       dedup(entities),
-			"candidateLimit": candidateLimit,
-			"queryVec":       queryVec,
-			"threshold":      threshold,
-			"limit":          limit,
-		},
-		neo4j.EagerResultTransformer, neo4j.ExecuteQueryWithDatabase(s.db), neo4j.ExecuteQueryWithReadersRouting(),
-		neo4j.ExecuteQueryWithTransactionConfig(neo4j.WithTxTimeout(txTimeout)))
-	if err != nil {
-		return nil, err
-	}
-	return collectEvents(res.Records, true)
+	return graph.CollectEvents(res.Records, false)
 }
 
 func (s *store) scoreByKeys(ctx context.Context, stmtKeys, eventKeys []string, queryVecs [][]float64) (map[string]float64, error) {
