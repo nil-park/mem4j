@@ -34,7 +34,7 @@ Claude Code, Antigravity CLI(`agy`), Codex의 훅, CLI, 지침 파일을 확인�
 
 ### Sign in with ChatGPT (SIWC)
 
-- `internal/siwc/`와 `internal/claudecli/query_siwc.go`의 OAuth 흐름, 토큰 갱신, 폐기, Responses API 제약을 확인한다. [SIWC 오픈소스 토큰 공유](https://developers.openai.com/siwc/token-sharing-open-source)
+- `internal/siwc/`와 `internal/query/siwc.go`의 OAuth 흐름, 토큰 갱신, 폐기, Responses API 제약을 확인한다. [SIWC 오픈소스 토큰 공유](https://developers.openai.com/siwc/token-sharing-open-source)
 
 ## Markdown 원문 저장
 

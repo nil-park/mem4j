@@ -6,6 +6,8 @@
 
 - Neo4j 기본 자격 증명 파일 경로는 `~/.config/mem4j/.secrets/neo4j.txt`다.
   - 다른 경로의 파일을 쓰려면 `-credentials <경로>`를 지정한다.
+- 프롬프트 회상과 `mem4j siwc`는 `mem4j` 서버를 거친다.
+  - `~/.config/mem4j/config.json`의 `default.serverUrl`에 서버 주소를 적고, `~/.config/mem4j/.secrets/api-key.txt`에 서버 API Key를 저장한다.
 - 임베딩을 호출하는 명령의 GCP 기본 자격 증명 파일 경로는 `~/.config/mem4j/.secrets/gcp.json`이다.
   - 다른 경로의 파일을 쓰려면 `-gcp-credentials <경로>`를 지정한다.
 - 명령 목록과 플래그는 `--help`나 `help` 서브커맨드로 확인한다.
@@ -73,7 +75,7 @@ mem4j event recall -query "앱 이름 변경"
 
 ## Sign in with ChatGPT (`mem4j siwc`)
 
-- 자격 증명 파일 기본 경로는 `~/.config/mem4j/.secrets/siwc.json`이다.
+- 토큰은 서버가 Secret Manager에 저장하며 PC에는 남기지 않는다.
 
 ```bash
 mem4j siwc login
@@ -82,43 +84,40 @@ mem4j siwc ping
 mem4j siwc logout
 ```
 
-- `login`은 브라우저를 열어 승인을 받고 토큰을 저장한 뒤, 사용하지 않을 때의 로그인 유지 기한(30일)을 출력한다.
+- `login`은 브라우저를 열어 승인을 받고 토큰을 서버에 저장한 뒤, 사용하지 않을 때의 로그인 유지 기한(30일)을 출력한다.
   - 브라우저를 자동으로 열지 못하면 터미널에 로그인 URL을 출력한다.
-- `status`는 네트워크 요청 없이 로그인 여부, 이메일, 로그인 유지 기한, 자동 갱신되는 액세스 토큰 만료 시각, 요금제 권한 여부를 출력한다.
+- `status`는 서버에 저장된 로그인 여부, 이메일, 로그인 유지 기한, 자동 갱신되는 액세스 토큰 만료 시각, 요금제 권한 여부를 출력한다.
   - 사용하지 않을 때의 로그인 유지 기한(리프레시 토큰 저장 후 30일)이 지났을 때만 `expired`로 표시한다.
 - `ping`은 필요하면 토큰을 갱신한 뒤 `gpt-6.2-sol`에 짧은 요청을 보내 성공 여부, 모델, 소요 시간을 출력한다.
   - 토큰을 갱신했으면 갱신 소요 시간을 따로 출력한다.
   - 구독 한도를 조금 쓴다.
-- `logout`은 서버에 리프레시 토큰 폐기를 요청한 뒤 저장된 액세스 토큰과 리프레시 토큰을 지운다.
-  - 서버 폐기를 확인하지 못해도 로컬 토큰은 지우며, ChatGPT 설정에서 앱 연결을 끊으라는 안내를 출력한다.
+- `logout`은 OpenAI에 리프레시 토큰 폐기를 요청한 뒤 저장된 액세스 토큰과 리프레시 토큰을 지운다.
+  - 폐기를 확인하지 못해도 저장된 토큰은 지우며, ChatGPT 설정에서 앱 연결을 끊으라는 안내를 출력한다.
 
-### 훅 `query` 백엔드 전환
-
-- `~/.config/mem4j/config.json`의 `default.queryBackend`에 `"cli"` 또는 `"siwc"`를 적는다.
-  - 키가 없으면 `"cli"`로 동작하며, 이 설정은 Claude Code, `agy`, Codex 세 하네스에 함께 적용한다.
-  - `"siwc"`를 쓰려면 `mem4j siwc login`으로 먼저 로그인한다.
-  - 세부 규칙은 [실행 구조 문서](../architecture/runtime.md#훅-연동과-로컬-설정)를 따른다.
-  - 백엔드별 응답 시간 비교는 [실험 문서](../experiments/query-backend-latency.md)에서 확인한다.
-- `"siwc"`일 때 로그아웃 상태이거나 요금제 권한이 없으면 경고가 나타난다.
+- 로그아웃 상태이거나 요금제 권한이 없으면 훅이 경고를 보낸다.
   - 기억은 프롬프트만으로 계속 찾지만 덜 정확하다는 내용과 `mem4j siwc login` 안내를 함께 보여 준다.
   - Claude Code와 Codex는 세션 시작과 프롬프트 제출 시 화면 경고 메시지로 표시한다.
   - `agy`는 세션 시작과 프롬프트 제출 시 에이전트가 이번 답변에서 한 줄로 알린다.
 
-### 다른 ChatGPT 계정으로 로그인
+## 서버 이미지 배포
 
-- 로그아웃한 뒤 자격 증명 파일을 지우고 다시 로그인한다.
+- Cloud Run 서비스와 Artifact Registry 저장소, 시크릿은 별도 비공개 리포지토리의 Terraform으로 관리한다.
+- 이미지는 커밋 해시를 태그로 붙여 리포지토리 루트에서 빌드한 뒤 저장소에 올린다.
 
 ```bash
-mem4j siwc logout
-rm ~/.config/mem4j/.secrets/siwc.json
-mem4j siwc login
+docker build --platform linux/amd64 --provenance=false -f cmd/mem4j-server/Dockerfile -t "<이미지 저장소>/server:$(git rev-parse --short HEAD)" .
+docker push "<이미지 저장소>/server:$(git rev-parse --short HEAD)"
+gcloud run deploy mem4j --region=<리전> --image="<이미지 저장소>/server:$(git rev-parse --short HEAD)"
 ```
+
+- `gcloud run deploy`에는 이미지 외의 설정 플래그를 붙이지 않는다.
+  - 나머지 설정은 Terraform이 관리하므로 다음 `apply`에서 되돌아간다.
+- 서버와 CLI는 같은 커밋에서 빌드해 함께 바꾼다.
 
 ## Codex 훅 등록
 
 `mem4j`를 설치한 뒤 Codex 사용자 설정 디렉터리의 `hooks.json`에 다음 훅을 등록한다. 기본 경로는 `~/.codex/hooks.json`이다.
 이미 등록한 훅이 있다면 `hooks.SessionStart`와 `hooks.UserPromptSubmit` 배열에 아래 항목을 추가한다.
-`default.queryBackend`가 `"cli"`(기본값)이면 `query` 단계에서 로그인한 Codex CLI의 `codex exec`를 호출한다.
 
 ```json
 {
@@ -163,6 +162,7 @@ Codex CLI의 `/hooks`에서 명령을 검토하고 신뢰한 뒤 새 세션을 �
 ```json
 {
   "default": {
+    "serverUrl": "https://mem4j.example.com",
     "scopes": ["<사용자>", "<계정>@<호스트>"]
   },
   "C:/Git/mem4j": {
@@ -176,7 +176,6 @@ Codex CLI의 `/hooks`에서 명령을 검토하고 신뢰한 뒤 새 세션을 �
 ```
 
 - 샘플 JSON을 stdin으로 넘겨 각 훅의 출력을 직접 확인할 수 있다.
-  - `default.queryBackend`가 `"cli"`(기본값)이면 `agy-pre-invocation`은 `query` 단계에서 로그인한 `agy` CLI를 호출한다.
 
 ```bash
 echo '{"cwd":"C:/Git/mem4j","source":"startup"}' | mem4j hook claude-session-start

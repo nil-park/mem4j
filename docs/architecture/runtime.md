@@ -7,6 +7,8 @@
 - 메인 세션: 사용자가 맡긴 작업을 수행하며 훅 주입으로 기억을 받는다.
   - 사용자가 요청할 때에만 `mem4j` CLI로 기억을 직접 조회하거나 수정한다.
   - 스스로 기억의 추가·수정을 제안하거나 묻지 않으며, 사용자에게 묻는 기억 관련 질문은 `Instruction` 확인뿐이다.
+- 서버: Cloud Run에서 실행하며, 프롬프트 회상(`query` 단계, 기억 검색, `decision` 단계)과 ChatGPT 로그인을 맡는다.
+  - `Instruction`과 스코프 조회, `mem4j` 기억 명령, 정제 워커는 PC에서 Neo4j에 직접 접속한다.
 - `query` 단계 모델: 최근 3턴과 현재 프롬프트, 작업 디렉터리, 활성 스코프, 기본 `Entity`, 전체 `Entity` 이름을 보고 조회할 `Entity`와 검색어를 고른다.
 - `decision` 단계 모델: 모은 후보 전체를 한 번에 받아 각 기억의 유용성 점수를 반환한다.
 - 정제 워커: 메인 세션을 분기해 새 기억을 저장하고 기존 기억을 정정한다.
@@ -15,7 +17,9 @@
 
 - 훅 주입이 기본 전달 경로다.
   - `SessionStart`에서 병합한 상시 지침(`Instruction`)과 전체 `Scope` 목록을 주입한다.
-  - `UserPromptSubmit`(Claude Code, Codex)과 `PreInvocation`(`agy`)에서 프롬프트 원문 검색과 `query` 단계를 병렬 실행하고, 후보를 합쳐 `decision` 단계로 선별한 뒤 조건부 `Reminder`와 함께 동기로 주입한다.
+  - `UserPromptSubmit`(Claude Code, Codex)과 `PreInvocation`(`agy`)에서 훅이 서버에 회상을 요청하고, 받은 기억을 동기로 주입한다.
+    - 서버는 프롬프트 원문 검색과 `query` 단계를 병렬 실행하고, 후보를 합쳐 `decision` 단계로 선별해 조건부 `Reminder`와 함께 반환한다.
+  - 서버에 연결하지 못하면 기억을 주입하지 않고 프롬프트를 그대로 진행한다.
 - `query` 단계가 `Entity`와 검색어를 모두 빈 배열로 반환해도 기본 `Entity`가 있으면 거기에 연결된 기억을 판별한다.
   - 기본 `Entity`도 없을 때에만 `Statement`와 `Event` 조회와 `decision` 단계를 건너뛴다.
 - `Reminder`는 원문 의미 검색 결과를 `decision` 단계 없이 주입한다.
@@ -36,13 +40,12 @@
 - 머신별 훅 설정은 `~/.config/mem4j/config.json`에서 읽는다.
   - 최상위 키는 `default`와 절대 디렉터리 경로뿐이며, 그 외 키와 객체 안의 알 수 없는 키는 오류로 거부한다.
   - 정규화한 뒤 같아지는 디렉터리 경로 키가 둘 이상이면 오류로 거부한다.
-  - `default`는 `scopes`, `entities`, `autoMemory`, `queryBackend`를 선택적으로 가질 수 있는 객체다.
+  - `default`는 `scopes`, `entities`, `autoMemory`, `serverUrl`을 선택적으로 가질 수 있는 객체다.
   - 각 경로의 값은 `scopes`, `entities`, `autoMemory`를 선택적으로 가질 수 있는 객체다.
-  - `queryBackend`는 `query` 단계 실행 백엔드다.
-    - `"cli"` 또는 `"siwc"`만 허용하며 키가 없으면 `"cli"`다.
-    - 디렉터리 항목에 적거나 다른 값을 적으면 설정 오류로 거부한다.
-    - `"siwc"`를 선택하면 Claude Code, `agy`, Codex 모두 ChatGPT 요금제의 Responses API(`gpt-6.2-sol`)를 직접 호출한다.
-    - `"siwc"` 호출이 실패해도 하네스 CLI로 전환하지 않으며 기존 `query` 실패 경로로 진행한다.
+  - `serverUrl`은 `mem4j` 서버 주소다.
+    - `https` 주소만 허용하며, 개발용으로 `http://127.0.0.1`을 함께 허용한다.
+    - 디렉터리 항목에 적으면 설정 오류로 거부한다.
+    - 서버 API Key는 `~/.config/mem4j/.secrets/api-key.txt`에서 읽는다.
   - `autoMemory`는 훅과 워커 활성화 여부다. 경로별 값이 있으면 그 값을, 없으면 `default.autoMemory`를, 둘 다 없으면 참을 쓴다.
     - 거짓이면 상시 지침과 리마인더 주입을 포함한 모든 훅과 워커가 동작하지 않으며, `mem4j` CLI 명령에는 영향이 없다.
     - 작업 디렉터리가 여럿일 때 하나라도 꺼져 있으면 끈다. 세부 동작은 [개발 문서](../development/mem4j.md)를 따른다.
@@ -69,10 +72,11 @@
       - 등록하지 않은 디렉터리와 작업 디렉터리를 알 수 없는 경우에도 `default.entities`를 적용한다.
       - 경로별 `entities` 목록은 `default.entities`에 합집합으로 더한다.
     - `-` 빼기 접두 연산자는 지원하지 않는다.
-- `default.queryBackend`가 `"siwc"`이고 `autoMemory`가 켜져 있으면 로그인 상태 확인과 사용자 알림을 수행한다.
-  - 세션 시작 시 로그인 상태를 메모리 조회와 병렬로 확인한다.
+- `autoMemory`가 켜져 있으면 로그인 상태 확인과 사용자 알림을 수행한다.
+  - 세션 시작 시 서버에 로그인 상태를 물으며, 메모리 조회와 병렬로 확인한다.
     - Claude Code와 Codex는 `source`가 `startup`이나 `resume`일 때 확인하고, `agy`는 매번 확인한다.
     - 로그아웃 상태이거나 요금제 권한이 없으면 `mem4j siwc login` 안내를 기존 경고 통로로 전달한다.
+    - 서버 주소나 API Key가 없거나 잘못되었으면 같은 통로로 설정을 확인하라고 알린다.
     - 등록하지 않은 경로 경고와 함께 해당하면 두 경고를 합쳐 전달한다.
     - 네트워크 오류나 시간 초과처럼 재로그인이 필요하지 않은 오류는 훅 로그에만 남기고 경고를 보내지 않는다.
   - 세션 도중 `query` 단계가 로그아웃이나 요금제 권한 누락으로 실패해도 같은 경고를 전달한다.
@@ -80,7 +84,7 @@
     - 다른 주입 내용이 없어도 경고를 전달한다.
   - 경고는 확인하는 세션 시작마다(재개 포함) 보내며, 같은 세션 안에서는 다시 보내지 않는다.
     - 세션 시작 때 이미 경고했으면 세션 도중에는 보내지 않는다.
-    - 이후 SIWC `query` 호출이 성공하면 알림 기록을 지우고, 다시 실패하면 한 번 더 알린다.
+    - 이후 `query` 호출이 성공하면 알림 기록을 지우고, 다시 실패하면 한 번 더 알린다.
 - 세션별 활성 스코프는 세션 전용 상태 파일에 유지한다.
   - Claude Code는 `<scratchpad_dir>/mem4j-state.json`을 사용한다.
   - `agy`는 `<artifactDirectoryPath>/scratch/mem4j-state.json`을 사용한다.
