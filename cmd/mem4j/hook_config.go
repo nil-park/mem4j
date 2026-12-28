@@ -11,8 +11,6 @@ import (
 	"unicode"
 )
 
-const ()
-
 type dirConfig struct {
 	Scopes     []string
 	Entities   []string

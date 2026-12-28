@@ -65,7 +65,7 @@ func (c *Client) EnsureAccessToken(ctx context.Context) (AccessTokenResult, erro
 	}
 	if creds.RefreshToken == "" {
 		creds.clearTokens()
-		if saveErr := c.store.Save(ctx, creds); saveErr != nil {
+		if saveErr := c.store.Replace(context.WithoutCancel(ctx), creds); saveErr != nil {
 			return AccessTokenResult{}, fmt.Errorf("clear expired siwc credentials: %w", saveErr)
 		}
 		return AccessTokenResult{}, ErrSignedOut

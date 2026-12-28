@@ -35,6 +35,7 @@ func (s *server) handleSIWCPing(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := withTimeout(r)
 	defer cancel()
 	res, err := s.siwc.Ping(ctx)
+	s.logRenewal(res.Refreshed, res.RefreshDuration)
 	if err != nil {
 		s.writeFailure(w, r, "ChatGPT ping", err)
 		return

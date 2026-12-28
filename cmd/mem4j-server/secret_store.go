@@ -117,7 +117,7 @@ func (s *secretStore) Replace(ctx context.Context, creds siwc.Credentials) error
 // logUnsaved requires s.mu.
 func (s *secretStore) logUnsaved(err error) {
 	s.nextSave = time.Now().Add(resaveInterval)
-	s.logger.Error("ChatGPT sign-in is not saved and will be lost if the instance stops", "error", err)
+	s.logger.Error("ChatGPT sign-in state is only in memory and will be lost if the instance stops", "signedIn", s.creds.HasTokens(), "error", err)
 }
 
 // persist requires s.mu.

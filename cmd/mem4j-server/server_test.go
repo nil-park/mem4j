@@ -239,6 +239,7 @@ func TestRequestErrors(t *testing.T) {
 		"empty body":   {remote.PromptRecallPath, "", http.StatusBadRequest},
 		"blank prompt": {remote.PromptRecallPath, `{"Prompt":" ","Limit":5}`, http.StatusBadRequest},
 		"no limit":     {remote.PromptRecallPath, `{"Prompt":"p"}`, http.StatusBadRequest},
+		"no time":      {remote.PromptRecallPath, `{"Prompt":"p","Limit":5,"TimeoutMs":2000}`, http.StatusGatewayTimeout},
 		"too large":    {remote.PromptRecallPath, `{"Prompt":"` + strings.Repeat("a", remote.MaxRequestBytes) + `"}`, http.StatusRequestEntityTooLarge},
 		"no tokens":    {remote.LoginFinishPath, `{}`, http.StatusBadRequest},
 		"signed out":   {remote.SIWCPingPath, `{}`, http.StatusBadGateway},

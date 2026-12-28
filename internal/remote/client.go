@@ -32,6 +32,9 @@ const (
 
 	MaxRequestBytes  = 4 << 20
 	maxResponseBytes = 16 << 20
+	// requestTimeout is a last resort for callers without a deadline. It is
+	// longer than the time the server allows itself.
+	requestTimeout = time.Minute
 )
 
 // ErrSetup marks problems that the user has to fix in the local settings.
@@ -105,9 +108,12 @@ func NewClient(serverURL, apiKeyPath string) (*Client, error) {
 	return &Client{
 		baseURL: strings.TrimRight(u.String(), "/"),
 		apiKey:  key,
-		http: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		}},
+		http: &http.Client{
+			Timeout: requestTimeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 	}, nil
 }
 

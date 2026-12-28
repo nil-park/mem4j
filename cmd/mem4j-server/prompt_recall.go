@@ -34,6 +34,10 @@ func (s *server) handlePromptRecall(w http.ResponseWriter, r *http.Request) {
 	if in.TimeoutMs > 0 {
 		timeout = min(timeout, time.Duration(in.TimeoutMs)*time.Millisecond-responseMargin)
 	}
+	if timeout <= 0 {
+		s.writeJSON(w, http.StatusGatewayTimeout, remote.Failure{Error: "not enough time left to recall"})
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 
@@ -83,8 +87,12 @@ func (s *server) runQuery(ctx context.Context, in query.Input, renewal *sync.Wai
 
 func (s *server) ensureAccessToken(ctx context.Context) (siwc.AccessTokenResult, error) {
 	token, err := s.siwc.EnsureAccessToken(ctx)
-	if token.Refreshed {
-		s.logger.Info("ChatGPT token renewed", "refreshMs", token.RefreshDuration.Milliseconds())
-	}
+	s.logRenewal(token.Refreshed, token.RefreshDuration)
 	return token, err
+}
+
+func (s *server) logRenewal(refreshed bool, took time.Duration) {
+	if refreshed {
+		s.logger.Info("ChatGPT token renewed", "refreshMs", took.Milliseconds())
+	}
 }
