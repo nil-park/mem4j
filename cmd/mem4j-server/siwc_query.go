@@ -57,12 +57,15 @@ func (s *server) handleSIWCQuery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	queryStart := time.Now()
+	if token.Refreshed {
+		s.logger.Info("ChatGPT token renewed", "refreshMs", token.RefreshDuration.Milliseconds())
+	}
 	queryCtx, cancelQuery := context.WithTimeout(ctx, queryTimeout)
 	defer cancelQuery()
 	res, _, err := query.CallSIWC(queryCtx, s.siwc, token.AccessToken, query.Input{
 		Prompt:       norm.NFC.String(in.Prompt),
-		Entities:     in.Entities,
-		ActiveScopes: in.Scopes,
+		Entities:     normalizeAll(in.Entities),
+		ActiveScopes: normalizeAll(in.Scopes),
 	})
 	if err != nil {
 		s.writeFailure(w, r, "ChatGPT query", err)

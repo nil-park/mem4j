@@ -24,6 +24,7 @@ const (
 	secretLockMaxWait    = 15 * time.Second
 	saveAttempts         = 3
 	saveRetryDelay       = 200 * time.Millisecond
+	resaveInterval       = 30 * time.Second
 	maxSecretBodyBytes   = 256 << 10
 )
 
@@ -37,11 +38,13 @@ type secretStore struct {
 	retryDelay time.Duration
 	lock       chan struct{}
 
-	mu      sync.Mutex
-	creds   siwc.Credentials
-	version string   // resource name of the version that creds came from
-	stale   []string // replaced versions that are not destroyed yet
-	unsaved bool
+	mu       sync.Mutex
+	creds    siwc.Credentials
+	version  string   // resource name of the version that creds came from
+	rejected string   // version whose tokens no longer work
+	stale    []string // replaced versions that are not destroyed yet
+	unsaved  bool
+	nextSave time.Time
 }
 
 func newSecretStore(client *http.Client, projectID string, logger *slog.Logger) *secretStore {
@@ -70,62 +73,75 @@ func (s *secretStore) Lock(ctx context.Context) (func(), error) {
 func (s *secretStore) Load(ctx context.Context) (siwc.Credentials, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.unsaved {
-		if err := s.persist(context.WithoutCancel(ctx), 1); err != nil {
-			s.logger.Error("ChatGPT sign-in is still not saved", "error", err)
-		}
-	} else if !s.creds.HasTokens() {
+	if s.unsaved && !time.Now().Before(s.nextSave) {
+		s.persist(ctx, 1)
+	}
+	if !s.creds.HasTokens() {
 		creds, version, err := s.access(ctx)
 		if err != nil {
 			return siwc.Credentials{}, false, err
 		}
+		if version == "" || version == s.rejected {
+			return siwc.Credentials{}, false, nil
+		}
 		s.creds, s.version = creds, version
 	}
-	return cloneCredentials(s.creds), s.version != "" || s.unsaved, nil
+	return cloneCredentials(s.creds), true, nil
 }
 
 // Save succeeds once the credentials are in memory. The previous refresh token
-// no longer works, so the server keeps using the new one and saves it again on
-// the next Load if Secret Manager is unavailable.
+// no longer works, so the server keeps using the new one and saves it again
+// later if Secret Manager is unavailable.
+//
+// A signed-out state is not written to the secret, because that could replace
+// a sign-in that the user has just uploaded.
 func (s *secretStore) Save(ctx context.Context, creds siwc.Credentials) error {
+	defer s.destroyStale(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.creds, s.unsaved = cloneCredentials(creds), true
-	if err := s.persist(context.WithoutCancel(ctx), saveAttempts); err != nil {
-		s.logger.Error("ChatGPT sign-in is not saved and will be lost if the instance stops", "error", err)
+	s.creds = cloneCredentials(creds)
+	s.unsaved = creds.HasTokens()
+	if !s.unsaved {
+		s.rejected = s.version
+		return nil
 	}
+	s.persist(ctx, saveAttempts)
 	return nil
 }
 
-func (s *secretStore) persist(ctx context.Context, attempts int) error {
-	data, err := json.Marshal(s.creds)
+// persist requires s.mu.
+func (s *secretStore) persist(ctx context.Context, attempts int) {
+	added, err := s.addVersion(context.WithoutCancel(ctx), attempts)
 	if err != nil {
-		return fmt.Errorf("encode sign-in: %w", err)
-	}
-	var added string
-	for attempt := range attempts {
-		if attempt > 0 {
-			time.Sleep(s.retryDelay << (attempt - 1))
-		}
-		if added, err = s.addVersion(ctx, data); err == nil {
-			break
-		}
-	}
-	if err != nil {
-		return err
+		s.nextSave = time.Now().Add(resaveInterval)
+		s.logger.Error("ChatGPT sign-in is not saved and will be lost if the instance stops", "error", err)
+		return
 	}
 	if s.version != "" {
 		s.stale = append(s.stale, s.version)
 	}
 	s.version, s.unsaved = added, false
-	s.stale = slices.DeleteFunc(s.stale, func(version string) bool {
-		if err := s.request(ctx, http.MethodPost, s.versionURL+version+":destroy", struct{}{}, nil); err != nil {
+}
+
+func (s *secretStore) destroyStale(ctx context.Context) {
+	s.mu.Lock()
+	versions := s.stale
+	s.stale = nil
+	s.mu.Unlock()
+
+	var remaining []string
+	for _, version := range versions {
+		err := s.request(context.WithoutCancel(ctx), http.MethodPost, s.versionURL+version+":destroy", struct{}{}, nil)
+		if err != nil && !isVersionGone(err) {
 			s.logger.Warn("destroy replaced sign-in version failed", "error", err)
-			return false
+			remaining = append(remaining, version)
 		}
-		return true
-	})
-	return nil
+	}
+	if len(remaining) > 0 {
+		s.mu.Lock()
+		s.stale = append(s.stale, remaining...)
+		s.mu.Unlock()
+	}
 }
 
 type secretPayload struct {
@@ -138,8 +154,7 @@ func (s *secretStore) access(ctx context.Context) (siwc.Credentials, string, err
 		Payload secretPayload `json:"payload"`
 	}
 	err := s.request(ctx, http.MethodGet, s.secretURL+"/versions/latest:access", nil, &out)
-	var statusErr *secretStatusError
-	if errors.As(err, &statusErr) && statusErr.status == http.StatusNotFound {
+	if isVersionGone(err) {
 		return siwc.Credentials{}, "", nil
 	}
 	if err != nil {
@@ -152,12 +167,24 @@ func (s *secretStore) access(ctx context.Context) (siwc.Credentials, string, err
 	return creds, out.Name, nil
 }
 
-func (s *secretStore) addVersion(ctx context.Context, data []byte) (string, error) {
+func (s *secretStore) addVersion(ctx context.Context, attempts int) (string, error) {
+	data, err := json.Marshal(s.creds)
+	if err != nil {
+		return "", fmt.Errorf("encode sign-in: %w", err)
+	}
+	in := map[string]secretPayload{"payload": {Data: data}}
 	var out struct {
 		Name string `json:"name"`
 	}
-	in := map[string]secretPayload{"payload": {Data: data}}
-	if err := s.request(ctx, http.MethodPost, s.secretURL+":addVersion", in, &out); err != nil {
+	for attempt := range attempts {
+		if attempt > 0 {
+			time.Sleep(s.retryDelay << (attempt - 1))
+		}
+		if err = s.request(ctx, http.MethodPost, s.secretURL+":addVersion", in, &out); err == nil {
+			break
+		}
+	}
+	if err != nil {
 		return "", err
 	}
 	if out.Name == "" {
@@ -173,6 +200,13 @@ type secretStatusError struct {
 
 func (e *secretStatusError) Error() string {
 	return fmt.Sprintf("Secret Manager returned HTTP %d %s", e.status, e.code)
+}
+
+// isVersionGone reports a version that is missing, disabled, or destroyed.
+func isVersionGone(err error) bool {
+	var statusErr *secretStatusError
+	return errors.As(err, &statusErr) &&
+		(statusErr.status == http.StatusNotFound || statusErr.code == "FAILED_PRECONDITION")
 }
 
 func (s *secretStore) request(ctx context.Context, method, url string, in, out any) error {

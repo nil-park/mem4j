@@ -18,12 +18,12 @@ import (
 )
 
 type fakeSecretManager struct {
-	mu          sync.Mutex
-	versions    []string // payloads; version N is at index N-1
-	destroyed   []string
-	failAdds    int
-	failDestroy bool
-	accesses    int
+	mu            sync.Mutex
+	versions      []string // payloads; version N is at index N-1
+	destroyed     []string
+	failAdds      int
+	destroyStatus string // error status for destroy requests
+	accesses      int
 }
 
 func (f *fakeSecretManager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -57,8 +57,8 @@ func (f *fakeSecretManager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.versions = append(f.versions, string(in.Payload.Data))
 		_ = json.NewEncoder(w).Encode(map[string]string{"name": name(len(f.versions))})
 	case strings.HasSuffix(r.URL.Path, ":destroy"):
-		if f.failDestroy {
-			http.Error(w, "denied", http.StatusForbidden)
+		if f.destroyStatus != "" {
+			http.Error(w, `{"error":{"status":"`+f.destroyStatus+`"}}`, http.StatusBadRequest)
 			return
 		}
 		f.destroyed = append(f.destroyed, strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/"), ":destroy"))
@@ -145,23 +145,58 @@ func TestSecretStoreSavesAgainAfterFailure(t *testing.T) {
 	if len(f.versions) != 1 || len(f.destroyed) != 0 {
 		t.Fatalf("versions = %q, destroyed = %q; the old version must stay until the new one is saved", f.versions, f.destroyed)
 	}
+	if _, _, err := s.Load(t.Context()); err != nil || len(f.versions) != 1 {
+		t.Fatalf("versions = %q, err = %v; want no new attempt right after a failure", f.versions, err)
+	}
+	s.nextSave = time.Time{}
 	creds, exists, err := s.Load(t.Context())
 	if err != nil || !exists || creds.RefreshToken != "r2" {
 		t.Fatalf("creds = %+v, exists = %v, err = %v; want the token kept in memory", creds, exists, err)
 	}
 	if len(f.versions) != 2 || !strings.Contains(f.versions[1], `"r2"`) {
-		t.Errorf("versions = %q; want the token saved by the next Load", f.versions)
+		t.Errorf("versions = %q; want the token saved by a later Load", f.versions)
 	}
 }
 
-func TestSecretStoreRetriesDestroyingReplacedVersions(t *testing.T) {
-	f := &fakeSecretManager{versions: []string{encodeSignIn(t, signIn("r1"))}, failDestroy: true}
+func TestSecretStoreSignedOutStateKeepsUploadedSignIn(t *testing.T) {
+	f := &fakeSecretManager{versions: []string{encodeSignIn(t, signIn("r1"))}}
+	s := newTestSecretStore(t, f)
+	if _, _, err := s.Load(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save(t.Context(), siwc.Credentials{ClientID: "c"}); err != nil {
+		t.Fatal(err)
+	}
+	if creds, exists, err := s.Load(t.Context()); err != nil || exists || creds.HasTokens() {
+		t.Fatalf("creds = %+v, exists = %v, err = %v; want the rejected version ignored", creds, exists, err)
+	}
+	f.versions = append(f.versions, encodeSignIn(t, signIn("uploaded")))
+	creds, exists, err := s.Load(t.Context())
+	if err != nil || !exists || creds.RefreshToken != "uploaded" || len(f.versions) != 2 {
+		t.Errorf("creds = %+v, exists = %v, err = %v, versions = %q; want the uploaded sign-in", creds, exists, err, f.versions)
+	}
+}
+
+func TestSecretStoreForgetsVersionsAlreadyDestroyed(t *testing.T) {
+	f := &fakeSecretManager{versions: []string{encodeSignIn(t, signIn("r1"))}, destroyStatus: "FAILED_PRECONDITION"}
 	s := newTestSecretStore(t, f)
 	if _, _, err := s.Load(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	_ = s.Save(t.Context(), signIn("r2"))
-	f.failDestroy = false
+	if len(s.stale) != 0 {
+		t.Errorf("stale = %q, want none", s.stale)
+	}
+}
+
+func TestSecretStoreRetriesDestroyingReplacedVersions(t *testing.T) {
+	f := &fakeSecretManager{versions: []string{encodeSignIn(t, signIn("r1"))}, destroyStatus: "UNAVAILABLE"}
+	s := newTestSecretStore(t, f)
+	if _, _, err := s.Load(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Save(t.Context(), signIn("r2"))
+	f.destroyStatus = ""
 	_ = s.Save(t.Context(), signIn("r3"))
 	want := []string{"projects/p/secrets/s/versions/1", "projects/p/secrets/s/versions/2"}
 	if !slices.Equal(f.destroyed, want) {

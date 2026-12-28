@@ -108,6 +108,14 @@ func (s *server) handleRecall(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, out)
 }
 
+func normalizeAll(items []string) []string {
+	out := make([]string, len(items))
+	for i, item := range items {
+		out[i] = norm.NFC.String(item)
+	}
+	return out
+}
+
 func (s *server) writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	enc := json.NewEncoder(w)
@@ -143,10 +151,7 @@ func decodeRequest(w http.ResponseWriter, r *http.Request, v any) bool {
 }
 
 func (s *server) recall(ctx context.Context, in recallRequest) (recallResponse, error) {
-	scopes := make([]string, len(in.Scopes))
-	for i, scope := range in.Scopes {
-		scopes[i] = norm.NFC.String(scope)
-	}
+	scopes := normalizeAll(in.Scopes)
 
 	embedStart := time.Now()
 	vec, err := s.embed(ctx, norm.NFC.String(in.Prompt), vertex.TaskTypeQuery)
