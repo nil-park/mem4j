@@ -1,32 +1,22 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
+	"github.com/nil-park/mem4j/internal/vertex"
 	"golang.org/x/oauth2/google"
 )
 
 const (
-	embeddingDimensions = 768
-	embeddingModel      = "gemini-embedding-2"
-	cloudPlatformScope  = "https://www.googleapis.com/auth/cloud-platform"
-	vertexEndpointFmt   = "https://aiplatform.googleapis.com/v1/projects/%s/locations/global/publishers/google/models/%s:embedContent"
-	vertexDecisionsFmt  = "https://aiplatform.googleapis.com/v1beta1/projects/%s/locations/global/decisions"
-	taskTypeDocument    = "RETRIEVAL_DOCUMENT"
-	taskTypeQuery       = "RETRIEVAL_QUERY"
-	embedHTTPTimeout    = 20 * time.Second
-	maxEmbedRespBytes   = 4 << 20
+	embeddingDimensions = vertex.Dimensions
+	taskTypeDocument    = vertex.TaskTypeDocument
+	taskTypeQuery       = vertex.TaskTypeQuery
 	shortIDAlphabet     = "abcdefghijklmnopqrstuvwxyz234567"
 	shortIDLength       = 10
 )
@@ -56,13 +46,7 @@ func generateShortID() (string, error) {
 	return string(out), nil
 }
 
-type vertexEmbedder struct {
-	endpoint         string
-	decisionEndpoint string
-	client           *http.Client
-}
-
-func newVertexEmbedder(ctx context.Context, credPath string) (*vertexEmbedder, error) {
+func newVertexEmbedder(ctx context.Context, credPath string) (*vertex.Embedder, error) {
 	if credPath == "" {
 		var err error
 		credPath, err = defaultGCPCredentialsPath()
@@ -83,76 +67,11 @@ func newVertexEmbedder(ctx context.Context, credPath string) (*vertexEmbedder, e
 	if strings.TrimSpace(meta.ProjectID) == "" {
 		return nil, fmt.Errorf("%s: project_id is missing", credPath)
 	}
-	cfg, err := google.JWTConfigFromJSON(raw, cloudPlatformScope)
+	cfg, err := google.JWTConfigFromJSON(raw, vertex.CloudPlatformScope)
 	if err != nil {
 		return nil, fmt.Errorf("load GCP service account %s: %w", credPath, err)
 	}
 	client := cfg.Client(ctx)
-	client.Timeout = embedHTTPTimeout
-	return &vertexEmbedder{
-		endpoint:         fmt.Sprintf(vertexEndpointFmt, meta.ProjectID, embeddingModel),
-		decisionEndpoint: fmt.Sprintf(vertexDecisionsFmt, meta.ProjectID),
-		client:           client,
-	}, nil
-}
-
-type embedRequest struct {
-	Content              embedContent `json:"content"`
-	TaskType             string       `json:"taskType,omitempty"`
-	OutputDimensionality int          `json:"outputDimensionality"`
-}
-
-type embedContent struct {
-	Parts []embedPart `json:"parts"`
-}
-
-type embedPart struct {
-	Text string `json:"text"`
-}
-
-type embedResponse struct {
-	Embedding struct {
-		Values []float64 `json:"values"`
-	} `json:"embedding"`
-}
-
-func (v *vertexEmbedder) Embed(ctx context.Context, text, taskType string) ([]float64, error) {
-	if strings.TrimSpace(text) == "" {
-		return nil, errors.New("embedding input text cannot be empty")
-	}
-	payload, err := json.Marshal(embedRequest{
-		Content:              embedContent{Parts: []embedPart{{Text: text}}},
-		TaskType:             taskType,
-		OutputDimensionality: embeddingDimensions,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("encode embed request: %w", err)
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, v.endpoint, bytes.NewReader(payload))
-	if err != nil {
-		return nil, fmt.Errorf("build embed request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json; charset=utf-8")
-
-	resp, err := v.client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("call Vertex AI embedContent: %w", err)
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxEmbedRespBytes))
-	if err != nil {
-		return nil, fmt.Errorf("read embed response: %w", err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Vertex AI embedContent returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
-	}
-	var parsed embedResponse
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		return nil, fmt.Errorf("decode embed response: %w", err)
-	}
-	if len(parsed.Embedding.Values) != embeddingDimensions {
-		return nil, fmt.Errorf("expected %d embedding dimensions, got %d", embeddingDimensions, len(parsed.Embedding.Values))
-	}
-	return parsed.Embedding.Values, nil
+	client.Timeout = vertex.HTTPTimeout
+	return vertex.NewEmbedder(client, meta.ProjectID), nil
 }

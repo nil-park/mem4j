@@ -1,4 +1,4 @@
-package main
+package recall
 
 import (
 	"bytes"
@@ -11,22 +11,33 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nil-park/mem4j/internal/claudecli"
+	"github.com/nil-park/mem4j/internal/query"
 )
 
 const (
-	decisionModel         = "gemini-decision-2"
+	DecisionModel         = "gemini-decision-2"
 	decisionNoulThreshold = 0.4
-	decisionInputPerM     = 0.10
+	DecisionInputPerM     = 0.10
 	decisionHTTPTimeout   = 10 * time.Second
 	maxDecisionRespBytes  = 4 << 20
 	maxDecisionCandidates = 100
 	decisionFallbackLimit = 3
+	decisionsEndpointFmt  = "https://aiplatform.googleapis.com/v1beta1/projects/%s/locations/global/decisions"
 )
 
 var decisionRetryDelay = 500 * time.Millisecond
 
-type decisionCandidate struct {
+// Decider needs a client that attaches Google credentials.
+type Decider struct {
+	Endpoint string
+	Client   *http.Client
+}
+
+func NewDecider(client *http.Client, projectID string) *Decider {
+	return &Decider{Endpoint: fmt.Sprintf(decisionsEndpointFmt, projectID), Client: client}
+}
+
+type DecisionCandidate struct {
 	TypedKey   string
 	Title      string
 	Entities   []string
@@ -34,7 +45,7 @@ type decisionCandidate struct {
 	Body       string
 }
 
-type decisionResult struct {
+type DecisionResult struct {
 	Scores       map[string]float64
 	InputTokens  int
 	OutputTokens int
@@ -75,7 +86,7 @@ type decisionResponse struct {
 	PromptFeedback *decisionPromptFeedback   `json:"prompt_feedback"`
 }
 
-func buildDecisionInput(workingDir string, turns []claudecli.QueryTurn, prompt string) string {
+func buildDecisionInput(workingDir string, turns []query.Turn, prompt string) string {
 	var b strings.Builder
 	b.WriteString("<working_directory>")
 	b.WriteString(workingDir)
@@ -96,7 +107,7 @@ func buildDecisionInput(workingDir string, turns []claudecli.QueryTurn, prompt s
 	return b.String()
 }
 
-func buildDecisionQuestions(candidates []decisionCandidate) (map[string]decisionQuestion, map[string]string) {
+func buildDecisionQuestions(candidates []DecisionCandidate) (map[string]decisionQuestion, map[string]string) {
 	questions := make(map[string]decisionQuestion, len(candidates))
 	idToKey := make(map[string]string, len(candidates))
 	for i, c := range candidates {
@@ -116,25 +127,25 @@ func buildDecisionQuestions(candidates []decisionCandidate) (map[string]decision
 }
 
 func decisionCostUSD(inputTokens int) float64 {
-	return float64(inputTokens) * decisionInputPerM / 1_000_000.0
+	return float64(inputTokens) * DecisionInputPerM / 1_000_000.0
 }
 
 func isRetryableDecisionStatus(code int) bool {
 	return code == http.StatusTooManyRequests || (code >= 500 && code <= 599)
 }
 
-func (v *vertexEmbedder) Decide(ctx context.Context, input string, candidates []decisionCandidate) (decisionResult, error) {
+func (d *Decider) Decide(ctx context.Context, input string, candidates []DecisionCandidate) (DecisionResult, error) {
 	if len(candidates) == 0 {
-		return decisionResult{}, nil
+		return DecisionResult{}, nil
 	}
 	questions, idToKey := buildDecisionQuestions(candidates)
 	payload, err := json.Marshal(decisionRequest{
-		Model:     decisionModel,
+		Model:     DecisionModel,
 		Input:     input,
 		Questions: questions,
 	})
 	if err != nil {
-		return decisionResult{}, fmt.Errorf("encode decision request: %w", err)
+		return DecisionResult{}, fmt.Errorf("encode decision request: %w", err)
 	}
 
 	var lastErr error
@@ -145,59 +156,59 @@ func (v *vertexEmbedder) Decide(ctx context.Context, input string, candidates []
 			case <-timer.C:
 			case <-ctx.Done():
 				timer.Stop()
-				return decisionResult{}, ctx.Err()
+				return DecisionResult{}, ctx.Err()
 			}
 		}
-		res, retryable, err := v.decideOnce(ctx, payload, idToKey)
+		res, retryable, err := d.decideOnce(ctx, payload, idToKey)
 		if err == nil {
 			return res, nil
 		}
 		lastErr = err
 		if !retryable {
-			return decisionResult{}, err
+			return DecisionResult{}, err
 		}
 	}
-	return decisionResult{}, lastErr
+	return DecisionResult{}, lastErr
 }
 
-func (v *vertexEmbedder) decideOnce(ctx context.Context, payload []byte, idToKey map[string]string) (decisionResult, bool, error) {
+func (d *Decider) decideOnce(ctx context.Context, payload []byte, idToKey map[string]string) (DecisionResult, bool, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, decisionHTTPTimeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, v.decisionEndpoint, bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, d.Endpoint, bytes.NewReader(payload))
 	if err != nil {
-		return decisionResult{}, false, fmt.Errorf("build decision request: %w", err)
+		return DecisionResult{}, false, fmt.Errorf("build decision request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json; charset=utf-8")
 
-	resp, err := v.client.Do(req)
+	resp, err := d.Client.Do(req)
 	if err != nil {
-		return decisionResult{}, false, fmt.Errorf("call Vertex AI decisions: %w", err)
+		return DecisionResult{}, false, fmt.Errorf("call Vertex AI decisions: %w", err)
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxDecisionRespBytes))
 	if err != nil {
-		return decisionResult{}, false, fmt.Errorf("read decision response: %w", err)
+		return DecisionResult{}, false, fmt.Errorf("read decision response: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		msg := strings.TrimSpace(string(body))
-		return decisionResult{}, isRetryableDecisionStatus(resp.StatusCode),
+		return DecisionResult{}, isRetryableDecisionStatus(resp.StatusCode),
 			fmt.Errorf("Vertex AI decisions HTTP %d: %s", resp.StatusCode, msg)
 	}
 	var parsed decisionResponse
 	if err := json.Unmarshal(body, &parsed); err != nil {
-		return decisionResult{}, false, fmt.Errorf("decode decision response: %w", err)
+		return DecisionResult{}, false, fmt.Errorf("decode decision response: %w", err)
 	}
 	if parsed.PromptFeedback != nil && parsed.PromptFeedback.BlockReason != "" {
 		msg := parsed.PromptFeedback.BlockReason
 		if parsed.PromptFeedback.BlockReasonMessage != "" {
 			msg += ": " + parsed.PromptFeedback.BlockReasonMessage
 		}
-		return decisionResult{}, false, fmt.Errorf("Vertex AI decisions blocked input: %s", msg)
+		return DecisionResult{}, false, fmt.Errorf("Vertex AI decisions blocked input: %s", msg)
 	}
 	if len(parsed.Answers) == 0 {
-		return decisionResult{}, false, errors.New("Vertex AI decisions returned empty answers")
+		return DecisionResult{}, false, errors.New("Vertex AI decisions returned empty answers")
 	}
 
 	scores := make(map[string]float64, len(parsed.Answers))
@@ -207,14 +218,14 @@ func (v *vertexEmbedder) decideOnce(ctx context.Context, payload []byte, idToKey
 		}
 	}
 	if len(scores) == 0 {
-		return decisionResult{}, false, errors.New("Vertex AI decisions returned no matching question answers")
+		return DecisionResult{}, false, errors.New("Vertex AI decisions returned no matching question answers")
 	}
 	var inTok, outTok int
 	if parsed.Usage != nil {
 		inTok = parsed.Usage.TotalInputTokens
 		outTok = parsed.Usage.TotalOutputTokens
 	}
-	return decisionResult{
+	return DecisionResult{
 		Scores:       scores,
 		InputTokens:  inTok,
 		OutputTokens: outTok,

@@ -7,16 +7,16 @@ import (
 	"io"
 	"time"
 
-	"github.com/nil-park/mem4j/internal/siwc"
+	"github.com/nil-park/mem4j/internal/recall"
+	"github.com/nil-park/mem4j/internal/remote"
 )
 
-// sessionStartSIWCCheckTimeout caps lock waiting so that worst-case wait plus
-// an uncancelled refresh (10s) stays below Codex's 15s SessionStart limit.
 const sessionStartSIWCCheckTimeout = 3 * time.Second
 
 type siwcCheckOutcome struct {
-	ms  int64
-	err error
+	ms    int64
+	check remote.SignInCheck
+	err   error
 }
 
 type siwcSessionCheck struct {
@@ -24,16 +24,25 @@ type siwcSessionCheck struct {
 	done   chan siwcCheckOutcome
 }
 
-func defaultCheckSIWC(ctx context.Context) error {
-	path, err := siwc.DefaultCredentialsPath()
+func openServer(serverURL string) (*remote.Client, error) {
+	keyPath, err := remote.DefaultAPIKeyPath()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	_, err = siwc.NewClient(path).EnsureAccessToken(ctx)
-	return err
+	return remote.NewClient(serverURL, keyPath)
 }
 
-func startSessionSIWCCheck(enabled bool, checkFn func(context.Context) error) *siwcSessionCheck {
+func checkSignInOnServer(ctx context.Context, serverURL string) (remote.SignInCheck, error) {
+	server, err := openServer(serverURL)
+	if err != nil {
+		return remote.SignInCheck{}, err
+	}
+	return server.CheckSignIn(ctx)
+}
+
+// startSessionSIWCCheck also wakes a server that has scaled to zero, so the
+// first prompt does not wait for it.
+func startSessionSIWCCheck(enabled bool, serverURL string, checkFn func(context.Context, string) (remote.SignInCheck, error)) *siwcSessionCheck {
 	if !enabled {
 		return nil
 	}
@@ -41,8 +50,8 @@ func startSessionSIWCCheck(enabled bool, checkFn func(context.Context) error) *s
 	ch := make(chan siwcCheckOutcome, 1)
 	go func() {
 		start := time.Now()
-		err := checkFn(ctx)
-		ch <- siwcCheckOutcome{ms: time.Since(start).Milliseconds(), err: err}
+		check, err := checkFn(ctx, serverURL)
+		ch <- siwcCheckOutcome{ms: time.Since(start).Milliseconds(), check: check, err: err}
 	}()
 	return &siwcSessionCheck{cancel: cancel, done: ch}
 }
@@ -53,9 +62,9 @@ func (c *siwcSessionCheck) stop() {
 	}
 }
 
-func (c *siwcSessionCheck) finish(entry *hookLogEntry) string {
+func (c *siwcSessionCheck) finish(entry *hookLogEntry) (warning string, signInRequired bool) {
 	if c == nil || c.done == nil {
-		return ""
+		return "", false
 	}
 	res := <-c.done
 	c.done = nil
@@ -64,34 +73,43 @@ func (c *siwcSessionCheck) finish(entry *hookLogEntry) string {
 	entry.SIWCCheckMs = &ms
 	if res.err != nil {
 		entry.SIWCCheckError = res.err.Error()
-		if siwc.NeedsSignIn(res.err) {
-			return formatSIWCWarning(res.err)
+		if errors.Is(res.err, remote.ErrSetup) {
+			return formatServerSetupWarning(res.err), false
 		}
+		return "", false
 	}
-	return ""
+	entry.SIWCCheckError = res.check.Error
+	if res.check.State.NeedsSignIn() {
+		return formatSIWCWarning(res.check.State), true
+	}
+	return "", false
 }
 
-func (c *siwcSessionCheck) emit(statePath string, entry *hookLogEntry, stderr io.Writer, writeFn func(authWarn string) error) error {
-	authWarn := c.finish(entry)
-	err := writeFn(authWarn)
-	if err == nil && authWarn != "" {
+func (c *siwcSessionCheck) emit(statePath string, entry *hookLogEntry, stderr io.Writer, writeFn func(warning string) error) error {
+	warning, signInRequired := c.finish(entry)
+	err := writeFn(warning)
+	if err == nil && signInRequired {
 		setSIWCAuthWarned(statePath, true, entry, stderr)
 	}
 	return err
 }
 
-func formatSIWCWarning(err error) string {
-	if errors.Is(err, siwc.ErrPlanUsageDisabled) {
+func formatServerSetupWarning(err error) string {
+	return fmt.Sprintf("mem4j 서버를 사용할 수 없어 프롬프트에 맞는 기억을 찾지 못합니다. config.json의 default.serverUrl과 API Key 파일을 확인하세요. (%v)", err)
+}
+
+func formatSIWCWarning(state recall.SignInState) string {
+	if state == recall.PlanUsageDisabled {
 		return "ChatGPT 요금제 사용 권한이 없습니다. 기억은 프롬프트만으로 계속 찾지만 덜 정확하니 mem4j siwc login으로 다시 로그인해 권한을 허용하세요."
 	}
 	return "ChatGPT에 로그인되어 있지 않습니다. 기억은 프롬프트만으로 계속 찾지만 덜 정확하니 mem4j siwc login을 실행하세요."
 }
 
-func pendingSIWCAuthWarning(out promptRecallOutput, prevWarned bool) string {
-	if out.QueryBackend != queryBackendSIWC || prevWarned || !siwc.NeedsSignIn(out.QueryErr) {
+func pendingSIWCAuthWarning(out recall.Output, prevWarned bool) string {
+	if prevWarned || !out.SignIn.NeedsSignIn() {
 		return ""
 	}
-	return formatSIWCWarning(out.QueryErr)
+	return formatSIWCWarning(out.SignIn)
 }
 
 func setSIWCAuthWarned(statePath string, warned bool, entry *hookLogEntry, stderr io.Writer) {
@@ -103,12 +121,12 @@ func setSIWCAuthWarned(statePath string, warned bool, entry *hookLogEntry, stder
 	}
 }
 
-func updateSIWCAuthWarned(statePath string, prevWarned bool, authWarn string, out promptRecallOutput, entry *hookLogEntry, stderr io.Writer) {
+func updateSIWCAuthWarned(statePath string, prevWarned bool, authWarn string, out recall.Output, entry *hookLogEntry, stderr io.Writer) {
 	if authWarn != "" {
 		setSIWCAuthWarned(statePath, true, entry, stderr)
 		return
 	}
-	if prevWarned && out.QueryBackend == queryBackendSIWC && out.QueryErr == nil {
+	if prevWarned && out.SignIn == recall.SignedIn {
 		setSIWCAuthWarned(statePath, false, entry, stderr)
 	}
 }

@@ -77,9 +77,10 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
     - 프롬프트 길이 필터 기준은 [실행 구조 문서](../architecture/runtime.md#훅-연동과-로컬-설정)를 참고한다.
 - 타임아웃과 장애 허용
   - `mem4j hook`은 그래프 저장소 연결, 임베딩, 읽기 조회에 10초 타임아웃을 적용한다.
-    - Claude Code, `agy`, Codex의 프롬프트 훅은 저장소 연결부터 회상 결과를 얻기까지 25초 상한을 적용한다.
-      - 30초 훅 타임아웃 전에 알림과 폴백 결과를 출력한다.
-    - `query` 단계에는 10초 타임아웃을, `decision` 단계 HTTP 요청마다 10초 타임아웃을 적용한다.
+    - Claude Code, `agy`, Codex의 프롬프트 훅은 `agy`의 세션 복원과 서버 회상을 합쳐 25초 상한을 적용한다.
+      - 30초 훅 타임아웃 전에 알림과 회상 결과를 출력한다.
+      - 훅은 남은 시간을 요청에 담고, 서버는 그보다 2초 일찍 응답한다.
+    - 서버는 토큰 준비와 `query` 단계에 합쳐서 12초 타임아웃을, `decision` 단계 HTTP 요청마다 10초 타임아웃을 적용한다.
   - 설정·자격 증명·네트워크 오류가 발생해도 종료 코드 0과 빈 응답을 반환한다.
     - 원문 검색이 실패하면 로그 상태는 `error`로 기록한다.
 - 상태 파일 잠금 및 중복 주입 방지
@@ -103,40 +104,20 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
   - 합친 턴 기록은 `~/.config/mem4j/turns/<세션ID>.jsonl`에 한 줄씩 덧붙인다.
   - 다른 `Stop` 훅이 응답을 차단해 턴이 이어지면 같은 턴 번호로 기록이 여러 줄 남을 수 있으며, 마지막 줄이 최종 응답에 해당한다.
 - 프롬프트 `query` 단계와 `decision` 단계
-  - 하네스에 의존하지 않는 공통 회상 함수(`runPromptRecall`)가 `query` 단계 호출, 후보 수집, `decision` 단계 호출, 실패 처리를 수행한다.
-    - Claude Code, `agy`, Codex 훅은 트랜스크립트에서 최근 3턴을 읽어 공통 함수에 넘기고, 결과 주입과 상태 저장을 맡는다.
+  - 서버의 `internal/recall`이 `query` 단계 호출, 후보 수집, `decision` 단계 호출, 실패 처리를 수행한다.
+    - Claude Code, `agy`, Codex 훅은 트랜스크립트에서 최근 3턴을 읽어 서버에 보내고, 결과 주입과 상태 저장을 맡는다.
     - `agy`에서 `rootConversationId`가 설정되어 있고 `conversationId`와 다르면 `subagent_prompt` 사유로 회상을 건너뛴다.
     - Codex에서 훅을 실행할 때 rollout에는 현재 턴의 `task_started`가 있고 `UserMessage`는 아직 없다.
     - `turn_trigger`가 `user` 외의 비어 있지 않은 값이거나 세션에 `parent_thread_id`가 있으면 회상을 건너뛴다.
-  - `claude-user-prompt`, `agy-pre-invocation`, `codex-user-prompt`는 원문 의미 검색, 전체 `Entity` 이름 갱신, `query` 단계를 병렬로 시작한다.
+  - 서버는 원문 의미 검색, 전체 `Entity` 이름 갱신, `query` 단계를 병렬로 시작한다.
     - `SessionStart`와 직전 프롬프트가 상태 파일의 `knownEntities`에 이름 목록을 저장해 두며, 목록이 있을 때에는 조회 완료를 기다리지 않고 `query` 단계를 즉시 시작한다.
     - 모델이 고른 `Entity` 이름은 새로 읽은 목록으로 검증한다.
     - 원문 의미 검색은 활성 스코프의 `Reminder`와 전체 `Statement`·`Event`를 찾는다.
-    - `query` 단계는 하네스별 CLI를 10초 타임아웃으로 호출한다.
-      - Claude Code는 `claude -p --model sonnet --effort low`를 실행한다.
-        - 훅 비활성화, `--tools ""`, `--strict-mcp-config`, `--no-session-persistence`, `--setting-sources ""`, `--system-prompt`를 지정한다.
-        - `--setting-sources ""`가 없으면 `CLAUDE.md`를 매번 읽어 비용과 지연이 크게 늘어난다.
-        - `--output-format stream-json --verbose`로 받아 `result` 이벤트에서 결과를 읽는다.
-      - `agy`는 `agy --no-server --add-dir <임시 폴더> --agent mem4j-query --model gemini-helium-low --input-format stream-json --output-format stream-json`을 실행한다.
-        - 호출마다 임시 폴더의 `.agents/agents/mem4j-query.md`에 내장 프롬프트를 쓴다.
-        - 프런트매터에 `mainAgent: true`, `subagent: false`, `tools: []`, `excludeDefaultComponents: true`, `inheritCustomizations: false`를 넣어 훅 재귀 실행을 차단한다.
-        - 모델을 한 번 더 호출하므로 `--json-schema`는 사용하지 않는다.
-        - stdin으로 HTML 이스케이프 없는 `{"event":"user","message":{"content":"..."}}` NDJSON 한 줄을 넘긴다.
-        - `init` 이벤트에서 UUID 형식의 `conversation_id`를 기억하고 `result` 이벤트가 오면 바로 반환한다.
-        - `input_tokens`는 `cache_read_tokens`를 뺀 값이고 `output_tokens`는 `thinking_tokens`를 포함한 값이다.
-        - 비용은 뷰어의 모델별 단가표(`gemini-helium`)로 계산한다.
-        - `result` 직후 백그라운드에서(실패나 타임아웃 시에는 반환 전에) 자식 프로세스를 멈추고 `agy conversations clean -y <ID>`, `~/.gemini/antigravity-cli/brain/<ID>`, 임시 폴더를 지운다.
-        - 정리는 호출자 컨텍스트와 분리된 5초 타임아웃으로 제한하며, 정리 실패가 정상 회상 결과를 오류로 바꾸지 않는다.
-      - Codex는 `codex exec -m gpt-6.2-sol --effort low`를 실행한다.
-        - `--ignore-user-config`와 `--disable hooks`를 함께 지정해 훅의 재귀 실행을 차단한다.
-        - `--ephemeral`로 세션 기록을 남기지 않고, 도구와 전역 지침 주입을 끈다.
-        - 임시 디렉터리에 시스템 프롬프트와 출력 스키마를 저장하고 `model_instructions_file`과 `--output-schema`로 지정한다.
-        - `--json`으로 받아 `turn.completed` 이벤트에서 마지막 `agent_message`의 텍스트와 토큰 사용량을 읽는다.
-        - 비용은 캐시 토큰과 일반 입력 토큰을 분리해 뷰어의 모델별 단가표로 계산한다.
-      - 결과를 읽으면 즉시 다음 단계로 넘어간다. 훅이 끝나기 전에 자식 프로세스를 정리하고 임시 디렉터리를 삭제한다.
+    - `query` 단계는 ChatGPT 요금제의 Responses API로 `gpt-6.2-sol`을 추론 단계 `low`로 호출한다.
+      - 비용은 캐시 토큰과 일반 입력 토큰을 분리해 뷰어의 모델별 단가표로 계산한다.
     - 입력은 전체 `Entity` 이름, 기본 `Entity`, 활성 스코프, 작업 디렉터리, 최근 3턴, 현재 프롬프트다.
     - 출력은 `{"entities":[...],"queries":[...]}`이며, 목록에 없는 이름과 기본 `Entity` 중복을 빼고 `Entity`는 최대 3개, 검색어는 최대 4개로 제한한다.
-    - `query` 단계가 실패하거나 10초를 넘기면 기본 `Entity`에 연결된 기억과 원문 검색 결과만 `decision` 단계로 보낸다.
+    - `query` 단계가 실패하거나 12초를 넘기면 기본 `Entity`에 연결된 기억과 원문 검색 결과만 `decision` 단계로 보낸다.
   - `query` 단계가 둘 다 빈 배열을 반환하고 기본 `Entity`도 없으면 `Statement`·`Event` 조회와 `decision` 단계를 건너뛴다.
     - 기본 `Entity`가 있으면 거기에 연결된 기억만 조회해 `decision` 단계로 보낸다.
   - 대상 `Entity`(기본 목록과 `query` 단계가 고른 목록의 합집합)마다 `Statement`와 `Event`를 조회하고, 검색어마다 전체 기억을 의미 검색한다.
@@ -210,7 +191,7 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
     - `input_tokens`, `cache_read_input_tokens`, `output_tokens`와 `cache_creation` 아래 `ephemeral_5m_input_tokens`·`ephemeral_1h_input_tokens`를 읽는다.
     - 로그의 토큰 객체에는 캐시 쓰기를 `cacheCreation5m`과 `cacheCreation1h`로 나누어 기록하며, 구분 값이 없으면 `cache_creation_input_tokens`를 `cacheCreation1h`로 기록한다.
   - `usage.iterations`는 마지막 API 호출만 포함하므로 사용하지 않는다.
-  - 비분기 호출(`query` 단계와 과거 판정 모델)의 `total_cost_usd`는 해당 호출의 단독 비용이다.
+  - 비분기 호출(과거 `query` 단계와 판정 모델)의 `total_cost_usd`는 해당 호출의 단독 비용이다.
   - 분기 호출 로그에는 누적 비용을 빼고 최상위 `usage` 토큰만 기록하며, 비분기 호출에는 토큰과 `total_cost_usd`를 함께 기록한다.
 
 ## Sign in with ChatGPT (SIWC) 자격 증명과 토큰 갱신
@@ -218,23 +199,30 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
 - 훅 연동 규칙은 [실행 구조 문서](../architecture/runtime.md#훅-연동과-로컬-설정)를 따른다.
   - `agy`의 `SessionStart` 입력에는 시작 사유(`source`)가 없으므로 매번 로그인 상태를 확인한다.
   - 세션 시작 로그인 확인 컨텍스트는 3초로 제한한다.
-    - 잠금 대기 최대 3초와 취소되지 않는 토큰 갱신 최대 10초를 더해도 13초이므로 Codex `SessionStart` 15초 제한 안에 출력 여유가 남는다.
+    - 넘으면 훅은 확인을 포기하고 진행하며, 서버는 진행 중인 토큰 갱신을 끝까지 마친다.
+    - 이 요청이 인스턴스가 0개인 서버를 미리 띄운다.
   - 훅 로그에는 토큰과 이메일을 기록하지 않는다.
-- 자격 증명 파일은 `~/.config/mem4j/.secrets/siwc.json` 하나에 저장한다.
-  - 디렉터리는 `0700`, 파일은 `0600` 권한으로 임시 파일 작성 뒤 이름 바꾸기로 교체한다.
+- 로그인 정보는 서버가 메모리와 Secret Manager 시크릿 `mem4j-siwc`에 보관하며, 응답에 토큰을 넣지 않는다.
+  - 브라우저 승인과 코드 교환은 PC의 CLI가 하고, 서버가 단계마다 결과를 저장한다.
+  - 서버 인스턴스가 최대 1개라고 전제하므로 프로세스 안의 잠금만 쓴다.
+  - 시크릿을 직접 바꾸면 실행 중인 서버가 알지 못하므로, 로그인은 항상 `mem4j siwc`로 한다.
   - 호스트 ID(`urn:uuid:` + UUIDv4)는 첫 로그인 전에 생성해 저장하고, 발급받은 `client_id`와 함께 로그아웃 뒤에도 유지한다.
-  - 디스크에 남기는 비밀을 줄이기 위해 ID 토큰은 저장하지 않으며 재로그인 시 `id_token_hint`도 보내지 않는다.
+  - 저장하는 비밀을 줄이기 위해 ID 토큰은 저장하지 않으며 재로그인 시 `id_token_hint`도 보내지 않는다.
   - ID 토큰 서명은 검증하지 않고 발급자, 대상, 만료 시각, `nonce`만 확인한다.
     - OpenAI 서버에서 HTTPS로 토큰을 직접 받고, 계정 정보를 권한 판단에 쓰지 않기 때문이다.
   - `chatgpt.tokens.use.direct` 권한이 없으면 로그인을 실패 처리하고 토큰을 저장하지 않는다.
     - 첫 로그인이나 로그아웃 상태에서 실패하면 `client_id`와 재동의 표시를 남겨 다음 로그인에 `prompt=consent`를 붙인다.
-    - 기존에 유효한 토큰이 있는 상태에서 재로그인이 실패하거나 취소되면 기존 파일을 덮어쓰지 않는다.
-- 토큰 갱신은 `internal/localfile`의 프로세스 간 잠금으로 직렬화한다.
-  - 만료까지 5분 이하로 남았을 때 갱신하며, 잠금을 얻은 뒤 파일을 다시 읽어 다른 프로세스가 이미 갱신한 토큰을 재사용한다.
-  - 갱신 요청 타임아웃은 10초이고, 대기 상한은 15초, 오래된 잠금 기준은 60초다.
+    - 기존에 유효한 토큰이 있는 상태에서 재로그인이 실패하거나 취소되면 기존 로그인을 유지한다.
+- 토큰 갱신은 잠금으로 직렬화한다.
+  - 만료까지 5분 이하로 남았을 때 갱신하며, 잠금을 얻은 뒤 로그인 정보를 다시 읽어 다른 요청이 이미 갱신한 토큰을 재사용한다.
+  - 갱신 요청 타임아웃은 10초이고, 잠금 대기 상한은 15초다.
+  - 새 토큰을 시크릿의 새 버전으로 저장한 뒤 이전 버전을 삭제한다.
+    - 저장에 실패하면 새 토큰을 메모리에서 계속 쓰면서 30초 간격으로 다시 저장하고, 오류 로그를 남긴다.
+    - 다시 저장하기 전에 인스턴스가 꺼지면 다시 로그인해야 한다.
+  - Cloud Run은 요청을 처리하는 동안에만 CPU를 주므로, 회상 응답을 먼저 보낸 뒤에도 갱신과 저장이 끝날 때까지 요청 처리를 마치지 않는다.
   - 갱신 요청이 시작된 뒤 호출자 컨텍스트가 끝나도 서버가 새로 발급한 리프레시 토큰을 잃지 않도록 요청을 취소하지 않고 저장한 뒤 반환한다.
   - 서버가 리프레시 토큰을 사용 불가로 거부하면 로그아웃 상태로 판정해 토큰을 지우고 `client_id`와 호스트 ID는 남긴다.
-  - 네트워크 오류, 타임아웃, `5xx`, `invalid_client`는 파일을 수정하지 않고 오류만 반환한다.
+  - 네트워크 오류, 타임아웃, `5xx`, `invalid_client`는 로그인 정보를 바꾸지 않고 오류만 반환한다.
 
 ## 로컬 세션 뷰어(`mem4j view`)
 

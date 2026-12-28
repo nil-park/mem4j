@@ -12,7 +12,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/nil-park/mem4j/internal/claudecli"
+	"github.com/nil-park/mem4j/internal/query"
 )
 
 func agyTurnKeyFromCount(userInputs int, hasTranscript bool, prompt string) string {
@@ -24,7 +24,7 @@ func agyTurnKeyFromCount(userInputs int, hasTranscript bool, prompt string) stri
 	return "p:" + hash
 }
 
-func scanAgyTranscript(path, currentPrompt string) (userInputs, checkpoints int, turns []claudecli.QueryTurn, err error) {
+func scanAgyTranscript(path, currentPrompt string) (userInputs, checkpoints int, turns []query.Turn, err error) {
 	if path == "" {
 		return 0, 0, nil, os.ErrNotExist
 	}
@@ -35,7 +35,7 @@ func scanAgyTranscript(path, currentPrompt string) (userInputs, checkpoints int,
 	defer f.Close()
 
 	const ringCap = recentTurnCount + 1
-	turns = make([]claudecli.QueryTurn, 0, ringCap)
+	turns = make([]query.Turn, 0, ringCap)
 	reader := bufio.NewReader(f)
 	for {
 		line, readErr := reader.ReadBytes('\n')
@@ -51,7 +51,7 @@ func scanAgyTranscript(path, currentPrompt string) (userInputs, checkpoints int,
 					userInputs++
 					if step.Source == "USER_EXPLICIT" {
 						if text := strings.TrimSpace(agyUserRequestText(extractJSONString(step.Content))); text != "" {
-							turn := claudecli.QueryTurn{User: truncateHeadRunes(text, maxTurnUserRunes)}
+							turn := query.Turn{User: truncateHeadRunes(text, maxTurnUserRunes)}
 							if len(turns) == ringCap {
 								copy(turns, turns[1:])
 								turns[ringCap-1] = turn

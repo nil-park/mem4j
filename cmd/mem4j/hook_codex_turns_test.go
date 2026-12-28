@@ -9,7 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nil-park/mem4j/internal/claudecli"
+	"github.com/nil-park/mem4j/internal/query"
+	"github.com/nil-park/mem4j/internal/recall"
 )
 
 func codexAgentMessage(t *testing.T, ts, text string) string {
@@ -42,7 +43,7 @@ func TestExtractCodexPromptTurns(t *testing.T) {
 		codexTaskStarted(t, ts, "user"),
 	}
 	path := filepath.Join(t.TempDir(), "rollout.jsonl")
-	want := []claudecli.QueryTurn{
+	want := []query.Turn{
 		{User: strings.Repeat("u", maxTurnUserRunes), Assistant: strings.Repeat("a", maxTurnAssistantRunes)},
 		{User: "legacy prompt", Assistant: "answer one\nanswer two"},
 		{User: "steering", Assistant: "answer three"},
@@ -119,10 +120,7 @@ func TestCodexPromptHookRecallStateAndOutput(t *testing.T) {
 		}
 		var stdout, stderr bytes.Buffer
 		entry := hookLogEntry{Event: "codex-user-prompt", Status: "ok"}
-		recall := func(ctx context.Context, _ hookOptions, action string, input promptRecallInput) (promptRecallOutput, error) {
-			if action != "codex-user-prompt" {
-				t.Fatalf("recall action=%q", action)
-			}
+		recallFn := func(ctx context.Context, _ string, input recall.Input) (recall.Output, error) {
 			if _, ok := ctx.Deadline(); !ok || input.WorkingDir != "C:/Git/repo" || !slices.Equal(input.DefaultEntities, []string{"repo-a"}) || !slices.Equal(input.KnownEntities, []string{"repo-a"}) || len(input.RecentTurns) != 0 {
 				t.Fatalf("recall input=%+v", input)
 			}
@@ -130,11 +128,11 @@ func TestCodexPromptHookRecallStateAndOutput(t *testing.T) {
 				if !slices.Equal(input.InjectedKeys, []string{"reminder:old", "reminder:new"}) {
 					t.Fatalf("injected keys lost: %v", input.InjectedKeys)
 				}
-				return promptRecallOutput{}, nil
+				return recall.Output{}, nil
 			}
-			return promptRecallOutput{Reminders: []Reminder{{Key: "new", Body: "memory body"}}}, nil
+			return recall.Output{Reminders: []Reminder{{Key: "new", Body: "memory body"}}}, nil
 		}
-		runSynchronousPromptHook("codex-user-prompt", hookOptions{configPath: cfgPath}, in, statePath, &entry, &stdout, &stderr, recall)
+		runSynchronousPromptHook("codex-user-prompt", hookOptions{configPath: cfgPath}, in, statePath, &entry, &stdout, &stderr, recallFn)
 		if missingTranscript {
 			if entry.Turn != 2 || !strings.Contains(entry.Error, "read transcript turns") || stdout.Len() != 0 {
 				t.Fatalf("missing transcript entry=%+v stdout=%s", entry, stdout.String())

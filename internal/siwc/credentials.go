@@ -2,16 +2,11 @@ package siwc
 
 import (
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/nil-park/mem4j/internal/localfile"
 )
 
 const (
@@ -31,8 +26,6 @@ const (
 	refreshTokenLifetime = 30 * 24 * time.Hour
 
 	defaultRefreshTimeout = 10 * time.Second
-	defaultLockMaxWait    = 15 * time.Second
-	defaultLockStaleAge   = 60 * time.Second
 	defaultLoginTimeout   = 5 * time.Minute
 	defaultRevokeTimeout  = 10 * time.Second
 )
@@ -92,33 +85,6 @@ func (c *Credentials) clearTokens() {
 	c.Scopes = nil
 	c.AccessTokenExpiresAt = time.Time{}
 	c.RefreshTokenSavedAt = time.Time{}
-}
-
-func DefaultCredentialsPath() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("resolve home directory: %w", err)
-	}
-	return filepath.Join(home, ".config", "mem4j", ".secrets", "siwc.json"), nil
-}
-
-func LoadCredentials(path string) (Credentials, bool, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return Credentials{}, false, nil
-		}
-		return Credentials{}, false, fmt.Errorf("read siwc credentials: %w", err)
-	}
-	var creds Credentials
-	if err := json.Unmarshal(raw, &creds); err != nil {
-		return Credentials{}, true, fmt.Errorf("parse siwc credentials: %w", err)
-	}
-	return creds, true, nil
-}
-
-func saveCredentials(path string, creds Credentials) error {
-	return localfile.WriteJSONAtomic(path, ".siwc-*.tmp", creds)
 }
 
 func newHostID() (string, error) {

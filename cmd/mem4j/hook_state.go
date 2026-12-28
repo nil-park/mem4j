@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nil-park/mem4j/internal/localfile"
+	"github.com/nil-park/mem4j/internal/recall"
 )
 
 const stateRetention = 7 * 24 * time.Hour
@@ -48,7 +49,7 @@ func (st sessionState) activeScopes(extra []string) []string {
 
 func (st *sessionState) applyConfiguredEntities(restricted bool, defaults []string) {
 	st.EntityFilter = restricted
-	st.DefaultEntities = mergeEntitySlices(defaults, nil)
+	st.DefaultEntities = recall.MergeEntityNames(defaults, nil)
 }
 
 func (st sessionState) entityState() sessionEntityState {
@@ -56,8 +57,8 @@ func (st sessionState) entityState() sessionEntityState {
 		return sessionEntityState{}
 	}
 	return sessionEntityState{
-		enabled:  true,
-		defaults: st.DefaultEntities,
+		Enabled:  true,
+		Defaults: st.DefaultEntities,
 	}
 }
 
@@ -115,8 +116,8 @@ func loadSessionState(path string) (sessionState, error) {
 	}
 	st.Scopes = mergeScopeSlices(st.Scopes, nil)
 	st.ExcludedScopes = mergeScopeSlices(st.ExcludedScopes, nil)
-	st.DefaultEntities = mergeEntitySlices(st.DefaultEntities, nil)
-	st.KnownEntities = mergeEntitySlices(st.KnownEntities, nil)
+	st.DefaultEntities = recall.MergeEntityNames(st.DefaultEntities, nil)
+	st.KnownEntities = recall.MergeEntityNames(st.KnownEntities, nil)
 	return st, nil
 }
 
@@ -128,8 +129,8 @@ func saveSessionState(path string, st sessionState) error {
 	}
 	st.Scopes = mergeScopeSlices(st.Scopes, nil)
 	st.ExcludedScopes = mergeScopeSlices(st.ExcludedScopes, nil)
-	st.DefaultEntities = mergeEntitySlices(st.DefaultEntities, nil)
-	st.KnownEntities = mergeEntitySlices(st.KnownEntities, nil)
+	st.DefaultEntities = recall.MergeEntityNames(st.DefaultEntities, nil)
+	st.KnownEntities = recall.MergeEntityNames(st.KnownEntities, nil)
 	return writeJSONFileAtomic(path, ".mem4j-state-*.tmp", st)
 }
 

@@ -3,12 +3,12 @@ package main
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/neo4j/neo4j-go-driver/v5/neo4j"
+	"github.com/nil-park/mem4j/internal/graph"
 )
 
-const txTimeout = 20 * time.Second
+const txTimeout = graph.TxTimeout
 
 var constraintQueries = []string{
 	"CREATE CONSTRAINT instruction_key IF NOT EXISTS FOR (i:Instruction) REQUIRE i.key IS UNIQUE",

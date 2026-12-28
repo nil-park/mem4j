@@ -21,7 +21,7 @@
 - `siwc`, `codex`, `claude`, `agy` 순서로 5라운드 교대 실행했다.
 - 직접 SIWC 호출은 훅 프로세스 실행과 맞추기 위해 호출마다 새 `http.Transport`로 연결을 새로 열었다.
 - 호출 시작부터 응답 파싱 완료까지 걸린 시간을 쟀으며, 토큰 갱신 시간은 포함하지 않았다.
-- 아래 명령으로 재현할 수 있다.
+- 커밋 `5df8732`에서 아래 명령으로 재현할 수 있다.
 
 ```bash
 MEM4J_LIVE=1 go test -v -run TestLiveQueryBackendLatency ./cmd/mem4j

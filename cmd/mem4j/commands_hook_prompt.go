@@ -10,7 +10,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/nil-park/mem4j/internal/claudecli"
+	"github.com/nil-park/mem4j/internal/query"
+	"github.com/nil-park/mem4j/internal/recall"
 )
 
 type userPromptSubmitInput struct {
@@ -40,18 +41,21 @@ type promptHookInput struct {
 }
 
 type agyPromptDeps struct {
-	openStore    func(ctx context.Context, credPath string) (*store, func(), error)
-	fetchSession func(ctx context.Context, s *store, activeScopes, excludedScopes []string, entityState sessionEntityState, statePath string) (string, []string, []string, error, error)
-	recall       func(ctx context.Context, s *store, opts hookOptions, action string, in promptRecallInput) (promptRecallOutput, error)
+	fetchSession func(ctx context.Context, credPath string, activeScopes, excludedScopes []string, entityState sessionEntityState, statePath string) (string, []string, []string, error, error)
+	recall       promptRecallFunc
 }
 
 func defaultAgyPromptDeps() agyPromptDeps {
 	return agyPromptDeps{
-		openStore: openStore,
-		fetchSession: func(ctx context.Context, s *store, activeScopes, excludedScopes []string, entityState sessionEntityState, statePath string) (string, []string, []string, error, error) {
+		fetchSession: func(ctx context.Context, credPath string, activeScopes, excludedScopes []string, entityState sessionEntityState, statePath string) (string, []string, []string, error, error) {
+			s, closeStore, err := openStore(ctx, credPath)
+			if err != nil {
+				return "", nil, nil, nil, err
+			}
+			defer closeStore()
 			return fetchSessionContext(ctx, s, activeScopes, excludedScopes, entityState, statePath, 0)
 		},
-		recall: recallWithStore,
+		recall: recallFromServer,
 	}
 }
 
@@ -71,7 +75,6 @@ func parsePromptHook(action string, args []string, stdin io.Reader) (parsedComma
 func parsePromptHookFlags(action string, args []string) (hookOptions, error) {
 	fs, cred := newFlagSet("hook " + action)
 	cfgPath := fs.String("config", "", "hook config file (default ~/.config/mem4j/config.json)")
-	gcpCred := fs.String("gcp-credentials", "", "GCP service account JSON (default ~/.config/mem4j/.secrets/gcp.json)")
 	logPath := fs.String("log", "", "hook JSONL log file (default ~/.config/mem4j/hook.log)")
 	stateDir := fs.String("state-dir", "", "override directory for session state files")
 	threshold := fs.Float64("threshold", defaultReminderThreshold, "minimum cosine similarity score (-1..1)")
@@ -86,7 +89,7 @@ func parsePromptHookFlags(action string, args []string) (hookOptions, error) {
 		return hookOptions{}, fmt.Errorf("hook %s: -limit must be at least 1", action)
 	}
 	return hookOptions{
-		configPath: *cfgPath, credPath: *cred, gcpCredPath: *gcpCred,
+		configPath: *cfgPath, credPath: *cred,
 		logPath: *logPath, stateDir: *stateDir, threshold: *threshold, limit: *limit,
 	}, nil
 }
@@ -120,12 +123,12 @@ func runPromptHook(action string, opts hookOptions, stdin io.Reader, stdout, std
 		runAgyPromptHook(opts, in, statePath, &entry, stdout, stderr, defaultAgyPromptDeps())
 		return
 	}
-	runSynchronousPromptHook(action, opts, in, statePath, &entry, stdout, stderr, recallSynchronousPrompt)
+	runSynchronousPromptHook(action, opts, in, statePath, &entry, stdout, stderr, recallFromServer)
 }
 
 func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, entry *hookLogEntry, stdout, stderr io.Writer, deps agyPromptDeps) {
 	var userInputs, checkpoints int
-	var turns []claudecli.QueryTurn
+	var turns []query.Turn
 	hasTranscript := false
 	if in.transcriptPath != "" {
 		var scanErr error
@@ -219,23 +222,14 @@ func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, en
 	hookCtx, hookCancel := context.WithTimeout(context.Background(), promptRecallTimeout)
 	defer hookCancel()
 
-	storeCtx, storeCancel := context.WithTimeout(hookCtx, hookTimeout)
-	s, closeStore, err := deps.openStore(storeCtx, opts.credPath)
-	storeCancel()
-	if err != nil {
-		failOpenHook(true, entry, stdout, stderr, err)
-		return
-	}
-	defer closeStore()
-
 	var sessionMsg, promptMsg, authWarn string
-	var recallOut promptRecallOutput
+	var recallOut recall.Output
 	if needReload {
 		if len(activeScopes) == 0 {
 			advanceAgyCheckpoint(statePath, checkpoints, nil, entry, stderr)
 		} else {
 			sessCtx, sessCancel := context.WithTimeout(hookCtx, hookTimeout)
-			text, missingEntities, entityNames, cacheErr, sessErr := deps.fetchSession(sessCtx, s, activeScopes, st.ExcludedScopes, entityState, statePath)
+			text, missingEntities, entityNames, cacheErr, sessErr := deps.fetchSession(sessCtx, opts.credPath, activeScopes, st.ExcludedScopes, entityState, statePath)
 			sessCancel()
 			if sessErr != nil {
 				entry.Status = "error"
@@ -256,7 +250,7 @@ func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, en
 		}
 	}
 	if doRecall {
-		out, recallErr := deps.recall(hookCtx, s, opts, "agy-pre-invocation", buildPromptRecallInput(opts, in, st, activeScopes, defaultEntities, turns, cfg.queryBackend))
+		out, recallErr := deps.recall(hookCtx, cfg.serverURL, buildPromptRecallInput(opts, in, st, activeScopes, defaultEntities, turns))
 		if recallErr != nil {
 			entry.Status = "error"
 			appendEntryError(entry, recallErr)

@@ -1,4 +1,4 @@
-package main
+package recall
 
 import (
 	"cmp"
@@ -7,27 +7,29 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/nil-park/mem4j/internal/claudecli"
+	"github.com/nil-park/mem4j/internal/graph"
+	"github.com/nil-park/mem4j/internal/query"
+	"golang.org/x/text/unicode/norm"
 )
 
 type recallCandidate struct {
 	typedKey  string
 	score     float64
 	scored    bool
-	statement *Statement
-	event     *Event
+	statement *graph.Statement
+	event     *graph.Event
 }
 
-func (c recallCandidate) toDecisionCandidate() decisionCandidate {
+func (c recallCandidate) toDecisionCandidate() DecisionCandidate {
 	if c.statement != nil {
-		return decisionCandidate{
+		return DecisionCandidate{
 			TypedKey: c.typedKey,
 			Title:    c.statement.Title,
 			Entities: c.statement.Entities,
 			Body:     c.statement.Body,
 		}
 	}
-	return decisionCandidate{
+	return DecisionCandidate{
 		TypedKey:   c.typedKey,
 		Title:      c.event.Title,
 		Entities:   c.event.Entities,
@@ -36,7 +38,7 @@ func (c recallCandidate) toDecisionCandidate() decisionCandidate {
 	}
 }
 
-func sanitizeQueryResult(raw claudecli.QueryResult, known map[string]struct{}, defaults []string) claudecli.QueryResult {
+func sanitizeQueryResult(raw query.Result, known map[string]struct{}, defaults []string) query.Result {
 	defSet := make(map[string]struct{}, len(defaults))
 	for _, d := range defaults {
 		defSet[d] = struct{}{}
@@ -44,7 +46,7 @@ func sanitizeQueryResult(raw claudecli.QueryResult, known map[string]struct{}, d
 	seenE := make(map[string]struct{})
 	var entities []string
 	for _, rawName := range raw.Entities {
-		name := strings.TrimSpace(normalizeText(rawName))
+		name := strings.TrimSpace(norm.NFC.String(rawName))
 		if name == "" {
 			continue
 		}
@@ -59,7 +61,7 @@ func sanitizeQueryResult(raw claudecli.QueryResult, known map[string]struct{}, d
 		}
 		seenE[name] = struct{}{}
 		entities = append(entities, name)
-		if len(entities) >= claudecli.MaxQueryEntities {
+		if len(entities) >= query.MaxEntities {
 			break
 		}
 	}
@@ -76,29 +78,29 @@ func sanitizeQueryResult(raw claudecli.QueryResult, known map[string]struct{}, d
 		}
 		seenQ[q] = struct{}{}
 		queries = append(queries, q)
-		if len(queries) >= claudecli.MaxQueryTerms {
+		if len(queries) >= query.MaxTerms {
 			break
 		}
 	}
-	return claudecli.QueryResult{Entities: entities, Queries: queries}
+	return query.Result{Entities: entities, Queries: queries}
 }
 
-func fetchQueryCandidates(ctx context.Context, entities, queries []string, threshold float64, limit int, deps promptRecallDeps) ([]Statement, []Event, [][]float64, []error) {
+func fetchQueryCandidates(ctx context.Context, entities, queries []string, threshold float64, limit int, deps Deps) ([]graph.Statement, []graph.Event, [][]float64, []error) {
 	if len(entities) == 0 && len(queries) == 0 {
 		return nil, nil, nil, nil
 	}
-	qCtx, cancel := context.WithTimeout(ctx, hookTimeout)
+	qCtx, cancel := context.WithTimeout(ctx, lookupTimeout)
 	defer cancel()
 
 	var (
 		mu   sync.Mutex
 		wg   sync.WaitGroup
-		sOut []Statement
-		eOut []Event
+		sOut []graph.Statement
+		eOut []graph.Event
 		vecs [][]float64
 		errs []error
 	)
-	addS := func(items []Statement, err error) {
+	addS := func(items []graph.Statement, err error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if err != nil {
@@ -107,7 +109,7 @@ func fetchQueryCandidates(ctx context.Context, entities, queries []string, thres
 		}
 		sOut = append(sOut, items...)
 	}
-	addE := func(items []Event, err error) {
+	addE := func(items []graph.Event, err error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if err != nil {
@@ -121,12 +123,12 @@ func fetchQueryCandidates(ctx context.Context, entities, queries []string, thres
 		wg.Add(2)
 		go func(entity string) {
 			defer wg.Done()
-			items, err := deps.listStatements(qCtx, entity)
+			items, err := deps.ListStatements(qCtx, entity)
 			addS(items, err)
 		}(name)
 		go func(entity string) {
 			defer wg.Done()
-			items, err := deps.listEvents(qCtx, entity)
+			items, err := deps.ListEvents(qCtx, entity)
 			addE(items, err)
 		}(name)
 	}
@@ -134,7 +136,7 @@ func fetchQueryCandidates(ctx context.Context, entities, queries []string, thres
 		wg.Add(1)
 		go func(query string) {
 			defer wg.Done()
-			vec, err := deps.embedFn(qCtx, query)
+			vec, err := deps.Embed(qCtx, query)
 			if err != nil {
 				mu.Lock()
 				errs = append(errs, err)
@@ -148,12 +150,12 @@ func fetchQueryCandidates(ctx context.Context, entities, queries []string, thres
 			inner.Add(2)
 			go func() {
 				defer inner.Done()
-				items, err := deps.recallStatements(qCtx, nil, vec, threshold, limit)
+				items, err := deps.RecallStatements(qCtx, nil, vec, threshold, limit)
 				addS(items, err)
 			}()
 			go func() {
 				defer inner.Done()
-				items, err := deps.recallEvents(qCtx, nil, vec, threshold, limit)
+				items, err := deps.RecallEvents(qCtx, nil, vec, threshold, limit)
 				addE(items, err)
 			}()
 			inner.Wait()
@@ -163,8 +165,8 @@ func fetchQueryCandidates(ctx context.Context, entities, queries []string, thres
 	return sOut, eOut, vecs, errs
 }
 
-func dedupStatementsByScore(items []Statement) []Statement {
-	byKey := make(map[string]Statement, len(items))
+func dedupStatementsByScore(items []graph.Statement) []graph.Statement {
+	byKey := make(map[string]graph.Statement, len(items))
 	var order []string
 	for _, s := range items {
 		if prev, ok := byKey[s.Key]; ok {
@@ -176,15 +178,15 @@ func dedupStatementsByScore(items []Statement) []Statement {
 		byKey[s.Key] = s
 		order = append(order, s.Key)
 	}
-	out := make([]Statement, 0, len(order))
+	out := make([]graph.Statement, 0, len(order))
 	for _, k := range order {
 		out = append(out, byKey[k])
 	}
 	return out
 }
 
-func dedupEventsByScore(items []Event) []Event {
-	byKey := make(map[string]Event, len(items))
+func dedupEventsByScore(items []graph.Event) []graph.Event {
+	byKey := make(map[string]graph.Event, len(items))
 	var order []string
 	for _, e := range items {
 		if prev, ok := byKey[e.Key]; ok {
@@ -196,14 +198,14 @@ func dedupEventsByScore(items []Event) []Event {
 		byKey[e.Key] = e
 		order = append(order, e.Key)
 	}
-	out := make([]Event, 0, len(order))
+	out := make([]graph.Event, 0, len(order))
 	for _, k := range order {
 		out = append(out, byKey[k])
 	}
 	return out
 }
 
-func buildCandidates(injectedKeys []string, statements []Statement, events []Event) ([]recallCandidate, []string) {
+func buildCandidates(injectedKeys []string, statements []graph.Statement, events []graph.Event) ([]recallCandidate, []string) {
 	injected := make(map[string]struct{}, len(injectedKeys))
 	for _, k := range injectedKeys {
 		injected[k] = struct{}{}
@@ -268,7 +270,7 @@ func scoreUnscoredCandidates(ctx context.Context, cands []recallCandidate, query
 	if len(stmtKeys) == 0 && len(eventKeys) == 0 {
 		return nil
 	}
-	sCtx, cancel := context.WithTimeout(ctx, hookTimeout)
+	sCtx, cancel := context.WithTimeout(ctx, lookupTimeout)
 	defer cancel()
 	scores, err := scoreFn(sCtx, stmtKeys, eventKeys, queryVecs)
 	if err != nil {
@@ -304,11 +306,11 @@ func compareRecallCandidates(a, b recallCandidate) int {
 	return cmp.Compare(a.typedKey, b.typedKey)
 }
 
-func topRawFallbackItems(statements []Statement, events []Event, limit int) ([]Statement, []Event, []string) {
+func topRawFallbackItems(statements []graph.Statement, events []graph.Event, limit int) ([]graph.Statement, []graph.Event, []string) {
 	cands, _ := buildCandidates(nil, statements, events)
 	cands = capCandidates(cands, limit)
-	var outS []Statement
-	var outE []Event
+	var outS []graph.Statement
+	var outE []graph.Event
 	keys := make([]string, 0, len(cands))
 	for _, c := range cands {
 		keys = append(keys, c.typedKey)
@@ -335,16 +337,61 @@ func excludeKeys(all, keep []string) []string {
 	return out
 }
 
-func typedKeysForItems(reminders []Reminder, statements []Statement, events []Event) []string {
-	keys := make([]string, 0, len(reminders)+len(statements)+len(events))
-	for _, r := range reminders {
-		keys = append(keys, "reminder:"+r.Key)
+func filterOutInjected(
+	injectedKeys []string,
+	reminders []graph.Reminder,
+	statements []graph.Statement,
+	events []graph.Event,
+) ([]graph.Reminder, []graph.Statement, []graph.Event, []string, []string) {
+	seen := make(map[string]struct{}, len(injectedKeys))
+	for _, k := range injectedKeys {
+		seen[k] = struct{}{}
 	}
-	for _, s := range statements {
-		keys = append(keys, "statement:"+s.Key)
+	var added, dropped []string
+	keptR := filterKindByKey(reminders, "reminder:", func(r graph.Reminder) string { return r.Key }, seen, &added, &dropped)
+	keptS := filterKindByKey(statements, "statement:", func(s graph.Statement) string { return s.Key }, seen, &added, &dropped)
+	keptE := filterKindByKey(events, "event:", func(e graph.Event) string { return e.Key }, seen, &added, &dropped)
+	return keptR, keptS, keptE, added, dropped
+}
+
+func filterKindByKey[T any](items []T, prefix string, keyOf func(T) string, seen map[string]struct{}, added, dropped *[]string) []T {
+	var kept []T
+	for _, item := range items {
+		tk := prefix + keyOf(item)
+		if _, ok := seen[tk]; ok {
+			*dropped = append(*dropped, tk)
+			continue
+		}
+		seen[tk] = struct{}{}
+		kept = append(kept, item)
+		*added = append(*added, tk)
 	}
-	for _, e := range events {
-		keys = append(keys, "event:"+e.Key)
+	return kept
+}
+
+func appendUniqueStrings(dst, src []string) []string {
+	if len(src) == 0 {
+		return dst
 	}
-	return keys
+	seen := make(map[string]struct{}, len(dst)+len(src))
+	out := make([]string, 0, len(dst)+len(src))
+	for _, s := range dst {
+		if s == "" {
+			continue
+		}
+		if _, ok := seen[s]; !ok {
+			seen[s] = struct{}{}
+			out = append(out, s)
+		}
+	}
+	for _, s := range src {
+		if s == "" {
+			continue
+		}
+		if _, ok := seen[s]; !ok {
+			seen[s] = struct{}{}
+			out = append(out, s)
+		}
+	}
+	return out
 }

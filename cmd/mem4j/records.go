@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/nil-park/mem4j/internal/graph"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -22,25 +23,9 @@ func toInstruction(m map[string]any) (Instruction, error) {
 	}
 	title, okTitle := m["title"].(string)
 	body, okBody := m["body"].(string)
-	scopes, errScopes := toStrings(m["scopes"])
+	scopes, errScopes := graph.Strings(m["scopes"])
 	if !okTitle || !okBody || errScopes != nil {
 		return Instruction{}, fmt.Errorf("instruction %s has a field of an unexpected type", key)
 	}
 	return Instruction{Key: key, Title: title, Body: body, Scopes: scopes}, nil
-}
-
-func toStrings(v any) ([]string, error) {
-	items, ok := v.([]any)
-	if !ok {
-		return nil, fmt.Errorf("expected a list, got %T", v)
-	}
-	out := make([]string, 0, len(items))
-	for _, item := range items {
-		s, ok := item.(string)
-		if !ok {
-			return nil, fmt.Errorf("expected a string, got %T", item)
-		}
-		out = append(out, s)
-	}
-	return out, nil
 }

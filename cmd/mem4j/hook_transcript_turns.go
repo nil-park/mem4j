@@ -10,7 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/nil-park/mem4j/internal/claudecli"
+	"github.com/nil-park/mem4j/internal/query"
 )
 
 const (
@@ -134,7 +134,7 @@ func truncateTailRunes(s string, maxRunes int) string {
 	return string(runes[len(runes)-maxRunes:])
 }
 
-func extractRecentTranscriptTurns(path, currentPrompt string) ([]claudecli.QueryTurn, error) {
+func extractRecentTranscriptTurns(path, currentPrompt string) ([]query.Turn, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, nil
 	}
@@ -145,7 +145,7 @@ func extractRecentTranscriptTurns(path, currentPrompt string) ([]claudecli.Query
 	defer f.Close()
 
 	const ringCap = recentTurnCount + 1
-	turns := make([]claudecli.QueryTurn, 0, ringCap)
+	turns := make([]query.Turn, 0, ringCap)
 
 	reader := bufio.NewReader(f)
 	for {
@@ -177,7 +177,7 @@ func extractRecentTranscriptTurns(path, currentPrompt string) ([]claudecli.Query
 					MessageContent:   msgContent,
 					HasMessage:       raw.Message != nil,
 				}); ok {
-					turn := claudecli.QueryTurn{
+					turn := query.Turn{
 						User: truncateHeadRunes(strings.TrimSpace(text), maxTurnUserRunes),
 					}
 					if len(turns) == ringCap {

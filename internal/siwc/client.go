@@ -29,34 +29,40 @@ type Client struct {
 	HTTPClient   *http.Client
 	Now          func() time.Time
 
-	credsPath      string
+	store          Store
+	logins         LoginStore
 	issuer         string
 	authorizeURL   string
 	tokenURL       string
 	resource       string
 	refreshTimeout time.Duration
-	lockMaxWait    time.Duration
-	lockStaleAge   time.Duration
 	loginTimeout   time.Duration
 	revokeTimeout  time.Duration
 }
 
-func NewClient(credsPath string) *Client {
-	return &Client{
+// NewLoginClient returns a client that can only Login.
+func NewLoginClient(logins LoginStore) *Client {
+	c := NewClientWithStore(nil)
+	c.logins = logins
+	return c
+}
+
+func NewClientWithStore(store Store) *Client {
+	c := &Client{
 		ResponsesURL:   defaultResponsesURL,
 		HTTPClient:     defaultHTTPClient,
 		Now:            time.Now,
-		credsPath:      credsPath,
+		store:          store,
 		issuer:         defaultIssuer,
 		authorizeURL:   defaultAuthorizeURL,
 		tokenURL:       defaultTokenURL,
 		resource:       defaultResource,
 		refreshTimeout: defaultRefreshTimeout,
-		lockMaxWait:    defaultLockMaxWait,
-		lockStaleAge:   defaultLockStaleAge,
 		loginTimeout:   defaultLoginTimeout,
 		revokeTimeout:  defaultRevokeTimeout,
 	}
+	c.logins = c
+	return c
 }
 
 type tokenEndpointError struct {

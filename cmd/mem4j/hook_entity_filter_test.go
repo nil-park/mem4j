@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nil-park/mem4j/internal/recall"
 )
 
 func TestResolveConfiguredEntityFilter(t *testing.T) {
@@ -53,19 +55,19 @@ func TestResolveConfiguredEntityFilter(t *testing.T) {
 func TestSessionStateEntityState(t *testing.T) {
 	unfiltered := sessionState{EntityFilter: false}
 	esUnfiltered := unfiltered.entityState()
-	if esUnfiltered.enabled || len(esUnfiltered.defaults) != 0 {
+	if esUnfiltered.Enabled || len(esUnfiltered.Defaults) != 0 {
 		t.Fatalf("unfiltered must stay disabled: %+v", esUnfiltered)
 	}
 
 	emptyRestricted := sessionState{EntityFilter: true}
 	esEmpty := emptyRestricted.entityState()
-	if !esEmpty.enabled || len(esEmpty.defaults) != 0 {
+	if !esEmpty.Enabled || len(esEmpty.Defaults) != 0 {
 		t.Fatalf("empty restricted = %+v, want enabled with empty defaults", esEmpty)
 	}
 
 	restricted := sessionState{EntityFilter: true, DefaultEntities: []string{"other-domain", "mem4j"}}
 	esRestricted := restricted.entityState()
-	if !esRestricted.enabled || !slices.Equal(esRestricted.defaults, []string{"other-domain", "mem4j"}) {
+	if !esRestricted.Enabled || !slices.Equal(esRestricted.Defaults, []string{"other-domain", "mem4j"}) {
 		t.Fatalf("restricted defaults = %+v", esRestricted)
 	}
 }
@@ -84,27 +86,27 @@ func TestLegacySessionStateIgnoresAddedEntities(t *testing.T) {
 	if !st.EntityFilter || !slices.Equal(st.DefaultEntities, []string{"repo-a"}) || !slices.Equal(st.InjectedKeys, []string{"statement:s1"}) {
 		t.Fatalf("unexpected legacy state load: %+v", st)
 	}
-	if es := st.entityState(); !slices.Equal(es.defaults, []string{"repo-a"}) {
+	if es := st.entityState(); !slices.Equal(es.Defaults, []string{"repo-a"}) {
 		t.Fatalf("legacy addedEntities must not activate: %+v", es)
 	}
 }
 
 func TestBuildSessionEntityContextFiltersMissingNames(t *testing.T) {
-	ctx := buildSessionEntityContext(
+	ctx := recall.ResolveEntities(
 		sessionEntityState{
-			enabled:  true,
-			defaults: []string{" other-domain ", "typo-name", "typo-name"},
+			Enabled:  true,
+			Defaults: []string{" other-domain ", "typo-name", "typo-name"},
 		},
 		[]Entity{{Name: "mem4j"}, {Name: "other-domain"}, {Name: "mem4j"}},
 	)
-	if !slices.Equal(ctx.allNames, []string{"mem4j", "other-domain"}) {
-		t.Fatalf("allNames = %v", ctx.allNames)
+	if !slices.Equal(ctx.AllNames, []string{"mem4j", "other-domain"}) {
+		t.Fatalf("allNames = %v", ctx.AllNames)
 	}
-	if !slices.Equal(ctx.missing, []string{"typo-name"}) {
-		t.Fatalf("missing = %v", ctx.missing)
+	if !slices.Equal(ctx.Missing, []string{"typo-name"}) {
+		t.Fatalf("missing = %v", ctx.Missing)
 	}
-	if !slices.Equal(ctx.defaults, []string{"other-domain"}) {
-		t.Fatalf("valid defaults must exclude missing names: defaults=%v", ctx.defaults)
+	if !slices.Equal(ctx.Defaults, []string{"other-domain"}) {
+		t.Fatalf("valid defaults must exclude missing names: defaults=%v", ctx.Defaults)
 	}
 }
 
@@ -124,10 +126,10 @@ func TestFormatSessionContextEntitySection(t *testing.T) {
 	})
 
 	t.Run("claude shows default entities without filter or entity use instructions", func(t *testing.T) {
-		entityCtx := buildSessionEntityContext(
+		entityCtx := recall.ResolveEntities(
 			sessionEntityState{
-				enabled:  true,
-				defaults: []string{"repo-a", "missing-a"},
+				Enabled:  true,
+				Defaults: []string{"repo-a", "missing-a"},
 			},
 			[]Entity{{Name: "repo-a"}, {Name: "other-repo"}},
 		)
@@ -163,7 +165,7 @@ func TestFormatSessionContextEntitySection(t *testing.T) {
 			"C:/tmp/state.json",
 			nil,
 			[]Scope{{Name: "user-a", Description: "user"}},
-			sessionEntityContext{sessionEntityState: sessionEntityState{enabled: true}},
+			sessionEntityContext{EntityState: sessionEntityState{Enabled: true}},
 			0,
 		)
 		if strings.Contains(text, "Entity") {
@@ -325,13 +327,13 @@ func TestResolveSessionEntitiesCacheFailureAndPersistError(t *testing.T) {
 	failList := func(context.Context) ([]Entity, error) { return nil, boom }
 
 	// Cache-only lookup failure returns cacheErr instead of fatalErr.
-	entCtx, names, fatalErr, cacheErr := resolveSessionEntities(context.Background(), sessionEntityState{enabled: false}, failList)
-	if fatalErr != nil || !errors.Is(cacheErr, boom) || names != nil || entCtx.enabled {
+	entCtx, names, fatalErr, cacheErr := resolveSessionEntities(context.Background(), sessionEntityState{Enabled: false}, failList)
+	if fatalErr != nil || !errors.Is(cacheErr, boom) || names != nil || entCtx.Enabled {
 		t.Fatalf("cache-only failure = (ctx=%+v, names=%v, fatal=%v, cache=%v)", entCtx, names, fatalErr, cacheErr)
 	}
 
 	// Enabled entity filter failure remains fatal.
-	_, _, fatalErr2, cacheErr2 := resolveSessionEntities(context.Background(), sessionEntityState{enabled: true, defaults: []string{"repo-a"}}, failList)
+	_, _, fatalErr2, cacheErr2 := resolveSessionEntities(context.Background(), sessionEntityState{Enabled: true, Defaults: []string{"repo-a"}}, failList)
 	if !errors.Is(fatalErr2, boom) || cacheErr2 != nil {
 		t.Fatalf("enabled filter failure = (fatal=%v, cache=%v)", fatalErr2, cacheErr2)
 	}

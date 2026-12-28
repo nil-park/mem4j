@@ -11,7 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nil-park/mem4j/internal/claudecli"
+	"github.com/nil-park/mem4j/internal/query"
+	"github.com/nil-park/mem4j/internal/recall"
 )
 
 func TestScanAgyTranscriptTurns(t *testing.T) {
@@ -45,7 +46,7 @@ func TestScanAgyTranscriptTurns(t *testing.T) {
 	if userInputs != 6 || checkpoints != 1 {
 		t.Fatalf("counts = (userInputs=%d, checkpoints=%d), want (6, 1)", userInputs, checkpoints)
 	}
-	want := []claudecli.QueryTurn{
+	want := []query.Turn{
 		{User: strings.Repeat("u", maxTurnUserRunes), Assistant: truncateTailRunes(strings.Repeat("a", maxTurnAssistantRunes)+"\nafter system input", maxTurnAssistantRunes)},
 		{User: "turn 3", Assistant: "answer 3"},
 		{User: "turn 4", Assistant: "answer 4"},
@@ -71,7 +72,7 @@ func TestScanAgyTranscriptTurns(t *testing.T) {
 func TestAgyPromptHookRecallDedupCheckpointAndNoRetry(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	writeViewFixture(t, cfgPath, `{"default":{"scopes":["scope-a"]},"C:/Git/repo":{"entities":["repo-a"]}}`)
+	writeViewFixture(t, cfgPath, `{"default":{"scopes":["scope-a"],"serverUrl":"https://mem4j.example"},"C:/Git/repo":{"entities":["repo-a"]}}`)
 	statePath := filepath.Join(dir, "state.json")
 	if err := saveSessionState(statePath, sessionState{
 		Scopes:              []string{"scope-a"},
@@ -97,21 +98,20 @@ func TestAgyPromptHookRecallDedupCheckpointAndNoRetry(t *testing.T) {
 		transcriptPath: transcript,
 	}
 
-	var gotInput promptRecallInput
+	var gotInput recall.Input
 	recallCalls := 0
 	deps := agyPromptDeps{
-		openStore: func(context.Context, string) (*store, func(), error) { return &store{}, func() {}, nil },
-		fetchSession: func(context.Context, *store, []string, []string, sessionEntityState, string) (string, []string, []string, error, error) {
+		fetchSession: func(context.Context, string, []string, []string, sessionEntityState, string) (string, []string, []string, error, error) {
 			t.Fatal("unexpected session reload when checkpoint count unchanged")
 			return "", nil, nil, nil, nil
 		},
-		recall: func(ctx context.Context, _ *store, _ hookOptions, action string, rin promptRecallInput) (promptRecallOutput, error) {
+		recall: func(ctx context.Context, serverURL string, rin recall.Input) (recall.Output, error) {
 			recallCalls++
-			if _, ok := ctx.Deadline(); !ok || action != "agy-pre-invocation" {
-				t.Fatalf("unexpected recall ctx deadline or action=%q", action)
+			if _, ok := ctx.Deadline(); !ok || serverURL != "https://mem4j.example" {
+				t.Fatalf("unexpected recall ctx deadline or server=%q", serverURL)
 			}
 			gotInput = rin
-			return promptRecallOutput{
+			return recall.Output{
 				Reminders:     []Reminder{{Key: "r1", Body: "rem body"}},
 				Statements:    []Statement{{Key: "s1", Body: "stmt body"}},
 				KnownEntities: []string{"repo-a", "repo-b"},
@@ -152,7 +152,7 @@ func TestAgyPromptHookRecallDedupCheckpointAndNoRetry(t *testing.T) {
 		agyUserInput(t, 4, "2026-12-24T00:02:00Z", "after compact"),
 	}, "\n")+"\n")
 	in.prompt = "after compact"
-	deps.fetchSession = func(context.Context, *store, []string, []string, sessionEntityState, string) (string, []string, []string, error, error) {
+	deps.fetchSession = func(context.Context, string, []string, []string, sessionEntityState, string) (string, []string, []string, error, error) {
 		return "session restored", nil, []string{"repo-a"}, nil, nil
 	}
 	stdout.Reset()
@@ -175,9 +175,9 @@ func TestAgyPromptHookRecallDedupCheckpointAndNoRetry(t *testing.T) {
 	// Failed recall still records LastTurnKey so next model call in same turn does not retry.
 	in.prompt = "fail once"
 	failCalls := 0
-	deps.recall = func(context.Context, *store, hookOptions, string, promptRecallInput) (promptRecallOutput, error) {
+	deps.recall = func(context.Context, string, recall.Input) (recall.Output, error) {
 		failCalls++
-		return promptRecallOutput{}, errors.New("embed down")
+		return recall.Output{}, errors.New("embed down")
 	}
 	stdout.Reset()
 	entry4 := hookLogEntry{Event: "agy-pre-invocation", Status: "ok"}
@@ -204,12 +204,11 @@ func TestAgyPromptHookPartialFailuresAndUnreadableTranscript(t *testing.T) {
 		statePath := filepath.Join(dir, "s1.json")
 		_ = saveSessionState(statePath, sessionState{Scopes: []string{"scope-a"}, LastCheckpointCount: 0})
 		deps := agyPromptDeps{
-			openStore: func(context.Context, string) (*store, func(), error) { return &store{}, func() {}, nil },
-			fetchSession: func(context.Context, *store, []string, []string, sessionEntityState, string) (string, []string, []string, error, error) {
+			fetchSession: func(context.Context, string, []string, []string, sessionEntityState, string) (string, []string, []string, error, error) {
 				return "", nil, nil, nil, errors.New("session fetch failed")
 			},
-			recall: func(context.Context, *store, hookOptions, string, promptRecallInput) (promptRecallOutput, error) {
-				return promptRecallOutput{Reminders: []Reminder{{Key: "r1", Body: "recall survives"}}}, nil
+			recall: func(context.Context, string, recall.Input) (recall.Output, error) {
+				return recall.Output{Reminders: []Reminder{{Key: "r1", Body: "recall survives"}}}, nil
 			},
 		}
 		var stdout, stderr bytes.Buffer
@@ -234,12 +233,11 @@ func TestAgyPromptHookPartialFailuresAndUnreadableTranscript(t *testing.T) {
 		statePath := filepath.Join(dir, "s2.json")
 		_ = saveSessionState(statePath, sessionState{Scopes: []string{"scope-a"}, LastCheckpointCount: 0})
 		deps := agyPromptDeps{
-			openStore: func(context.Context, string) (*store, func(), error) { return &store{}, func() {}, nil },
-			fetchSession: func(context.Context, *store, []string, []string, sessionEntityState, string) (string, []string, []string, error, error) {
+			fetchSession: func(context.Context, string, []string, []string, sessionEntityState, string) (string, []string, []string, error, error) {
 				return "session survives", nil, []string{"repo-a"}, nil, nil
 			},
-			recall: func(context.Context, *store, hookOptions, string, promptRecallInput) (promptRecallOutput, error) {
-				return promptRecallOutput{}, errors.New("recall failed")
+			recall: func(context.Context, string, recall.Input) (recall.Output, error) {
+				return recall.Output{}, errors.New("recall failed")
 			},
 		}
 		var stdout, stderr bytes.Buffer
@@ -265,10 +263,9 @@ func TestAgyPromptHookPartialFailuresAndUnreadableTranscript(t *testing.T) {
 		_ = saveSessionState(statePath, sessionState{Scopes: []string{"scope-a"}})
 		var seenTurns int
 		deps := agyPromptDeps{
-			openStore: func(context.Context, string) (*store, func(), error) { return &store{}, func() {}, nil },
-			recall: func(_ context.Context, _ *store, _ hookOptions, _ string, rin promptRecallInput) (promptRecallOutput, error) {
+			recall: func(_ context.Context, _ string, rin recall.Input) (recall.Output, error) {
 				seenTurns = len(rin.RecentTurns)
-				return promptRecallOutput{Reminders: []Reminder{{Key: "r1", Body: "still ran"}}}, nil
+				return recall.Output{Reminders: []Reminder{{Key: "r1", Body: "still ran"}}}, nil
 			},
 		}
 		var stdout, stderr bytes.Buffer
@@ -296,13 +293,12 @@ func TestAgyPromptHookSubagentSkipAndCheckpointReload(t *testing.T) {
 		rootSessionID: "root-1",
 	}
 	deps := agyPromptDeps{
-		openStore: func(context.Context, string) (*store, func(), error) { return &store{}, func() {}, nil },
-		fetchSession: func(context.Context, *store, []string, []string, sessionEntityState, string) (string, []string, []string, error, error) {
+		fetchSession: func(context.Context, string, []string, []string, sessionEntityState, string) (string, []string, []string, error, error) {
 			return "subagent session restored", nil, nil, nil, nil
 		},
-		recall: func(context.Context, *store, hookOptions, string, promptRecallInput) (promptRecallOutput, error) {
+		recall: func(context.Context, string, recall.Input) (recall.Output, error) {
 			t.Fatal("recall must not run for subagent")
-			return promptRecallOutput{}, nil
+			return recall.Output{}, nil
 		},
 	}
 
@@ -357,14 +353,13 @@ func TestAgyPromptHookSameTurnCheckpointSkipsRecallAndRetriesReloadOnly(t *testi
 		})
 		reloadCalls := 0
 		deps := agyPromptDeps{
-			openStore: func(context.Context, string) (*store, func(), error) { return &store{}, func() {}, nil },
-			fetchSession: func(context.Context, *store, []string, []string, sessionEntityState, string) (string, []string, []string, error, error) {
+			fetchSession: func(context.Context, string, []string, []string, sessionEntityState, string) (string, []string, []string, error, error) {
 				reloadCalls++
 				return "session restored", nil, []string{"repo-a"}, nil, nil
 			},
-			recall: func(context.Context, *store, hookOptions, string, promptRecallInput) (promptRecallOutput, error) {
+			recall: func(context.Context, string, recall.Input) (recall.Output, error) {
 				t.Fatal("recall must not run on same-turn checkpoint")
-				return promptRecallOutput{}, nil
+				return recall.Output{}, nil
 			},
 		}
 		var stdout, stderr bytes.Buffer
@@ -389,17 +384,16 @@ func TestAgyPromptHookSameTurnCheckpointSkipsRecallAndRetriesReloadOnly(t *testi
 		})
 		reloadCalls, recallCalls := 0, 0
 		deps := agyPromptDeps{
-			openStore: func(context.Context, string) (*store, func(), error) { return &store{}, func() {}, nil },
-			fetchSession: func(context.Context, *store, []string, []string, sessionEntityState, string) (string, []string, []string, error, error) {
+			fetchSession: func(context.Context, string, []string, []string, sessionEntityState, string) (string, []string, []string, error, error) {
 				reloadCalls++
 				if reloadCalls < 3 {
 					return "", nil, nil, nil, errors.New("reload failed")
 				}
 				return "session recovered", nil, nil, nil, nil
 			},
-			recall: func(context.Context, *store, hookOptions, string, promptRecallInput) (promptRecallOutput, error) {
+			recall: func(context.Context, string, recall.Input) (recall.Output, error) {
 				recallCalls++
-				return promptRecallOutput{Reminders: []Reminder{{Key: "r1", Body: "recalled once"}}}, nil
+				return recall.Output{Reminders: []Reminder{{Key: "r1", Body: "recalled once"}}}, nil
 			},
 		}
 

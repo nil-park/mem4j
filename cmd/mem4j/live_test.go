@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/neo4j/neo4j-go-driver/v5/neo4j"
+	"github.com/nil-park/mem4j/internal/graph"
+	"github.com/nil-park/mem4j/internal/recall"
 )
 
 func TestLiveCodexSessionStartCachesEntities(t *testing.T) {
@@ -20,7 +22,7 @@ func TestLiveCodexSessionStartCachesEntities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := buildSessionEntityContext(sessionEntityState{}, entities).allNames
+	want := recall.ResolveEntities(sessionEntityState{}, entities).AllNames
 	if len(want) == 0 {
 		t.Skip("live graph has no entities")
 	}
@@ -47,7 +49,7 @@ func openLiveStore(t *testing.T) (context.Context, *store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cred, err := readCredentials(credPath)
+	cred, err := graph.ReadCredentials(credPath)
 	if err != nil {
 		t.Fatal(err)
 	}
