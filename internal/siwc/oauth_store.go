@@ -6,14 +6,12 @@ import (
 	"fmt"
 	"slices"
 	"time"
-
-	"github.com/nil-park/mem4j/internal/localfile"
 )
 
 func (c *Client) ensureHostID(ctx context.Context) (Credentials, error) {
 	var creds Credentials
-	err := localfile.WithLockContext(ctx, c.credsPath, c.lockMaxWait, c.lockStaleAge, func() error {
-		loaded, exists, err := LoadCredentials(c.credsPath)
+	err := c.withLock(ctx, func() error {
+		loaded, exists, err := c.store.Load(ctx)
 		if err != nil {
 			return err
 		}
@@ -24,7 +22,7 @@ func (c *Client) ensureHostID(ctx context.Context) (Credentials, error) {
 				return err
 			}
 			creds.ExtAgentHostID = hostID
-			if err := saveCredentials(c.credsPath, creds); err != nil {
+			if err := c.store.Save(ctx, creds); err != nil {
 				return fmt.Errorf("save host ID: %w", err)
 			}
 		}
@@ -34,8 +32,8 @@ func (c *Client) ensureHostID(ctx context.Context) (Credentials, error) {
 }
 
 func (c *Client) saveIssuedClientID(ctx context.Context, hostID, issuedClientID string) error {
-	return localfile.WithLockContext(ctx, c.credsPath, c.lockMaxWait, c.lockStaleAge, func() error {
-		current, exists, err := LoadCredentials(c.credsPath)
+	return c.withLock(ctx, func() error {
+		current, exists, err := c.store.Load(ctx)
 		if err != nil {
 			return err
 		}
@@ -50,7 +48,7 @@ func (c *Client) saveIssuedClientID(ctx context.Context, hostID, issuedClientID 
 		}
 		current.ClientID = issuedClientID
 		current.clearTokens()
-		if err := saveCredentials(c.credsPath, current); err != nil {
+		if err := c.store.Save(ctx, current); err != nil {
 			return fmt.Errorf("save issued client_id: %w", err)
 		}
 		return nil
@@ -60,8 +58,8 @@ func (c *Client) saveIssuedClientID(ctx context.Context, hostID, issuedClientID 
 func (c *Client) saveLoginResult(ctx context.Context, fallbackHostID, issuedClientID string, claims idTokenClaims, tok tokenResponse, now time.Time) (Credentials, error) {
 	scopes := parseScopes(tok.Scope)
 	var saved Credentials
-	err := localfile.WithLockContext(ctx, c.credsPath, c.lockMaxWait, c.lockStaleAge, func() error {
-		current, exists, err := LoadCredentials(c.credsPath)
+	err := c.withLock(ctx, func() error {
+		current, exists, err := c.store.Load(ctx)
 		if err != nil {
 			return err
 		}
@@ -87,7 +85,7 @@ func (c *Client) saveLoginResult(ctx context.Context, fallbackHostID, issuedClie
 			pending.Subject = claims.subject
 			pending.NeedsConsent = true
 			pending.clearTokens()
-			if err := saveCredentials(c.credsPath, pending); err != nil {
+			if err := c.store.Save(ctx, pending); err != nil {
 				return fmt.Errorf("save client registration: %w", err)
 			}
 			return ErrPlanUsageDisabled
@@ -109,7 +107,7 @@ func (c *Client) saveLoginResult(ctx context.Context, fallbackHostID, issuedClie
 		if tok.RefreshToken != "" {
 			next.RefreshTokenSavedAt = now
 		}
-		if err := saveCredentials(c.credsPath, next); err != nil {
+		if err := c.store.Save(ctx, next); err != nil {
 			return fmt.Errorf("save siwc credentials: %w", err)
 		}
 		saved = next

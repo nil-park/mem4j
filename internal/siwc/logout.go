@@ -11,8 +11,6 @@ import (
 	"net/url"
 	"strings"
 	"time"
-
-	"github.com/nil-park/mem4j/internal/localfile"
 )
 
 type LogoutResult struct {
@@ -24,8 +22,8 @@ type LogoutResult struct {
 
 func (c *Client) Logout(ctx context.Context) (LogoutResult, error) {
 	var res LogoutResult
-	err := localfile.WithLockContext(ctx, c.credsPath, c.lockMaxWait, c.lockStaleAge, func() error {
-		creds, exists, err := LoadCredentials(c.credsPath)
+	err := c.withLock(ctx, func() error {
+		creds, exists, err := c.store.Load(ctx)
 		if err != nil {
 			return err
 		}
@@ -48,7 +46,7 @@ func (c *Client) Logout(ctx context.Context) (LogoutResult, error) {
 		}
 
 		creds.clearTokens()
-		if err := saveCredentials(c.credsPath, creds); err != nil {
+		if err := c.store.Save(ctx, creds); err != nil {
 			return fmt.Errorf("clear siwc tokens: %w", err)
 		}
 		return nil

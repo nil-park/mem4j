@@ -7,8 +7,6 @@ import (
 	"net/url"
 	"strings"
 	"time"
-
-	"github.com/nil-park/mem4j/internal/localfile"
 )
 
 type AccessTokenResult struct {
@@ -32,7 +30,7 @@ func isUnusableRefreshCode(code string) bool {
 }
 
 func (c *Client) EnsureAccessToken(ctx context.Context) (AccessTokenResult, error) {
-	creds, exists, err := LoadCredentials(c.credsPath)
+	creds, exists, err := c.store.Load(ctx)
 	if err != nil {
 		return AccessTokenResult{}, err
 	}
@@ -46,13 +44,13 @@ func (c *Client) EnsureAccessToken(ctx context.Context) (AccessTokenResult, erro
 		return AccessTokenResult{AccessToken: creds.AccessToken}, nil
 	}
 
-	unlock, err := localfile.AcquireLockContext(ctx, c.credsPath, c.lockMaxWait, c.lockStaleAge)
+	unlock, err := c.store.Lock(ctx)
 	if err != nil {
 		return AccessTokenResult{}, fmt.Errorf("acquire siwc lock: %w", err)
 	}
 	defer unlock()
 
-	creds, exists, err = LoadCredentials(c.credsPath)
+	creds, exists, err = c.store.Load(ctx)
 	if err != nil {
 		return AccessTokenResult{}, err
 	}
@@ -67,7 +65,7 @@ func (c *Client) EnsureAccessToken(ctx context.Context) (AccessTokenResult, erro
 	}
 	if creds.RefreshToken == "" {
 		creds.clearTokens()
-		if saveErr := saveCredentials(c.credsPath, creds); saveErr != nil {
+		if saveErr := c.store.Save(ctx, creds); saveErr != nil {
 			return AccessTokenResult{}, fmt.Errorf("clear expired siwc credentials: %w", saveErr)
 		}
 		return AccessTokenResult{}, ErrSignedOut
@@ -80,8 +78,9 @@ func (c *Client) EnsureAccessToken(ctx context.Context) (AccessTokenResult, erro
 	}
 
 	// Do not cancel an in-flight refresh when the caller's context ends: the
-	// server may already have replaced the refresh token.
-	refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.refreshTimeout)
+	// server may already have replaced the refresh token. The replacement must be saved too.
+	uncanceled := context.WithoutCancel(ctx)
+	refreshCtx, cancel := context.WithTimeout(uncanceled, c.refreshTimeout)
 	defer cancel()
 
 	start := time.Now()
@@ -91,7 +90,7 @@ func (c *Client) EnsureAccessToken(ctx context.Context) (AccessTokenResult, erro
 		var tokErr *tokenEndpointError
 		if errors.As(err, &tokErr) && tokErr.signedOut {
 			creds.clearTokens()
-			if saveErr := saveCredentials(c.credsPath, creds); saveErr != nil {
+			if saveErr := c.store.Save(uncanceled, creds); saveErr != nil {
 				return AccessTokenResult{}, fmt.Errorf("%w (clear local tokens: %v)", tokErr, saveErr)
 			}
 		}
@@ -112,7 +111,7 @@ func (c *Client) EnsureAccessToken(ctx context.Context) (AccessTokenResult, erro
 	if strings.TrimSpace(tok.Scope) != "" {
 		creds.Scopes = parseScopes(tok.Scope)
 	}
-	if err := saveCredentials(c.credsPath, creds); err != nil {
+	if err := c.store.Save(uncanceled, creds); err != nil {
 		return AccessTokenResult{}, fmt.Errorf("save refreshed siwc credentials: %w", err)
 	}
 	if err := ctx.Err(); err != nil {

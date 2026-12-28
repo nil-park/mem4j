@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nil-park/mem4j/internal/query"
 )
 
 func TestQueryArgs(t *testing.T) {
@@ -214,7 +216,7 @@ func main() {
 }
 
 func TestBuildQueryInput(t *testing.T) {
-	input := BuildQueryInput(QueryInput{
+	input := query.BuildInput(QueryInput{
 		Entities:        []string{"mem4j", "mem4j 리포지토리"},
 		DefaultEntities: []string{"mem4j"},
 		ActiveScopes:    []string{"코드 작성"},

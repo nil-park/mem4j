@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/nil-park/mem4j/internal/query"
 )
 
 const (
@@ -56,7 +58,7 @@ func buildAgyQueryStdin(in QueryInput) (string, error) {
 			Content string `json:"content"`
 		} `json:"message"`
 	}{Event: "user"}
-	msg.Message.Content = BuildQueryInput(in)
+	msg.Message.Content = query.BuildInput(in)
 
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -129,7 +131,7 @@ func readAgyQueryResult(r io.Reader, onInit func(string)) (QueryResult, CallMetr
 						}
 						return QueryResult{}, metrics, true, fmt.Errorf("agy query returned status %s", ev.Result.Status)
 					}
-					res, err := parseQueryOutput(ev.Result.Response, "agy")
+					res, err := query.ParseOutput(ev.Result.Response, "agy")
 					return res, metrics, true, err
 				}
 			}

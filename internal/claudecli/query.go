@@ -13,34 +13,23 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/nil-park/mem4j/internal/query"
 )
 
 const (
 	QueryTimeout     = 10 * time.Second
 	QueryModel       = "sonnet"
-	QueryEffort      = "low"
+	QueryEffort      = query.Effort
 	MaxQueryEntities = 3
 	MaxQueryTerms    = 4
 )
 
-type QueryTurn struct {
-	User      string
-	Assistant string
-}
-
-type QueryInput struct {
-	Entities        []string
-	DefaultEntities []string
-	ActiveScopes    []string
-	WorkingDir      string
-	Turns           []QueryTurn
-	Prompt          string
-}
-
-type QueryResult struct {
-	Entities []string
-	Queries  []string
-}
+type (
+	QueryTurn   = query.Turn
+	QueryInput  = query.Input
+	QueryResult = query.Result
+)
 
 func QueryArgs() []string {
 	return []string{
@@ -59,28 +48,7 @@ func QueryArgs() []string {
 }
 
 func ParseQueryOutput(raw string) (QueryResult, error) {
-	return parseQueryOutput(raw, "claude")
-}
-
-func parseQueryOutput(raw, cli string) (QueryResult, error) {
-	trimmed := strings.TrimSpace(raw)
-	if a, z := strings.IndexByte(trimmed, '{'), strings.LastIndexByte(trimmed, '}'); a >= 0 && z > a {
-		trimmed = trimmed[a : z+1]
-	}
-	var parsed struct {
-		Entities []string `json:"entities"`
-		Queries  []string `json:"queries"`
-	}
-	if err := json.Unmarshal([]byte(trimmed), &parsed); err != nil {
-		return QueryResult{}, fmt.Errorf("parse %s query payload: %w", cli, err)
-	}
-	if parsed.Entities == nil || parsed.Queries == nil {
-		return QueryResult{}, fmt.Errorf("%s query output missing required fields", cli)
-	}
-	return QueryResult{
-		Entities: parsed.Entities,
-		Queries:  parsed.Queries,
-	}, nil
+	return query.ParseOutput(raw, "claude")
 }
 
 func readQueryResult(r io.Reader) (QueryResult, CallMetrics, bool, error) {
@@ -118,7 +86,7 @@ type queryOutcome struct {
 // result event arrives. Callers must invoke the returned cleanup function so
 // the child process never outlives the hook.
 func RunQuery(ctx context.Context, in QueryInput) (QueryResult, CallMetrics, func(), error) {
-	return runQueryCommand(ctx, "claude", QueryArgs(), BuildQueryInput(in), QueryTimeout, readQueryResult)
+	return runQueryCommand(ctx, "claude", QueryArgs(), query.BuildInput(in), QueryTimeout, readQueryResult)
 }
 
 func runQueryCommand(ctx context.Context, bin string, args []string, stdin string, timeout time.Duration, readResult func(io.Reader) (QueryResult, CallMetrics, bool, error)) (QueryResult, CallMetrics, func(), error) {

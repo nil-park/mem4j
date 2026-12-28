@@ -4,52 +4,14 @@ import (
 	_ "embed"
 	"fmt"
 	"strings"
+
+	"github.com/nil-park/mem4j/internal/query"
 )
 
-//go:embed prompts/query.md
-var querySystemPrompt string
+var querySystemPrompt = query.SystemPrompt
 
 //go:embed prompts/gather.md
 var gatherRolePrompt string
-
-func BuildQueryInput(in QueryInput) string {
-	var b strings.Builder
-	b.WriteString("<entities>\n")
-	if len(in.Entities) > 0 {
-		b.WriteString(strings.Join(in.Entities, "\n"))
-	} else {
-		b.WriteString("(none)")
-	}
-	b.WriteString("\n</entities>\n<default_entities>\n")
-	if len(in.DefaultEntities) > 0 {
-		b.WriteString(strings.Join(in.DefaultEntities, "\n"))
-	} else {
-		b.WriteString("(none)")
-	}
-	b.WriteString("\n</default_entities>\n<active_scopes>\n")
-	if len(in.ActiveScopes) > 0 {
-		b.WriteString(strings.Join(in.ActiveScopes, ", "))
-	} else {
-		b.WriteString("(none)")
-	}
-	b.WriteString("\n</active_scopes>\n<working_directory>")
-	b.WriteString(in.WorkingDir)
-	b.WriteString("</working_directory>\n<recent_turns>\n")
-	for _, t := range in.Turns {
-		b.WriteString("<user>")
-		b.WriteString(t.User)
-		b.WriteString("</user>\n")
-		if strings.TrimSpace(t.Assistant) != "" {
-			b.WriteString("<assistant>")
-			b.WriteString(t.Assistant)
-			b.WriteString("</assistant>\n")
-		}
-	}
-	b.WriteString("</recent_turns>\n<current_user_prompt>")
-	b.WriteString(in.Prompt)
-	b.WriteString("</current_user_prompt>\n")
-	return b.String()
-}
 
 func BuildGatherInput(turns []GatherTurnInput) string {
 	var b strings.Builder

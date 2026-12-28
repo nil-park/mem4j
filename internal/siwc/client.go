@@ -29,31 +29,35 @@ type Client struct {
 	HTTPClient   *http.Client
 	Now          func() time.Time
 
-	credsPath      string
+	store          Store
 	issuer         string
 	authorizeURL   string
 	tokenURL       string
 	resource       string
 	refreshTimeout time.Duration
-	lockMaxWait    time.Duration
-	lockStaleAge   time.Duration
 	loginTimeout   time.Duration
 	revokeTimeout  time.Duration
 }
 
 func NewClient(credsPath string) *Client {
+	return NewClientWithStore(fileStore{
+		path:         credsPath,
+		lockMaxWait:  defaultLockMaxWait,
+		lockStaleAge: defaultLockStaleAge,
+	})
+}
+
+func NewClientWithStore(store Store) *Client {
 	return &Client{
 		ResponsesURL:   defaultResponsesURL,
 		HTTPClient:     defaultHTTPClient,
 		Now:            time.Now,
-		credsPath:      credsPath,
+		store:          store,
 		issuer:         defaultIssuer,
 		authorizeURL:   defaultAuthorizeURL,
 		tokenURL:       defaultTokenURL,
 		resource:       defaultResource,
 		refreshTimeout: defaultRefreshTimeout,
-		lockMaxWait:    defaultLockMaxWait,
-		lockStaleAge:   defaultLockStaleAge,
 		loginTimeout:   defaultLoginTimeout,
 		revokeTimeout:  defaultRevokeTimeout,
 	}

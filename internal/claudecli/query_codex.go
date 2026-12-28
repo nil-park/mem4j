@@ -13,19 +13,13 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/nil-park/mem4j/internal/query"
 )
 
-const CodexQueryModel = "gpt-6.2-sol"
+const CodexQueryModel = query.SIWCModel
 
-const codexQuerySchema = `{
-  "type": "object",
-  "properties": {
-    "entities": {"type": "array", "items": {"type": "string"}},
-    "queries": {"type": "array", "items": {"type": "string"}}
-  },
-  "required": ["entities", "queries"],
-  "additionalProperties": false
-}`
+const codexQuerySchema = query.Schema
 
 func codexQueryArgs(promptPath, schemaPath string) []string {
 	// Both recursion guards are required: otherwise codex exec can run the
@@ -80,7 +74,7 @@ func runCodexQueryCommand(ctx context.Context, bin string, in QueryInput, timeou
 		return QueryResult{}, CallMetrics{}, func() {}, fmt.Errorf("write codex query schema: %w", err)
 	}
 
-	res, metrics, cleanup, err := runQueryCommand(ctx, bin, codexQueryArgs(promptPath, schemaPath), BuildQueryInput(in), timeout, readCodexQueryResult)
+	res, metrics, cleanup, err := runQueryCommand(ctx, bin, codexQueryArgs(promptPath, schemaPath), query.BuildInput(in), timeout, readCodexQueryResult)
 	if err != nil {
 		cleanup()
 		remove()
@@ -122,7 +116,7 @@ func readCodexQueryResult(r io.Reader) (QueryResult, CallMetrics, bool, error) {
 			case "turn.completed":
 				u := event.Usage
 				metrics := CallMetrics{Tokens: openAITokenUsage(u.InputTokens, u.CachedInputTokens, u.CacheWriteInputTokens, u.OutputTokens)}
-				res, err := parseQueryOutput(lastMessage, "codex")
+				res, err := query.ParseOutput(lastMessage, "codex")
 				return res, metrics, true, err
 			case "turn.failed":
 				return QueryResult{}, CallMetrics{}, true, fmt.Errorf("codex query failed: %s", event.Error.Message)
