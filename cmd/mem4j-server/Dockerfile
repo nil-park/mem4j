@@ -1,3 +1,4 @@
+# Build from the repository root: docker build -f cmd/mem4j-server/Dockerfile .
 FROM golang:1.27 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
