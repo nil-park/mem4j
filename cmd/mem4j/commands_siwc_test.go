@@ -87,6 +87,20 @@ func TestWriteSIWCStatus(t *testing.T) {
 	}
 }
 
+func TestSIWCStatusReadsTheGivenCredentials(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "server.json")
+	if err := os.WriteFile(path, []byte(`{"email":"server@example.com"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := run([]string{"siwc", "status", "-credentials", path}, strings.NewReader(""), &out, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "server@example.com") {
+		t.Errorf("status = %q, want the account from the given file", out.String())
+	}
+}
+
 func TestParseSIWCCommandValidation(t *testing.T) {
 	for _, args := range [][]string{{"siwc"}, {"siwc", "unknown"}, {"siwc", "login", "extra"}} {
 		if _, err := parseCommand(args, strings.NewReader("")); err == nil {

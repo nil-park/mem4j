@@ -24,6 +24,7 @@ func parseSIWCCommand(args []string, stdin io.Reader) (parsedCommand, error) {
 	action := args[0]
 	fs := flag.NewFlagSet("siwc "+action, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
+	credsPath := fs.String("credentials", "", "path to the sign-in file (default: ~/.config/mem4j/.secrets/siwc.json)")
 	switch action {
 	case "login", "logout", "status", "ping":
 	default:
@@ -34,9 +35,12 @@ func parseSIWCCommand(args []string, stdin io.Reader) (parsedCommand, error) {
 	}
 	return parsedCommand{
 		execNoStore: func(stdout, stderr io.Writer) error {
-			path, err := siwc.DefaultCredentialsPath()
-			if err != nil {
-				return err
+			path := *credsPath
+			if path == "" {
+				var err error
+				if path, err = siwc.DefaultCredentialsPath(); err != nil {
+					return err
+				}
 			}
 			client := siwc.NewClient(path)
 			switch action {
