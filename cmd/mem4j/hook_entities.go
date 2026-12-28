@@ -6,18 +6,14 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/nil-park/mem4j/internal/recall"
 )
 
-type sessionEntityState struct {
-	enabled  bool
-	defaults []string
-}
-
-type sessionEntityContext struct {
-	sessionEntityState
-	allNames []string
-	missing  []string
-}
+type (
+	sessionEntityState   = recall.EntityState
+	sessionEntityContext = recall.EntityContext
+)
 
 func resolveConfiguredEntityFilter(cfg hookConfig, workDirs []string) (restricted bool, defaults []string) {
 	hasDefault := cfg.Default.Entities != nil
@@ -63,66 +59,6 @@ func resolveConfiguredEntityFilter(cfg hookConfig, workDirs []string) (restricte
 	return true, slices.Sorted(maps.Keys(total))
 }
 
-func mergeEntitySlices(a, b []string) []string {
-	merged := make([]string, 0, len(a)+len(b))
-	for _, list := range [][]string{a, b} {
-		for _, e := range list {
-			if n := strings.TrimSpace(normalizeText(e)); n != "" {
-				merged = append(merged, n)
-			}
-		}
-	}
-	out := dedup(merged)
-	slices.Sort(out)
-	return out
-}
-
-func buildSessionEntityContext(es sessionEntityState, all []Entity) sessionEntityContext {
-	known := make(map[string]struct{}, len(all))
-	allNames := make([]string, 0, len(all))
-	for _, e := range all {
-		name := strings.TrimSpace(normalizeText(e.Name))
-		if name == "" {
-			continue
-		}
-		if _, seen := known[name]; !seen {
-			known[name] = struct{}{}
-			allNames = append(allNames, name)
-		}
-	}
-	slices.Sort(allNames)
-
-	validDefaults := filterKnownEntities(es.defaults, known)
-	var missing []string
-	for _, raw := range es.defaults {
-		name := strings.TrimSpace(normalizeText(raw))
-		if name != "" {
-			if _, ok := known[name]; !ok {
-				missing = append(missing, name)
-			}
-		}
-	}
-	return sessionEntityContext{
-		sessionEntityState: sessionEntityState{
-			enabled:  es.enabled,
-			defaults: validDefaults,
-		},
-		allNames: allNames,
-		missing:  mergeEntitySlices(missing, nil),
-	}
-}
-
-func filterKnownEntities(names []string, known map[string]struct{}) []string {
-	var out []string
-	for _, raw := range names {
-		name := strings.TrimSpace(normalizeText(raw))
-		if _, ok := known[name]; ok {
-			out = append(out, name)
-		}
-	}
-	return mergeEntitySlices(out, nil)
-}
-
 func recordMissingEntities(entry *hookLogEntry, stderr io.Writer, missing []string) {
 	if len(missing) == 0 {
 		return
@@ -140,22 +76,22 @@ func formatEntityFlags(names []string) string {
 }
 
 func formatSessionEntitySection(ctx sessionEntityContext) string {
-	if !ctx.enabled {
+	if !ctx.Enabled {
 		return ""
 	}
-	if len(ctx.defaults) == 0 && len(ctx.missing) == 0 {
+	if len(ctx.Defaults) == 0 && len(ctx.Missing) == 0 {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString("### 기본 Entity\n\n")
-	if len(ctx.defaults) > 0 {
-		fmt.Fprintf(&b, "이 세션의 기본 Entity: %s\n", strings.Join(ctx.defaults, ", "))
+	if len(ctx.Defaults) > 0 {
+		fmt.Fprintf(&b, "이 세션의 기본 Entity: %s\n", strings.Join(ctx.Defaults, ", "))
 	}
-	if len(ctx.missing) > 0 {
-		fmt.Fprintf(&b, "설정된 기본 Entity 중 그래프에 없는 이름: %s (오타 여부를 확인한다)\n", strings.Join(ctx.missing, ", "))
+	if len(ctx.Missing) > 0 {
+		fmt.Fprintf(&b, "설정된 기본 Entity 중 그래프에 없는 이름: %s (오타 여부를 확인한다)\n", strings.Join(ctx.Missing, ", "))
 	}
-	if len(ctx.defaults) > 0 {
-		fmt.Fprintf(&b, "새 기억(Statement, Event)이 이 디렉터리의 작업에 관한 것이면, 다른 Entity에 연결하더라도 해당하는 기본 Entity(%s) 하나 이상에 함께 연결한다.\n", strings.Join(ctx.defaults, ", "))
+	if len(ctx.Defaults) > 0 {
+		fmt.Fprintf(&b, "새 기억(Statement, Event)이 이 디렉터리의 작업에 관한 것이면, 다른 Entity에 연결하더라도 해당하는 기본 Entity(%s) 하나 이상에 함께 연결한다.\n", strings.Join(ctx.Defaults, ", "))
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

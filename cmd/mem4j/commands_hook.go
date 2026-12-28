@@ -10,13 +10,12 @@ import (
 const hookTimeout = 10 * time.Second
 
 type hookOptions struct {
-	configPath  string
-	credPath    string
-	gcpCredPath string
-	logPath     string
-	stateDir    string
-	threshold   float64
-	limit       int
+	configPath string
+	credPath   string
+	logPath    string
+	stateDir   string
+	threshold  float64
+	limit      int
 }
 
 func parseHookCommand(args []string, stdin io.Reader) (parsedCommand, error) {

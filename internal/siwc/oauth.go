@@ -17,35 +17,35 @@ type callbackResult struct {
 	err            error
 }
 
-func (c *Client) Login(ctx context.Context, openURL func(authURL string) error) (Credentials, error) {
-	existing, err := c.ensureHostID(ctx)
+func (c *Client) Login(ctx context.Context, openURL func(authURL string) error) (Status, error) {
+	existing, err := c.logins.BeginLogin(ctx)
 	if err != nil {
-		return Credentials{}, err
+		return Status{}, err
 	}
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return Credentials{}, fmt.Errorf("listen for callback: %w", err)
+		return Status{}, fmt.Errorf("listen for callback: %w", err)
 	}
 	defer ln.Close()
 
 	redirectURI := fmt.Sprintf("http://127.0.0.1:%d%s", ln.Addr().(*net.TCPAddr).Port, callbackPath)
 	state, err := newRandomToken()
 	if err != nil {
-		return Credentials{}, err
+		return Status{}, err
 	}
 	nonce, err := newRandomToken()
 	if err != nil {
-		return Credentials{}, err
+		return Status{}, err
 	}
 	verifier, err := newRandomToken()
 	if err != nil {
-		return Credentials{}, err
+		return Status{}, err
 	}
 
 	authURL, err := buildAuthorizeURL(c.authorizeURL, authorizeParams{
 		savedClientID: existing.ClientID,
-		hostID:        existing.ExtAgentHostID,
+		hostID:        existing.HostID,
 		redirectURI:   redirectURI,
 		resource:      c.resource,
 		state:         state,
@@ -54,7 +54,7 @@ func (c *Client) Login(ctx context.Context, openURL func(authURL string) error) 
 		needsConsent:  existing.NeedsConsent,
 	})
 	if err != nil {
-		return Credentials{}, err
+		return Status{}, err
 	}
 
 	resCh := make(chan callbackResult, 1)
@@ -92,7 +92,7 @@ func (c *Client) Login(ctx context.Context, openURL func(authURL string) error) 
 
 	if openURL != nil {
 		if err := openURL(authURL); err != nil {
-			return Credentials{}, err
+			return Status{}, err
 		}
 	}
 
@@ -104,19 +104,19 @@ func (c *Client) Login(ctx context.Context, openURL func(authURL string) error) 
 	case cb = <-resCh:
 	case <-waitCtx.Done():
 		if errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
-			return Credentials{}, errors.New("timed out waiting for ChatGPT sign-in callback")
+			return Status{}, errors.New("timed out waiting for ChatGPT sign-in callback")
 		}
-		return Credentials{}, waitCtx.Err()
+		return Status{}, waitCtx.Err()
 	}
 	if cb.err != nil {
-		return Credentials{}, cb.err
+		return Status{}, cb.err
 	}
 
 	// Persist the issued client ID before exchanging the code so a failed
 	// exchange or ID token check does not register a duplicate client later.
 	if existing.ClientID == "" {
-		if err := c.saveIssuedClientID(ctx, existing.ExtAgentHostID, cb.issuedClientID); err != nil {
-			return Credentials{}, err
+		if err := c.logins.SaveClientID(ctx, cb.issuedClientID); err != nil {
+			return Status{}, err
 		}
 	}
 
@@ -131,17 +131,26 @@ func (c *Client) Login(ctx context.Context, openURL func(authURL string) error) 
 		"resource":      {c.resource},
 	})
 	if err != nil {
-		return Credentials{}, err
+		return Status{}, err
 	}
 
 	now := c.Now().UTC()
 	claims, err := parseAndValidateIDToken(tok.IDToken, c.issuer, cb.issuedClientID, nonce, now)
 	if err != nil {
-		return Credentials{}, err
+		return Status{}, err
 	}
 	if existing.Subject != "" && claims.subject != existing.Subject {
-		return Credentials{}, errors.New("signed-in account does not match the previously saved account")
+		return Status{}, errors.New("signed-in account does not match the previously saved account")
 	}
 
-	return c.saveLoginResult(ctx, existing.ExtAgentHostID, cb.issuedClientID, claims, tok, now)
+	return c.logins.FinishLogin(ctx, LoginResult{
+		ClientID:     cb.issuedClientID,
+		Issuer:       claims.issuer,
+		Subject:      claims.subject,
+		Email:        claims.email,
+		AccessToken:  tok.AccessToken,
+		RefreshToken: tok.RefreshToken,
+		Scope:        tok.Scope,
+		ExpiresIn:    tok.ExpiresIn,
+	})
 }

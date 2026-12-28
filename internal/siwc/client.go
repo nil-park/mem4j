@@ -30,6 +30,7 @@ type Client struct {
 	Now          func() time.Time
 
 	store          Store
+	logins         LoginStore
 	issuer         string
 	authorizeURL   string
 	tokenURL       string
@@ -39,16 +40,15 @@ type Client struct {
 	revokeTimeout  time.Duration
 }
 
-func NewClient(credsPath string) *Client {
-	return NewClientWithStore(fileStore{
-		path:         credsPath,
-		lockMaxWait:  defaultLockMaxWait,
-		lockStaleAge: defaultLockStaleAge,
-	})
+// NewLoginClient returns a client that can only Login.
+func NewLoginClient(logins LoginStore) *Client {
+	c := NewClientWithStore(nil)
+	c.logins = logins
+	return c
 }
 
 func NewClientWithStore(store Store) *Client {
-	return &Client{
+	c := &Client{
 		ResponsesURL:   defaultResponsesURL,
 		HTTPClient:     defaultHTTPClient,
 		Now:            time.Now,
@@ -61,6 +61,8 @@ func NewClientWithStore(store Store) *Client {
 		loginTimeout:   defaultLoginTimeout,
 		revokeTimeout:  defaultRevokeTimeout,
 	}
+	c.logins = c
+	return c
 }
 
 type tokenEndpointError struct {

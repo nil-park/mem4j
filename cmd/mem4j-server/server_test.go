@@ -3,166 +3,257 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/nil-park/mem4j/internal/graph"
+	"github.com/nil-park/mem4j/internal/recall"
+	"github.com/nil-park/mem4j/internal/remote"
+	"github.com/nil-park/mem4j/internal/siwc"
 )
 
-type fakeGraph struct {
-	scopes   []string
-	eventErr error
-}
+const testKey = "test-key"
 
-func (f *fakeGraph) RecallReminders(_ context.Context, scopes []string, _ []float64, _ float64, _ int) ([]graph.Reminder, error) {
-	f.scopes = scopes
-	return []graph.Reminder{{Key: "r1", Title: "커밋 <규칙>"}}, nil
-}
-
-func (f *fakeGraph) RecallStatements(context.Context, []string, []float64, float64, int) ([]graph.Statement, error) {
-	return []graph.Statement{{Key: "s1"}}, nil
-}
-
-func (f *fakeGraph) RecallEvents(context.Context, []string, []float64, float64, int) ([]graph.Event, error) {
-	return []graph.Event{{Key: "e1"}}, f.eventErr
-}
-
-func newTestServer(g *fakeGraph, embedded *[]string) *server {
-	return &server{
-		apiKey: "test-key",
-		embed: func(_ context.Context, text, _ string) ([]float64, error) {
-			*embedded = append(*embedded, text)
-			return []float64{1}, nil
+func testDeps(embeds *int) recall.Deps {
+	return recall.Deps{
+		Embed:        func(context.Context, string) ([]float64, error) { *embeds++; return []float64{1}, nil },
+		ListEntities: func(context.Context) ([]graph.Entity, error) { return []graph.Entity{{Name: "repo-a"}}, nil },
+		ListStatements: func(context.Context, string) ([]graph.Statement, error) {
+			return []graph.Statement{{Key: "s1", Title: "배포 <규칙>"}}, nil
 		},
-		graph:     g,
-		logger:    newLogger(io.Discard),
-		startedAt: time.Now(),
+		ListEvents: func(context.Context, string) ([]graph.Event, error) { return nil, nil },
+		RecallReminders: func(context.Context, []string, []float64, float64, int) ([]graph.Reminder, error) {
+			return []graph.Reminder{{Key: "r1"}}, nil
+		},
+		RecallStatements: func(context.Context, []string, []float64, float64, int) ([]graph.Statement, error) { return nil, nil },
+		RecallEvents:     func(context.Context, []string, []float64, float64, int) ([]graph.Event, error) { return nil, nil },
+		Decide: func(_ context.Context, _ string, cands []recall.DecisionCandidate) (recall.DecisionResult, error) {
+			scores := map[string]float64{}
+			for _, c := range cands {
+				scores[c.TypedKey] = 0.9
+			}
+			return recall.DecisionResult{Scores: scores}, nil
+		},
 	}
 }
 
-func post(s *server, path, authorization, body string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
-	if authorization != "" {
-		req.Header.Set("Authorization", authorization)
+func newTestServer(t *testing.T, secrets *fakeSecretManager, embeds *int) *server {
+	t.Helper()
+	client := siwc.NewClientWithStore(newTestSecretStore(t, secrets))
+	chatGPT := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, `data: {"type":"response.output_text.delta","delta":"{\"entities\":[\"repo-a\"],\"queries\":[]}"}`+"\n\n")
+		fmt.Fprint(w, `data: {"type":"response.completed","response":{"model":"m","usage":{"input_tokens":10,"output_tokens":2}}}`+"\n\n")
+	}))
+	t.Cleanup(chatGPT.Close)
+	client.ResponsesURL = chatGPT.URL
+	return &server{apiKey: testKey, recall: testDeps(embeds), siwc: client, logger: newLogger(io.Discard)}
+}
+
+func connect(t *testing.T, s *server, key string) *remote.Client {
+	t.Helper()
+	srv := httptest.NewServer(s.handler())
+	t.Cleanup(srv.Close)
+	keyPath := filepath.Join(t.TempDir(), "api-key.txt")
+	if err := os.WriteFile(keyPath, []byte(key+"\r\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, req)
-	return rec
+	client, err := remote.NewClient(srv.URL, keyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
+
+func validSignIn() siwc.Credentials {
+	creds := signIn("r1")
+	creds.AccessTokenExpiresAt = time.Now().Add(time.Hour)
+	return creds
 }
 
 func TestRejectsRequestsWithoutTheAPIKey(t *testing.T) {
-	for name, authorization := range map[string]string{
-		"missing":      "",
-		"empty bearer": "Bearer ",
-		"wrong key":    "Bearer wrong",
-		"key prefix":   "Bearer test",
-		"other scheme": "Basic test-key",
-		"key only":     "test-key",
-	} {
-		for _, path := range []string{"/v1/recall", "/unknown"} {
-			var embedded []string
-			rec := post(newTestServer(&fakeGraph{}, &embedded), path, authorization, `{"prompt":"p"}`)
-			if rec.Code != http.StatusUnauthorized || len(embedded) != 0 {
-				t.Errorf("%s %s: status = %d, embedded = %v; want 401 before any work", name, path, rec.Code, embedded)
+	embeds := 0
+	s := newTestServer(t, &fakeSecretManager{}, &embeds)
+	for _, apiKey := range []string{testKey, ""} {
+		s.apiKey = apiKey
+		for _, authorization := range []string{"", "Bearer", "Bearer ", "Bearer wrong", "Bearer test", "Basic test-key", "test-key"} {
+			for _, path := range []string{remote.PromptRecallPath, remote.LoginFinishPath, "/unknown"} {
+				req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"Prompt":"p","Limit":5}`))
+				req.Header.Set("Authorization", authorization)
+				rec := httptest.NewRecorder()
+				s.handler().ServeHTTP(rec, req)
+				if rec.Code != http.StatusUnauthorized {
+					t.Errorf("key %q, authorization %q, %s: status = %d, want 401", apiKey, authorization, path, rec.Code)
+				}
 			}
 		}
 	}
-}
-
-func TestServerWithoutAPIKeyRejectsEveryRequest(t *testing.T) {
-	var embedded []string
-	s := newTestServer(&fakeGraph{}, &embedded)
-	s.apiKey = ""
-	for _, authorization := range []string{"", "Bearer ", "Bearer"} {
-		if rec := post(s, "/v1/recall", authorization, `{"prompt":"p"}`); rec.Code != http.StatusUnauthorized {
-			t.Errorf("authorization %q: status = %d, want 401", authorization, rec.Code)
-		}
+	if embeds != 0 {
+		t.Errorf("embeds = %d, want no work before the key check", embeds)
+	}
+	if _, err := connect(t, newTestServer(t, &fakeSecretManager{}, &embeds), "wrong").SIWCStatus(t.Context()); !errors.Is(err, remote.ErrSetup) {
+		t.Errorf("wrong key: err = %v, want ErrSetup", err)
 	}
 }
 
-func TestRecallReturnsMemoriesForNormalizedInput(t *testing.T) {
-	var embedded []string
-	g := &fakeGraph{}
-	rec := post(newTestServer(g, &embedded), "/v1/recall", "Bearer test-key",
-		"{\"prompt\":\"\u1100\u1161\",\"scopes\":[\"\u1102\u1161\"]}")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
-	}
-	if !slices.Equal(embedded, []string{"\uac00"}) || !slices.Equal(g.scopes, []string{"\ub098"}) {
-		t.Errorf("embedded = %q, scopes = %q; want NFC text", embedded, g.scopes)
-	}
-	if !strings.Contains(rec.Body.String(), "커밋 <규칙>") {
-		t.Errorf("body escapes text: %s", rec.Body)
-	}
-	var out recallResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+func TestPromptRecallReturnsSelectedMemories(t *testing.T) {
+	embeds := 0
+	s := newTestServer(t, &fakeSecretManager{versions: []string{encodeSignIn(t, validSignIn())}}, &embeds)
+	out, err := connect(t, s, testKey).PromptRecall(t.Context(), recall.Input{Prompt: "배포", ActiveScopes: []string{"scope-a"}, Threshold: 0.75, Limit: 5})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out.Reminders) != 1 || out.Reminders[0].Key != "r1" || len(out.Statements) != 1 || out.Statements[0].Key != "s1" ||
-		len(out.Events) != 1 || out.Events[0].Key != "e1" {
-		t.Errorf("response = %+v", out)
+	if len(out.Reminders) != 1 || len(out.Statements) != 1 || out.Statements[0].Title != "배포 <규칙>" ||
+		out.SignIn != recall.SignedIn || out.QueryTokens == nil || out.QueryTokens.Input != 10 || len(out.Errors) != 0 {
+		t.Errorf("out = %+v", out)
 	}
 }
 
-func TestRecallWithoutScopesSkipsReminders(t *testing.T) {
-	var embedded []string
-	rec := post(newTestServer(&fakeGraph{}, &embedded), "/v1/recall", "Bearer test-key", `{"prompt":"p"}`)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"reminders":[]`) {
-		t.Errorf("status = %d, body = %s; want an empty reminder list", rec.Code, rec.Body)
+func TestPromptRecallWithoutSignInStillReturnsReminders(t *testing.T) {
+	embeds := 0
+	s := newTestServer(t, &fakeSecretManager{}, &embeds)
+	out, err := connect(t, s, testKey).PromptRecall(t.Context(), recall.Input{Prompt: "배포", ActiveScopes: []string{"scope-a"}, Threshold: 0.75, Limit: 5})
+	if err != nil || out.SignIn != recall.SignedOut || len(out.Reminders) != 1 {
+		t.Errorf("out = %+v, err = %v", out, err)
 	}
 }
 
-func TestRecallCanceledByTheClientIsNotReportedAsSuccess(t *testing.T) {
-	var embedded []string
-	s := newTestServer(&fakeGraph{eventErr: context.Canceled}, &embedded)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/recall", strings.NewReader(`{"prompt":"p"}`))
-	req.Header.Set("Authorization", "Bearer test-key")
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, req)
-	if rec.Code != statusCanceled {
-		t.Errorf("status = %d, want %d", rec.Code, statusCanceled)
+func TestPromptRecallRespondsBeforeASlowTokenRenewalEnds(t *testing.T) {
+	embeds := 0
+	s := newTestServer(t, &fakeSecretManager{}, &embeds)
+	release := make(chan struct{})
+	store := &blockingStore{release: release, loaded: make(chan struct{})}
+	s.siwc = siwc.NewClientWithStore(store)
+
+	ctx, cancel := context.WithTimeout(t.Context(), responseMargin+300*time.Millisecond)
+	defer cancel()
+	out, err := connect(t, s, testKey).PromptRecall(ctx, recall.Input{Prompt: "배포", ActiveScopes: []string{"scope-a"}, Threshold: 0.75, Limit: 5})
+	if err != nil || out.QueryError == "" || len(out.Reminders) != 1 {
+		t.Errorf("out = %+v, err = %v; want the raw search result", out, err)
+	}
+	select {
+	case <-store.loaded:
+		t.Error("token renewal ended before the response")
+	default:
+	}
+	close(release)
+	<-store.loaded
+}
+
+// blockingStore ignores cancellation, like a token renewal in progress.
+type blockingStore struct{ release, loaded chan struct{} }
+
+func (b *blockingStore) Load(context.Context) (siwc.Credentials, bool, error) {
+	<-b.release
+	close(b.loaded)
+	return siwc.Credentials{}, false, nil
+}
+func (b *blockingStore) Save(context.Context, siwc.Credentials) error    { return nil }
+func (b *blockingStore) Replace(context.Context, siwc.Credentials) error { return nil }
+func (b *blockingStore) Lock(context.Context) (func(), error)            { return func() {}, nil }
+
+func TestRemoteSignInKeepsTokensOnTheServer(t *testing.T) {
+	embeds := 0
+	secrets := &fakeSecretManager{}
+	client := connect(t, newTestServer(t, secrets, &embeds), testKey)
+	ctx := t.Context()
+
+	if err := client.SaveClientID(ctx, "client-1"); err == nil {
+		t.Error("saved a client ID before the sign-in started")
+	}
+	registration, err := client.BeginLogin(ctx)
+	if err != nil || registration.HostID == "" || registration.ClientID != "" {
+		t.Fatalf("registration = %+v, err = %v", registration, err)
+	}
+	if err := client.SaveClientID(ctx, "client-1"); err != nil {
+		t.Fatal(err)
+	}
+	login := siwc.LoginResult{ClientID: "client-1", Issuer: "i", Subject: "user-1", Email: "user@example.com", AccessToken: "a", RefreshToken: "r", Scope: "openid", ExpiresIn: 3600}
+	if _, err := client.FinishLogin(ctx, login); !errors.Is(err, siwc.ErrPlanUsageDisabled) {
+		t.Errorf("without plan usage: err = %v", err)
+	}
+	if registration, _ = client.BeginLogin(ctx); !registration.NeedsConsent || registration.ClientID != "client-1" {
+		t.Errorf("registration after a declined permission = %+v", registration)
+	}
+	login.Scope = siwc.PlanUsageScope
+	status, err := client.FinishLogin(ctx, login)
+	if err != nil || !status.SignedIn || !status.PlanUsage || status.LoginExpiresAt.IsZero() {
+		t.Fatalf("status = %+v, err = %v", status, err)
+	}
+	if check, err := client.CheckSignIn(ctx); err != nil || check.State != recall.SignedIn {
+		t.Errorf("check = %+v, err = %v", check, err)
+	}
+	login.Subject = "user-2"
+	if _, err := client.FinishLogin(ctx, login); err == nil || !strings.Contains(err.Error(), "does not match") {
+		t.Errorf("another account: err = %v", err)
 	}
 }
 
-func TestRecallRejectsBadBodies(t *testing.T) {
+func TestLoginFailsWhenTheSignInCannotBeSaved(t *testing.T) {
+	embeds := 0
+	secrets := &fakeSecretManager{versions: []string{encodeSignIn(t, func() siwc.Credentials {
+		creds := validSignIn()
+		creds.ExtAgentHostID, creds.Subject = "host", "user-1"
+		return creds
+	}())}}
+	client := connect(t, newTestServer(t, secrets, &embeds), testKey)
+	if _, err := client.SIWCStatus(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	secrets.mu.Lock()
+	secrets.failAdds = saveAttempts
+	secrets.mu.Unlock()
+	login := siwc.LoginResult{ClientID: "c", Subject: "user-1", Email: "new@example.com", AccessToken: "new", RefreshToken: "new", Scope: siwc.PlanUsageScope, ExpiresIn: 3600}
+	if _, err := client.FinishLogin(t.Context(), login); err == nil {
+		t.Error("sign-in succeeded without being saved")
+	}
+	if status, err := client.SIWCStatus(t.Context()); err != nil || status.Email != "" || !status.SignedIn {
+		t.Errorf("status = %+v, err = %v; want the previous sign-in", status, err)
+	}
+}
+
+func TestRequestErrors(t *testing.T) {
+	embeds := 0
+	var log bytes.Buffer
+	s := newTestServer(t, &fakeSecretManager{}, &embeds)
+	s.logger = newLogger(&log)
+	post := func(ctx context.Context, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+testKey)
+		rec := httptest.NewRecorder()
+		s.handler().ServeHTTP(rec, req)
+		return rec
+	}
 	for name, tc := range map[string]struct {
-		body string
-		want int
+		path, body string
+		want       int
 	}{
-		"empty body":   {"", http.StatusBadRequest},
-		"broken JSON":  {"{", http.StatusBadRequest},
-		"blank prompt": {`{"prompt":"  "}`, http.StatusBadRequest},
-		"too large":    {`{"prompt":"` + strings.Repeat("a", maxRequestBytes) + `"}`, http.StatusRequestEntityTooLarge},
+		"empty body":   {remote.PromptRecallPath, "", http.StatusBadRequest},
+		"blank prompt": {remote.PromptRecallPath, `{"Prompt":" ","Limit":5}`, http.StatusBadRequest},
+		"no limit":     {remote.PromptRecallPath, `{"Prompt":"p"}`, http.StatusBadRequest},
+		"too large":    {remote.PromptRecallPath, `{"Prompt":"` + strings.Repeat("a", remote.MaxRequestBytes) + `"}`, http.StatusRequestEntityTooLarge},
+		"no tokens":    {remote.LoginFinishPath, `{}`, http.StatusBadRequest},
+		"signed out":   {remote.SIWCPingPath, `{}`, http.StatusBadGateway},
 	} {
-		var embedded []string
-		if rec := post(newTestServer(&fakeGraph{}, &embedded), "/v1/recall", "Bearer test-key", tc.body); rec.Code != tc.want {
+		if rec := post(t.Context(), tc.path, tc.body); rec.Code != tc.want {
 			t.Errorf("%s: status = %d, want %d", name, rec.Code, tc.want)
 		}
 	}
-}
-
-func TestRecallFailureKeepsDetailsInTheLog(t *testing.T) {
-	var embedded []string
-	var log bytes.Buffer
-	s := newTestServer(&fakeGraph{eventErr: errors.New("connection reset by graph-host")}, &embedded)
-	s.logger = newLogger(&log)
-	rec := post(s, "/v1/recall", "Bearer test-key", `{"prompt":"p"}`)
-	if rec.Code != http.StatusBadGateway || strings.Contains(rec.Body.String(), "graph-host") {
-		t.Errorf("status = %d, body = %s", rec.Code, rec.Body)
-	}
-	if !strings.Contains(log.String(), `"severity":"WARNING"`) || !strings.Contains(log.String(), "graph-host") {
+	if !strings.Contains(log.String(), `"severity":"WARNING"`) {
 		t.Errorf("log = %s", log.String())
+	}
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if rec := post(canceled, remote.SIWCPingPath, `{}`); rec.Code != statusCanceled {
+		t.Errorf("canceled: status = %d, want %d", rec.Code, statusCanceled)
 	}
 }
 

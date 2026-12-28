@@ -41,8 +41,8 @@ type secretStore struct {
 	mu       sync.Mutex
 	creds    siwc.Credentials
 	version  string   // resource name of the version that creds came from
-	rejected string   // version whose tokens no longer work
 	stale    []string // replaced versions that are not destroyed yet
+	loaded   bool
 	unsaved  bool
 	nextSave time.Time
 }
@@ -69,58 +69,69 @@ func (s *secretStore) Lock(ctx context.Context) (func(), error) {
 	}
 }
 
-// Load rereads the secret while signed out, so a newly uploaded sign-in is picked up.
 func (s *secretStore) Load(ctx context.Context) (siwc.Credentials, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.unsaved && !time.Now().Before(s.nextSave) {
-		s.persist(ctx, 1)
+		if err := s.persist(ctx, s.creds, 1); err != nil {
+			s.logUnsaved(err)
+		}
 	}
-	if !s.creds.HasTokens() {
+	if !s.loaded {
 		creds, version, err := s.access(ctx)
 		if err != nil {
 			return siwc.Credentials{}, false, err
 		}
-		if version == "" || version == s.rejected {
-			return siwc.Credentials{}, false, nil
-		}
-		s.creds, s.version = creds, version
+		s.creds, s.version, s.loaded = creds, version, true
 	}
-	return cloneCredentials(s.creds), true, nil
+	return cloneCredentials(s.creds), s.version != "" || s.unsaved, nil
 }
 
-// Save succeeds once the credentials are in memory. The previous refresh token
-// no longer works, so the server keeps using the new one and saves it again
-// later if Secret Manager is unavailable.
-//
-// A signed-out state is not written to the secret, because that could replace
-// a sign-in that the user has just uploaded.
+// Save leaves the current credentials in place when it fails.
 func (s *secretStore) Save(ctx context.Context, creds siwc.Credentials) error {
 	defer s.destroyStale(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.creds = cloneCredentials(creds)
-	s.unsaved = creds.HasTokens()
-	if !s.unsaved {
-		s.rejected = s.version
+	return s.persist(ctx, creds, saveAttempts)
+}
+
+// Replace keeps new tokens in memory when they cannot be written, and writes
+// them later. It reports a failure only when the user is signed out, because
+// then nothing in memory can stand in for the saved state.
+func (s *secretStore) Replace(ctx context.Context, creds siwc.Credentials) error {
+	defer s.destroyStale(ctx)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	err := s.persist(ctx, creds, saveAttempts)
+	if err == nil {
 		return nil
 	}
-	s.persist(ctx, saveAttempts)
-	return nil
+	s.creds, s.loaded, s.unsaved = cloneCredentials(creds), true, true
+	s.logUnsaved(err)
+	if creds.HasTokens() {
+		return nil
+	}
+	return err
+}
+
+// logUnsaved requires s.mu.
+func (s *secretStore) logUnsaved(err error) {
+	s.nextSave = time.Now().Add(resaveInterval)
+	s.logger.Error("ChatGPT sign-in is not saved and will be lost if the instance stops", "error", err)
 }
 
 // persist requires s.mu.
-func (s *secretStore) persist(ctx context.Context, attempts int) {
-	added, err := s.addVersion(context.WithoutCancel(ctx), attempts)
+func (s *secretStore) persist(ctx context.Context, creds siwc.Credentials, attempts int) error {
+	added, err := s.addVersion(context.WithoutCancel(ctx), creds, attempts)
 	if err != nil {
-		s.nextSave = time.Now().Add(resaveInterval)
-		s.logger.Error("ChatGPT sign-in is not saved and will be lost if the instance stops", "error", err)
-		return
+		return err
 	}
 	if s.version != "" {
 		s.stale = append(s.stale, s.version)
 	}
-	s.version, s.unsaved = added, false
+	s.creds, s.version = cloneCredentials(creds), added
+	s.loaded, s.unsaved = true, false
+	return nil
 }
 
 func (s *secretStore) destroyStale(ctx context.Context) {
@@ -167,8 +178,8 @@ func (s *secretStore) access(ctx context.Context) (siwc.Credentials, string, err
 	return creds, out.Name, nil
 }
 
-func (s *secretStore) addVersion(ctx context.Context, attempts int) (string, error) {
-	data, err := json.Marshal(s.creds)
+func (s *secretStore) addVersion(ctx context.Context, creds siwc.Credentials, attempts int) (string, error) {
+	data, err := json.Marshal(creds)
 	if err != nil {
 		return "", fmt.Errorf("encode sign-in: %w", err)
 	}

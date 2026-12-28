@@ -16,6 +16,7 @@ import (
 
 	"github.com/neo4j/neo4j-go-driver/v5/neo4j"
 	"github.com/nil-park/mem4j/internal/graph"
+	"github.com/nil-park/mem4j/internal/recall"
 	"github.com/nil-park/mem4j/internal/siwc"
 	"github.com/nil-park/mem4j/internal/vertex"
 	"golang.org/x/oauth2"
@@ -68,13 +69,25 @@ func run(logger *slog.Logger) error {
 	if port == "" {
 		port = defaultPort
 	}
+	reader := graph.Reader{Driver: driver, DB: cred.Database}
+	embedder := vertex.NewEmbedder(googleClient, projectID)
 	s := &server{
-		apiKey:    apiKey,
-		embed:     vertex.NewEmbedder(googleClient, projectID).Embed,
-		graph:     graph.Reader{Driver: driver, DB: cred.Database},
-		siwc:      siwc.NewClientWithStore(newSecretStore(googleClient, projectID, logger)),
-		logger:    logger,
-		startedAt: startedAt,
+		apiKey: apiKey,
+		recall: recall.Deps{
+			Embed: func(ctx context.Context, text string) ([]float64, error) {
+				return embedder.Embed(ctx, text, vertex.TaskTypeQuery)
+			},
+			Decide:           recall.NewDecider(googleClient, projectID).Decide,
+			ListEntities:     reader.ListEntities,
+			ListStatements:   reader.ListStatements,
+			ListEvents:       reader.ListEvents,
+			RecallReminders:  reader.RecallReminders,
+			RecallStatements: reader.RecallStatements,
+			RecallEvents:     reader.RecallEvents,
+			ScoreByKeys:      reader.ScoreByKeys,
+		},
+		siwc:   siwc.NewClientWithStore(newSecretStore(googleClient, projectID, logger)),
+		logger: logger,
 	}
 	httpServer := &http.Server{
 		Addr:              net.JoinHostPort("", port),

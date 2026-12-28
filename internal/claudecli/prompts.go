@@ -4,11 +4,7 @@ import (
 	_ "embed"
 	"fmt"
 	"strings"
-
-	"github.com/nil-park/mem4j/internal/query"
 )
-
-var querySystemPrompt = query.SystemPrompt
 
 //go:embed prompts/gather.md
 var gatherRolePrompt string

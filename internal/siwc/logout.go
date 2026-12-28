@@ -46,7 +46,7 @@ func (c *Client) Logout(ctx context.Context) (LogoutResult, error) {
 		}
 
 		creds.clearTokens()
-		if err := c.store.Save(ctx, creds); err != nil {
+		if err := c.store.Replace(context.WithoutCancel(ctx), creds); err != nil {
 			return fmt.Errorf("clear siwc tokens: %w", err)
 		}
 		return nil

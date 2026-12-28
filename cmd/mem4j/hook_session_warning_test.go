@@ -2,11 +2,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/nil-park/mem4j/internal/recall"
+	"github.com/nil-park/mem4j/internal/remote"
 )
 
 func TestFormatUnregisteredDirWarning(t *testing.T) {
@@ -86,9 +90,13 @@ func TestSessionStartWarningTimingAndChannels(t *testing.T) {
 	runStart := func(action, stdin string) (string, string) {
 		t.Helper()
 		var stdout, stderr bytes.Buffer
-		if err := run([]string{"hook", action, "-config", cfgPath, "-state-dir", stateDir, "-credentials", noCred, "-log", logPath}, strings.NewReader(stdin), &stdout, &stderr); err != nil {
-			t.Fatalf("%s: %v", action, err)
-		}
+		runSessionStartHookWithDeps(action, hookOptions{configPath: cfgPath, stateDir: stateDir, credPath: noCred, logPath: logPath},
+			strings.NewReader(stdin), &stdout, &stderr, sessionStartDeps{
+				openStore: openStore,
+				checkSignIn: func(context.Context, string) (remote.SignInCheck, error) {
+					return remote.SignInCheck{State: recall.SignedIn}, nil
+				},
+			})
 		return stdout.String(), stderr.String()
 	}
 

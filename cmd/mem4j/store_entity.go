@@ -15,13 +15,6 @@ const (
 
 var relTypePattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 
-type Entity struct {
-	Name        string
-	Description string
-	IsScope     bool
-	Score       float64
-}
-
 type HubEdge struct {
 	From string
 	Type string
@@ -173,51 +166,4 @@ func (s *store) linkHubs(ctx context.Context, label, from, to, relType string, l
 		delQ := fmt.Sprintf("MATCH (a:%s {name: $from})-[r:%s]->(b:%s {name: $to}) DELETE r", label, relType, label)
 		return runAndConsume(ctx, tx, delQ, params)
 	})
-}
-
-func (s *store) listEntities(ctx context.Context) ([]Entity, error) {
-	res, err := neo4j.ExecuteQuery(ctx, s.driver, `
-		MATCH (e:Entity) WHERE e.name IS NOT NULL
-		RETURN e.name AS name, coalesce(e.description, '') AS description, e:Scope AS isScope
-		ORDER BY e.name LIMIT $limit`,
-		map[string]any{"limit": candidateLimit},
-		neo4j.EagerResultTransformer, neo4j.ExecuteQueryWithDatabase(s.db), neo4j.ExecuteQueryWithReadersRouting(),
-		neo4j.ExecuteQueryWithTransactionConfig(neo4j.WithTxTimeout(txTimeout)))
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Entity, 0, len(res.Records))
-	for _, rec := range res.Records {
-		e, err := toEntity(rec.AsMap(), false)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, e)
-	}
-	return out, nil
-}
-
-func (s *store) recallEntities(ctx context.Context, queryVec []float64, threshold float64, limit int) ([]Entity, error) {
-	res, err := neo4j.ExecuteQuery(ctx, s.driver, `
-		MATCH (e:Entity) WHERE e.name IS NOT NULL AND e.embedding IS NOT NULL
-		WITH e LIMIT $candidateLimit
-		WITH e, vector.similarity.cosine(e.embedding, $queryVec) AS score
-		WHERE score >= $threshold
-		RETURN e.name AS name, coalesce(e.description, '') AS description, e:Scope AS isScope, score
-		ORDER BY score DESC, e.name ASC LIMIT $limit`,
-		map[string]any{"candidateLimit": candidateLimit, "queryVec": queryVec, "threshold": threshold, "limit": limit},
-		neo4j.EagerResultTransformer, neo4j.ExecuteQueryWithDatabase(s.db), neo4j.ExecuteQueryWithReadersRouting(),
-		neo4j.ExecuteQueryWithTransactionConfig(neo4j.WithTxTimeout(txTimeout)))
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Entity, 0, len(res.Records))
-	for _, rec := range res.Records {
-		e, err := toEntity(rec.AsMap(), true)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, e)
-	}
-	return out, nil
 }

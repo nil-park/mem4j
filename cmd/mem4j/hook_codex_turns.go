@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/nil-park/mem4j/internal/claudecli"
+	"github.com/nil-park/mem4j/internal/query"
 )
 
 const (
@@ -15,7 +15,7 @@ const (
 	nonUserPromptReasonSystem   = "non_user_prompt"
 )
 
-func extractCodexPromptTurns(path, currentPrompt string) ([]claudecli.QueryTurn, int, string, error) {
+func extractCodexPromptTurns(path, currentPrompt string) ([]query.Turn, int, string, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, 0, "", nil
 	}
@@ -26,7 +26,7 @@ func extractCodexPromptTurns(path, currentPrompt string) ([]claudecli.QueryTurn,
 	defer f.Close()
 
 	const ringCap = recentTurnCount + 1
-	turns := make([]claudecli.QueryTurn, 0, ringCap)
+	turns := make([]query.Turn, 0, ringCap)
 	var tracker codexPromptTracker
 	var parentID, lastPrompt string
 	var promptCount int
@@ -40,7 +40,7 @@ func extractCodexPromptTurns(path, currentPrompt string) ([]claudecli.QueryTurn,
 			if prompt, ok := tracker.observe(&raw); ok {
 				promptCount++
 				lastPrompt = strings.TrimSpace(prompt.Text)
-				turn := claudecli.QueryTurn{User: truncateHeadRunes(lastPrompt, maxTurnUserRunes)}
+				turn := query.Turn{User: truncateHeadRunes(lastPrompt, maxTurnUserRunes)}
 				if len(turns) == ringCap {
 					copy(turns, turns[1:])
 					turns[ringCap-1] = turn

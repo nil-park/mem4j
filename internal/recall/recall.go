@@ -1,64 +1,65 @@
-package main
+// Package recall selects the memories that are useful for one prompt.
+package recall
 
 import (
 	"context"
 	"sync"
 	"time"
 
-	"github.com/nil-park/mem4j/internal/claudecli"
+	"github.com/nil-park/mem4j/internal/graph"
+	"github.com/nil-park/mem4j/internal/query"
+	"github.com/nil-park/mem4j/internal/siwc"
 )
 
-type promptRecallInput struct {
+const lookupTimeout = 10 * time.Second
+
+type Input struct {
 	Prompt          string
-	RecentTurns     []claudecli.QueryTurn
+	RecentTurns     []query.Turn
 	WorkingDir      string
 	ActiveScopes    []string
 	DefaultEntities []string
 	KnownEntities   []string
 	InjectedKeys    []string
-	QueryBackend    string
 	Threshold       float64
 	Limit           int
 }
 
-type promptRecallDeps struct {
-	queryBackend     string
-	queryModel       string
-	queryFn          func(ctx context.Context, in claudecli.QueryInput) (claudecli.QueryResult, claudecli.CallMetrics, func(), error)
-	embedFn          func(ctx context.Context, text string) ([]float64, error)
-	decideFn         func(ctx context.Context, input string, candidates []decisionCandidate) (decisionResult, error)
-	listEntities     func(ctx context.Context) ([]Entity, error)
-	listStatements   func(ctx context.Context, entity string) ([]Statement, error)
-	listEvents       func(ctx context.Context, entity string) ([]Event, error)
-	recallReminders  func(ctx context.Context, scopes []string, vec []float64, threshold float64, limit int) ([]Reminder, error)
-	recallStatements func(ctx context.Context, entities []string, vec []float64, threshold float64, limit int) ([]Statement, error)
-	recallEvents     func(ctx context.Context, entities []string, vec []float64, threshold float64, limit int) ([]Event, error)
-	scoreByKeys      func(ctx context.Context, stmtKeys, eventKeys []string, queryVecs [][]float64) (map[string]float64, error)
+type Deps struct {
+	Query            func(ctx context.Context, in query.Input) (query.Result, siwc.ResponsesUsage, error)
+	Embed            func(ctx context.Context, text string) ([]float64, error)
+	Decide           func(ctx context.Context, input string, candidates []DecisionCandidate) (DecisionResult, error)
+	ListEntities     func(ctx context.Context) ([]graph.Entity, error)
+	ListStatements   func(ctx context.Context, entity string) ([]graph.Statement, error)
+	ListEvents       func(ctx context.Context, entity string) ([]graph.Event, error)
+	RecallReminders  func(ctx context.Context, scopes []string, vec []float64, threshold float64, limit int) ([]graph.Reminder, error)
+	RecallStatements func(ctx context.Context, entities []string, vec []float64, threshold float64, limit int) ([]graph.Statement, error)
+	RecallEvents     func(ctx context.Context, entities []string, vec []float64, threshold float64, limit int) ([]graph.Event, error)
+	ScoreByKeys      func(ctx context.Context, stmtKeys, eventKeys []string, queryVecs [][]float64) (map[string]float64, error)
 }
 
-type promptRecallOutput struct {
-	Reminders          []Reminder
-	Statements         []Statement
-	Events             []Event
+type Output struct {
+	Reminders          []graph.Reminder
+	Statements         []graph.Statement
+	Events             []graph.Event
 	KnownEntities      []string
 	MissingEntities    []string
-	MatchedReminders   []Reminder
-	MatchedStatements  []Statement
-	MatchedEvents      []Event
+	MatchedReminders   []graph.Reminder
+	MatchedStatements  []graph.Statement
+	MatchedEvents      []graph.Event
 	DroppedKeys        []string
 	RawSearchFailed    bool
 	QueryMs            int64
-	QueryBackend       string
 	QueryModel         string
-	QueryTokens        *hookTokenUsage
-	QueryCostUSD       float64
+	QueryTokens        *TokenUsage
 	QueryEntities      []string
 	QueryTerms         []string
-	QueryErr           error
+	QueryError         string
+	SignIn             SignInState
 	RecallMs           int64
 	DecisionMs         int64
 	DecisionModel      string
-	DecisionTokens     *hookTokenUsage
+	DecisionTokens     *TokenUsage
 	DecisionCostUSD    float64
 	DecisionCandidates []string
 	DecisionScores     map[string]float64
@@ -66,59 +67,26 @@ type promptRecallOutput struct {
 	DecisionDropped    []string
 	DecisionFallback   bool
 	DecisionError      string
-	Errors             []error
+	Errors             []string
 }
 
-func defaultPromptRecallDeps(s *store, emb *vertexEmbedder, action, queryBackend string) promptRecallDeps {
-	deps := promptRecallDeps{
-		queryBackend: queryBackendCLI,
-		queryModel:   claudecli.QueryModel,
-		queryFn:      claudecli.RunQuery,
-		embedFn: func(ctx context.Context, text string) ([]float64, error) {
-			return emb.Embed(ctx, text, taskTypeQuery)
-		},
-		decideFn:         emb.Decide,
-		listEntities:     s.listEntities,
-		listStatements:   s.listStatements,
-		listEvents:       s.listEvents,
-		recallReminders:  s.recallReminders,
-		recallStatements: s.recallStatements,
-		recallEvents:     s.recallEvents,
-		scoreByKeys:      s.scoreByKeys,
-	}
-	if queryBackend == queryBackendSIWC {
-		deps.queryBackend = queryBackendSIWC
-		deps.queryModel = claudecli.CodexQueryModel
-		deps.queryFn = claudecli.RunSIWCQuery
-		return deps
-	}
-	switch action {
-	case "codex-user-prompt":
-		deps.queryModel = claudecli.CodexQueryModel
-		deps.queryFn = claudecli.RunCodexQuery
-	case "agy-pre-invocation":
-		deps.queryModel = claudecli.AgyQueryModel
-		deps.queryFn = claudecli.RunAgyQuery
-	}
-	return deps
-}
-
-func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecallDeps) promptRecallOutput {
-	var out promptRecallOutput
+// Run reports partial failures in the output, so callers can still use what was found.
+func Run(ctx context.Context, in Input, deps Deps) Output {
+	var out Output
 	var errMu sync.Mutex
 	addErr := func(err error) {
 		if err == nil {
 			return
 		}
 		errMu.Lock()
-		out.Errors = append(out.Errors, err)
+		out.Errors = append(out.Errors, err.Error())
 		errMu.Unlock()
 	}
 
 	var (
-		rawR          []Reminder
-		rawS          []Statement
-		rawE          []Event
+		rawR          []graph.Reminder
+		rawS          []graph.Statement
+		rawE          []graph.Event
 		rawVec        []float64
 		rawErr        error
 		freshNames    []string
@@ -126,25 +94,19 @@ func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecal
 		freshKnown    map[string]struct{}
 		entitiesOK    bool
 		entitiesErr   error
-		rawQuery      claudecli.QueryResult
+		rawQuery      query.Result
 		queryRan      bool
-		queryCleanup  = func() {}
 		rawWG         sync.WaitGroup
 		entitiesWG    sync.WaitGroup
 		queryWG       sync.WaitGroup
 		entitiesReady = make(chan struct{})
 	)
-	defer func() {
-		queryWG.Wait()
-		queryCleanup()
-	}()
-
 	rawWG.Add(1)
 	go func() {
 		defer rawWG.Done()
-		qCtx, cancel := context.WithTimeout(ctx, hookTimeout)
+		qCtx, cancel := context.WithTimeout(ctx, lookupTimeout)
 		defer cancel()
-		vec, err := deps.embedFn(qCtx, in.Prompt)
+		vec, err := deps.Embed(qCtx, in.Prompt)
 		if err != nil {
 			rawErr = err
 			return
@@ -165,7 +127,7 @@ func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecal
 			go func() {
 				defer wg.Done()
 				var e error
-				rawR, e = deps.recallReminders(qCtx, in.ActiveScopes, vec, in.Threshold, in.Limit)
+				rawR, e = deps.RecallReminders(qCtx, in.ActiveScopes, vec, in.Threshold, in.Limit)
 				recErr(e)
 			}()
 		}
@@ -173,13 +135,13 @@ func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecal
 		go func() {
 			defer wg.Done()
 			var e error
-			rawS, e = deps.recallStatements(qCtx, nil, vec, in.Threshold, in.Limit)
+			rawS, e = deps.RecallStatements(qCtx, nil, vec, in.Threshold, in.Limit)
 			recErr(e)
 		}()
 		go func() {
 			defer wg.Done()
 			var e error
-			rawE, e = deps.recallEvents(qCtx, nil, vec, in.Threshold, in.Limit)
+			rawE, e = deps.RecallEvents(qCtx, nil, vec, in.Threshold, in.Limit)
 			recErr(e)
 		}()
 		wg.Wait()
@@ -195,22 +157,22 @@ func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecal
 	go func() {
 		defer entitiesWG.Done()
 		defer close(entitiesReady)
-		listCtx, listCancel := context.WithTimeout(ctx, hookTimeout)
-		allEntities, err := deps.listEntities(listCtx)
+		listCtx, listCancel := context.WithTimeout(ctx, lookupTimeout)
+		allEntities, err := deps.ListEntities(listCtx)
 		listCancel()
 		if err != nil {
 			entitiesErr = err
 			addErr(err)
 			return
 		}
-		entCtx := buildSessionEntityContext(sessionEntityState{enabled: true, defaults: in.DefaultEntities}, allEntities)
-		freshNames = entCtx.allNames
+		entCtx := ResolveEntities(EntityState{Enabled: true, Defaults: in.DefaultEntities}, allEntities)
+		freshNames = entCtx.AllNames
 		if freshNames == nil {
 			freshNames = []string{}
 		}
-		freshDefs = entCtx.defaults
+		freshDefs = entCtx.Defaults
 		out.KnownEntities = freshNames
-		out.MissingEntities = entCtx.missing
+		out.MissingEntities = entCtx.Missing
 		freshKnown = make(map[string]struct{}, len(freshNames))
 		for _, name := range freshNames {
 			freshKnown[name] = struct{}{}
@@ -223,7 +185,7 @@ func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecal
 		defer queryWG.Done()
 		var promptEntities, promptDefs []string
 		if len(in.KnownEntities) > 0 {
-			promptEntities = mergeEntitySlices(in.KnownEntities, nil)
+			promptEntities = MergeEntityNames(in.KnownEntities, nil)
 			known := make(map[string]struct{}, len(promptEntities))
 			for _, name := range promptEntities {
 				known[name] = struct{}{}
@@ -232,7 +194,7 @@ func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecal
 		} else {
 			<-entitiesReady
 			if !entitiesOK {
-				out.QueryErr = entitiesErr
+				out.QueryError = entitiesErr.Error()
 				return
 			}
 			promptEntities = freshNames
@@ -240,7 +202,7 @@ func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecal
 		}
 
 		queryStart := time.Now()
-		res, metrics, cleanup, qErr := deps.queryFn(ctx, claudecli.QueryInput{
+		res, usage, qErr := deps.Query(ctx, query.Input{
 			Entities:        promptEntities,
 			DefaultEntities: promptDefs,
 			ActiveScopes:    in.ActiveScopes,
@@ -248,22 +210,16 @@ func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecal
 			Turns:           in.RecentTurns,
 			Prompt:          in.Prompt,
 		})
-		queryCleanup = cleanup
 		out.QueryMs = time.Since(queryStart).Milliseconds()
-		out.QueryBackend = deps.queryBackend
-		out.QueryModel = deps.queryModel
-		out.QueryTokens = tokenUsageFromCLI(metrics.Tokens)
-		out.QueryCostUSD = metrics.CostUSD
-		if out.QueryModel == claudecli.CodexQueryModel || out.QueryModel == claudecli.AgyQueryModel {
-			if tokens := hookTokensToView(out.QueryTokens); tokens != nil {
-				out.QueryCostUSD, _ = estimateCostUSD(out.QueryModel, *tokens, false)
-			}
-		}
+		out.QueryModel = query.SIWCModel
+		out.QueryTokens = queryTokenUsage(usage)
 		if qErr != nil {
-			out.QueryErr = qErr
+			out.QueryError = qErr.Error()
+			out.SignIn = SignInStateOf(qErr)
 			addErr(qErr)
 			return
 		}
+		out.SignIn = SignedIn
 		rawQuery = res
 		queryRan = true
 	}()
@@ -277,7 +233,7 @@ func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecal
 	}
 
 	var (
-		queryRes  claudecli.QueryResult
+		queryRes  query.Result
 		queryOK   bool
 		validDefs []string
 		haveDefs  bool
@@ -296,7 +252,7 @@ func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecal
 		// Fall back to the cached entity list when refreshing the list fails.
 		cachedKnown := make(map[string]struct{}, len(in.KnownEntities))
 		for _, rawName := range in.KnownEntities {
-			if name := mergeEntitySlices([]string{rawName}, nil); len(name) > 0 {
+			if name := MergeEntityNames([]string{rawName}, nil); len(name) > 0 {
 				cachedKnown[name[0]] = struct{}{}
 			}
 		}
@@ -322,7 +278,7 @@ func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecal
 
 	var targetEntities []string
 	if haveDefs {
-		targetEntities = mergeEntitySlices(validDefs, queryRes.Entities)
+		targetEntities = MergeEntityNames(validDefs, queryRes.Entities)
 	}
 
 	lookupStart := time.Now()
@@ -332,14 +288,14 @@ func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecal
 		addErr(err)
 	}
 
-	var mergedS []Statement
-	var mergedE []Event
+	var mergedS []graph.Statement
+	var mergedE []graph.Event
 	if emptyQuery {
 		mergedS = extraS
 		mergedE = extraE
 	} else {
-		mergedS = append(append([]Statement(nil), rawS...), extraS...)
-		mergedE = append(append([]Event(nil), rawE...), extraE...)
+		mergedS = append(append([]graph.Statement(nil), rawS...), extraS...)
+		mergedE = append(append([]graph.Event(nil), rawE...), extraE...)
 	}
 	out.MatchedStatements = dedupStatementsByScore(mergedS)
 	out.MatchedEvents = dedupEventsByScore(mergedE)
@@ -351,7 +307,7 @@ func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecal
 		if len(scoreVecs) == 0 && len(rawVec) > 0 {
 			scoreVecs = [][]float64{rawVec}
 		}
-		if err := scoreUnscoredCandidates(ctx, candidates, scoreVecs, deps.scoreByKeys); err != nil {
+		if err := scoreUnscoredCandidates(ctx, candidates, scoreVecs, deps.ScoreByKeys); err != nil {
 			addErr(err)
 		}
 	}
@@ -363,14 +319,14 @@ func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecal
 		return out
 	}
 
-	decCandidates := make([]decisionCandidate, len(candidates))
+	decCandidates := make([]DecisionCandidate, len(candidates))
 	candKeys := make([]string, len(candidates))
 	for i, c := range candidates {
 		decCandidates[i] = c.toDecisionCandidate()
 		candKeys[i] = c.typedKey
 	}
 	out.DecisionCandidates = candKeys
-	out.DecisionModel = decisionModel
+	out.DecisionModel = DecisionModel
 
 	if err := ctx.Err(); err != nil {
 		applyDecisionFallbackOnErr(&out, emptyQuery, newRawS, newRawE, candKeys, err)
@@ -379,7 +335,7 @@ func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecal
 
 	decInput := buildDecisionInput(in.WorkingDir, in.RecentTurns, in.Prompt)
 	decStart := time.Now()
-	decRes, decErr := deps.decideFn(ctx, decInput, decCandidates)
+	decRes, decErr := deps.Decide(ctx, decInput, decCandidates)
 	out.DecisionMs = time.Since(decStart).Milliseconds()
 	if decErr != nil {
 		addErr(decErr)
@@ -388,7 +344,7 @@ func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecal
 	}
 
 	if decRes.InputTokens > 0 || decRes.OutputTokens > 0 {
-		out.DecisionTokens = &hookTokenUsage{Input: decRes.InputTokens, Output: decRes.OutputTokens}
+		out.DecisionTokens = &TokenUsage{Input: decRes.InputTokens, Output: decRes.OutputTokens}
 	}
 	out.DecisionCostUSD = decRes.CostUSD
 	out.DecisionScores = decRes.Scores
@@ -409,7 +365,7 @@ func runPromptRecall(ctx context.Context, in promptRecallInput, deps promptRecal
 	return out
 }
 
-func applyDecisionFallbackOnErr(out *promptRecallOutput, emptyQuery bool, newRawS []Statement, newRawE []Event, candKeys []string, err error) {
+func applyDecisionFallbackOnErr(out *Output, emptyQuery bool, newRawS []graph.Statement, newRawE []graph.Event, candKeys []string, err error) {
 	if emptyQuery {
 		out.DecisionFallback = true
 		out.DecisionError = err.Error()
@@ -419,7 +375,7 @@ func applyDecisionFallbackOnErr(out *promptRecallOutput, emptyQuery bool, newRaw
 	applyDecisionFallback(out, newRawS, newRawE, candKeys, err)
 }
 
-func applyDecisionFallback(out *promptRecallOutput, newRawS []Statement, newRawE []Event, candKeys []string, err error) {
+func applyDecisionFallback(out *Output, newRawS []graph.Statement, newRawE []graph.Event, candKeys []string, err error) {
 	out.DecisionFallback = true
 	out.DecisionError = err.Error()
 	fbS, fbE, fbKeys := topRawFallbackItems(newRawS, newRawE, decisionFallbackLimit)
@@ -427,32 +383,4 @@ func applyDecisionFallback(out *promptRecallOutput, newRawS []Statement, newRawE
 	out.Events = fbE
 	out.DecisionKept = fbKeys
 	out.DecisionDropped = excludeKeys(candKeys, fbKeys)
-}
-
-func applyPromptRecallLog(entry *hookLogEntry, out promptRecallOutput) {
-	recordPromptMatches(entry, out.MatchedReminders, out.MatchedStatements, out.MatchedEvents)
-	entry.DroppedKeys = appendUniqueStrings(entry.DroppedKeys, out.DroppedKeys)
-	entry.QueryMs = out.QueryMs
-	entry.QueryBackend = out.QueryBackend
-	entry.QueryModel = out.QueryModel
-	entry.QueryTokens = out.QueryTokens
-	entry.QueryCostUSD = out.QueryCostUSD
-	entry.QueryEntities = out.QueryEntities
-	entry.QueryTerms = out.QueryTerms
-	if out.QueryErr != nil {
-		entry.QueryError = out.QueryErr.Error()
-	} else {
-		entry.QueryError = ""
-	}
-	entry.RecallMs = out.RecallMs
-	entry.DecisionMs = out.DecisionMs
-	entry.DecisionModel = out.DecisionModel
-	entry.DecisionTokens = out.DecisionTokens
-	entry.DecisionCostUSD = out.DecisionCostUSD
-	entry.DecisionCandidates = out.DecisionCandidates
-	entry.DecisionScores = out.DecisionScores
-	entry.DecisionKept = out.DecisionKept
-	entry.DecisionDropped = out.DecisionDropped
-	entry.DecisionFallback = out.DecisionFallback
-	entry.DecisionError = out.DecisionError
 }

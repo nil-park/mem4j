@@ -1,0 +1,210 @@
+// Package remote is the protocol between the mem4j CLI and its server.
+// Both sides are built from the same commit, so messages are not versioned.
+package remote
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/nil-park/mem4j/internal/recall"
+	"github.com/nil-park/mem4j/internal/siwc"
+)
+
+const (
+	PromptRecallPath = "/v1/prompt-recall"
+	SignInCheckPath  = "/v1/siwc/check"
+	SIWCStatusPath   = "/v1/siwc/status"
+	SIWCPingPath     = "/v1/siwc/ping"
+	SIWCLogoutPath   = "/v1/siwc/logout"
+	LoginBeginPath   = "/v1/siwc/login/begin"
+	LoginClientPath  = "/v1/siwc/login/client"
+	LoginFinishPath  = "/v1/siwc/login/finish"
+
+	MaxRequestBytes  = 4 << 20
+	maxResponseBytes = 16 << 20
+)
+
+// ErrSetup marks problems that the user has to fix in the local settings.
+var ErrSetup = errors.New("mem4j server is not set up")
+
+type RecallRequest struct {
+	recall.Input
+	// TimeoutMs is the time the caller can still wait.
+	TimeoutMs int64
+}
+
+type SignInCheck struct {
+	State recall.SignInState
+	Error string
+}
+
+type SaveClientIDRequest struct {
+	ClientID string
+}
+
+type PingResponse struct {
+	Model           string
+	Elapsed         time.Duration
+	Refreshed       bool
+	RefreshDuration time.Duration
+}
+
+type LogoutResponse struct {
+	AlreadySignedOut    bool
+	RevocationConfirmed bool
+	RevocationSkipped   bool
+	RevocationError     string
+}
+
+// Failure is the body of every error response behind the API key check.
+type Failure struct {
+	Error  string
+	SignIn recall.SignInState
+}
+
+type Client struct {
+	baseURL string
+	apiKey  string
+	http    *http.Client
+}
+
+func DefaultAPIKeyPath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve home directory: %w", err)
+	}
+	return filepath.Join(home, ".config", "mem4j", ".secrets", "api-key.txt"), nil
+}
+
+func NewClient(serverURL, apiKeyPath string) (*Client, error) {
+	if strings.TrimSpace(serverURL) == "" {
+		return nil, fmt.Errorf("%w: default.serverUrl is missing in config.json", ErrSetup)
+	}
+	u, err := url.Parse(strings.TrimSpace(serverURL))
+	if err != nil || u.Host == "" || (u.Scheme != "https" && (u.Scheme != "http" || u.Hostname() != "127.0.0.1")) {
+		return nil, fmt.Errorf("%w: default.serverUrl must be an https address", ErrSetup)
+	}
+	raw, err := os.ReadFile(apiKeyPath)
+	if err != nil {
+		return nil, fmt.Errorf("%w: read API key: %w", ErrSetup, err)
+	}
+	key := strings.TrimSpace(string(raw))
+	if key == "" {
+		return nil, fmt.Errorf("%w: API key file %s is empty", ErrSetup, apiKeyPath)
+	}
+	return &Client{
+		baseURL: strings.TrimRight(u.String(), "/"),
+		apiKey:  key,
+		http: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}},
+	}, nil
+}
+
+func (c *Client) PromptRecall(ctx context.Context, in recall.Input) (recall.Output, error) {
+	req := RecallRequest{Input: in}
+	if deadline, ok := ctx.Deadline(); ok {
+		req.TimeoutMs = time.Until(deadline).Milliseconds()
+	}
+	var out recall.Output
+	err := c.post(ctx, PromptRecallPath, req, &out)
+	return out, err
+}
+
+func (c *Client) CheckSignIn(ctx context.Context) (SignInCheck, error) {
+	var out SignInCheck
+	err := c.post(ctx, SignInCheckPath, nil, &out)
+	return out, err
+}
+
+func (c *Client) SIWCStatus(ctx context.Context) (siwc.Status, error) {
+	var out siwc.Status
+	err := c.post(ctx, SIWCStatusPath, nil, &out)
+	return out, err
+}
+
+func (c *Client) SIWCPing(ctx context.Context) (PingResponse, error) {
+	var out PingResponse
+	err := c.post(ctx, SIWCPingPath, nil, &out)
+	return out, err
+}
+
+func (c *Client) SIWCLogout(ctx context.Context) (LogoutResponse, error) {
+	var out LogoutResponse
+	err := c.post(ctx, SIWCLogoutPath, nil, &out)
+	return out, err
+}
+
+func (c *Client) BeginLogin(ctx context.Context) (siwc.Registration, error) {
+	var out siwc.Registration
+	err := c.post(ctx, LoginBeginPath, nil, &out)
+	return out, err
+}
+
+func (c *Client) SaveClientID(ctx context.Context, clientID string) error {
+	return c.post(ctx, LoginClientPath, SaveClientIDRequest{ClientID: clientID}, nil)
+}
+
+func (c *Client) FinishLogin(ctx context.Context, login siwc.LoginResult) (siwc.Status, error) {
+	var out siwc.Status
+	err := c.post(ctx, LoginFinishPath, login, &out)
+	return out, err
+}
+
+func (c *Client) post(ctx context.Context, path string, in, out any) error {
+	if in == nil {
+		in = struct{}{}
+	}
+	payload, err := json.Marshal(in)
+	if err != nil {
+		return fmt.Errorf("encode mem4j server request: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(payload))
+	if err != nil {
+		return fmt.Errorf("build mem4j server request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("call mem4j server: %w", err)
+	}
+	defer resp.Body.Close()
+
+	// The server can keep the request open after the body to finish saving
+	// tokens, so read one JSON value instead of waiting for the end.
+	dec := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes))
+	switch resp.StatusCode {
+	case http.StatusOK:
+		if out == nil {
+			return nil
+		}
+		if err := dec.Decode(out); err != nil {
+			return fmt.Errorf("decode mem4j server response: %w", err)
+		}
+		return nil
+	case http.StatusUnauthorized:
+		return fmt.Errorf("%w: the server rejected the API key", ErrSetup)
+	}
+	var failure Failure
+	if dec.Decode(&failure) != nil || failure.Error == "" {
+		return fmt.Errorf("mem4j server returned HTTP %d", resp.StatusCode)
+	}
+	switch failure.SignIn {
+	case recall.SignedOut:
+		return siwc.ErrSignedOut
+	case recall.PlanUsageDisabled:
+		return siwc.ErrPlanUsageDisabled
+	}
+	return fmt.Errorf("mem4j server: %s", failure.Error)
+}

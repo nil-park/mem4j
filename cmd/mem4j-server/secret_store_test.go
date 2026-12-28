@@ -92,25 +92,23 @@ func encodeSignIn(t *testing.T, creds siwc.Credentials) string {
 	return string(raw)
 }
 
-func TestSecretStorePicksUpSignInUploadedWhileSignedOut(t *testing.T) {
+func TestSecretStoreReadsTheSecretOnce(t *testing.T) {
 	f := &fakeSecretManager{}
 	s := newTestSecretStore(t, f)
 	if creds, exists, err := s.Load(t.Context()); err != nil || exists || creds.HasTokens() {
 		t.Fatalf("empty secret: creds = %+v, exists = %v, err = %v", creds, exists, err)
 	}
-	f.versions = []string{encodeSignIn(t, signIn("r1"))}
+	f = &fakeSecretManager{versions: []string{encodeSignIn(t, signIn("r1"))}}
+	s = newTestSecretStore(t, f)
 	for range 2 {
 		creds, exists, err := s.Load(t.Context())
-		if err != nil || !exists || creds.RefreshToken != "r1" {
-			t.Fatalf("uploaded secret: creds = %+v, exists = %v, err = %v", creds, exists, err)
+		if err != nil || !exists || creds.RefreshToken != "r1" || !creds.HasScope(siwc.PlanUsageScope) {
+			t.Fatalf("creds = %+v, exists = %v, err = %v", creds, exists, err)
 		}
 		creds.Scopes[0] = "changed by the caller"
 	}
-	if f.accesses != 2 {
-		t.Errorf("accesses = %d, want 2 because a signed-in state stays in memory", f.accesses)
-	}
-	if creds, _, _ := s.Load(t.Context()); !creds.HasScope(siwc.PlanUsageScope) {
-		t.Error("caller changed the stored scopes")
+	if f.accesses != 1 {
+		t.Errorf("accesses = %d, want 1", f.accesses)
 	}
 }
 
@@ -139,7 +137,7 @@ func TestSecretStoreSavesAgainAfterFailure(t *testing.T) {
 	if _, _, err := s.Load(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Save(t.Context(), signIn("r2")); err != nil {
+	if err := s.Replace(t.Context(), signIn("r2")); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.versions) != 1 || len(f.destroyed) != 0 {
@@ -158,22 +156,31 @@ func TestSecretStoreSavesAgainAfterFailure(t *testing.T) {
 	}
 }
 
-func TestSecretStoreSignedOutStateKeepsUploadedSignIn(t *testing.T) {
-	f := &fakeSecretManager{versions: []string{encodeSignIn(t, signIn("r1"))}}
+func TestSecretStoreFailedSaveKeepsThePreviousState(t *testing.T) {
+	f := &fakeSecretManager{versions: []string{encodeSignIn(t, signIn("r1"))}, failAdds: saveAttempts}
 	s := newTestSecretStore(t, f)
 	if _, _, err := s.Load(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Save(t.Context(), siwc.Credentials{ClientID: "c"}); err != nil {
+	if err := s.Save(t.Context(), signIn("r2")); err == nil {
+		t.Fatal("Save reported success")
+	}
+	if creds, _, err := s.Load(t.Context()); err != nil || creds.RefreshToken != "r1" || len(f.versions) != 1 {
+		t.Errorf("creds = %+v, err = %v, versions = %q", creds, err, f.versions)
+	}
+}
+
+func TestSecretStoreReportsUnsavedSignOutAndDropsTokens(t *testing.T) {
+	f := &fakeSecretManager{versions: []string{encodeSignIn(t, signIn("r1"))}, failAdds: saveAttempts}
+	s := newTestSecretStore(t, f)
+	if _, _, err := s.Load(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if creds, exists, err := s.Load(t.Context()); err != nil || exists || creds.HasTokens() {
-		t.Fatalf("creds = %+v, exists = %v, err = %v; want the rejected version ignored", creds, exists, err)
+	if err := s.Replace(t.Context(), siwc.Credentials{ClientID: "c"}); err == nil {
+		t.Error("Replace hid the failure")
 	}
-	f.versions = append(f.versions, encodeSignIn(t, signIn("uploaded")))
-	creds, exists, err := s.Load(t.Context())
-	if err != nil || !exists || creds.RefreshToken != "uploaded" || len(f.versions) != 2 {
-		t.Errorf("creds = %+v, exists = %v, err = %v, versions = %q; want the uploaded sign-in", creds, exists, err, f.versions)
+	if creds, _, err := s.Load(t.Context()); err != nil || creds.HasTokens() || creds.ClientID != "c" {
+		t.Errorf("creds = %+v, err = %v; want no tokens", creds, err)
 	}
 }
 
@@ -220,13 +227,4 @@ func TestSecretStoreLockStopsWaitingWhenCanceled(t *testing.T) {
 		t.Fatalf("lock after unlock: %v", err)
 	}
 	unlock()
-}
-
-func TestSIWCQueryReportsSignedOut(t *testing.T) {
-	var embedded []string
-	srv := newTestServer(&fakeGraph{}, &embedded)
-	srv.siwc = siwc.NewClientWithStore(newTestSecretStore(t, &fakeSecretManager{}))
-	if rec := post(srv, "/v1/siwc-query", "Bearer test-key", `{"prompt":"p"}`); rec.Code != http.StatusConflict {
-		t.Errorf("status = %d, want 409", rec.Code)
-	}
 }

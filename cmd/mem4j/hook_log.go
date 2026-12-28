@@ -68,7 +68,6 @@ type hookLogEntry struct {
 	MatchedKeys        []string               `json:"matchedKeys,omitempty"`
 	DroppedKeys        []string               `json:"droppedKeys,omitempty"`
 	QueryMs            int64                  `json:"queryMs,omitempty"`
-	QueryBackend       string                 `json:"queryBackend,omitempty"`
 	QueryModel         string                 `json:"queryModel,omitempty"`
 	QueryTokens        *hookTokenUsage        `json:"queryTokens,omitempty"`
 	QueryCostUSD       float64                `json:"queryCostUsd,omitempty"`

@@ -4,30 +4,11 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
-
-func TestFilterOutInjected(t *testing.T) {
-	r, s, e, added, dropped := filterOutInjected(
-		[]string{"reminder:r1", "statement:s1"},
-		[]Reminder{{Key: "r1"}, {Key: "r2"}},
-		[]Statement{{Key: "s1"}, {Key: "s2"}},
-		[]Event{{Key: "e1"}},
-	)
-	if len(r) != 1 || r[0].Key != "r2" || len(s) != 1 || s[0].Key != "s2" || len(e) != 1 || e[0].Key != "e1" {
-		t.Fatalf("unexpected filtered items: r=%v s=%v e=%v", r, s, e)
-	}
-	if !slices.Equal(added, []string{"reminder:r2", "statement:s2", "event:e1"}) {
-		t.Fatalf("added = %v", added)
-	}
-	if !slices.Equal(dropped, []string{"reminder:r1", "statement:s1"}) {
-		t.Fatalf("dropped = %v", dropped)
-	}
-}
 
 func TestSessionStartCompactResetsInjectedKeysAndSavesModel(t *testing.T) {
 	for _, action := range []string{"claude-session-start", "codex-session-start"} {

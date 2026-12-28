@@ -8,7 +8,11 @@ import (
 	"strings"
 )
 
-const Effort = "low"
+const (
+	Effort      = "low"
+	MaxEntities = 3
+	MaxTerms    = 4
+)
 
 //go:embed prompts/query.md
 var SystemPrompt string

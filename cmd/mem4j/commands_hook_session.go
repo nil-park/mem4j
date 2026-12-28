@@ -6,17 +6,20 @@ import (
 	"fmt"
 	"io"
 	"time"
+
+	"github.com/nil-park/mem4j/internal/recall"
+	"github.com/nil-park/mem4j/internal/remote"
 )
 
 type sessionStartDeps struct {
-	openStore func(ctx context.Context, credPath string) (*store, func(), error)
-	checkSIWC func(ctx context.Context) error
+	openStore   func(ctx context.Context, credPath string) (*store, func(), error)
+	checkSignIn func(ctx context.Context, serverURL string) (remote.SignInCheck, error)
 }
 
 func defaultSessionStartDeps() sessionStartDeps {
 	return sessionStartDeps{
-		openStore: openStore,
-		checkSIWC: defaultCheckSIWC,
+		openStore:   openStore,
+		checkSignIn: checkSignInOnServer,
 	}
 }
 
@@ -97,8 +100,8 @@ func runSessionStartHookWithDeps(action string, opts hookOptions, stdin io.Reade
 		warning = formatUnregisteredDirWarning(cfg, in.workDirs)
 	}
 
-	shouldCheckSIWC := cfg.queryBackend() == queryBackendSIWC && (isAgy || in.source == "startup" || in.source == "resume")
-	siwcCheck := startSessionSIWCCheck(shouldCheckSIWC, deps.checkSIWC)
+	shouldCheckSIWC := isAgy || in.source == "startup" || in.source == "resume"
+	siwcCheck := startSessionSIWCCheck(shouldCheckSIWC, cfg.ServerURL, deps.checkSignIn)
 	defer siwcCheck.stop()
 
 	statePath, _ := resolveSessionStatePath(isAgy, in.sessionDir, in.sessionID, opts.stateDir)
@@ -157,8 +160,8 @@ func runSessionStartHookWithDeps(action string, opts hookOptions, stdin io.Reade
 		}
 		entry.ActiveScopes = activeScopes
 	}
-	if len(entityState.defaults) > 0 {
-		entry.ActiveEntities = entityState.defaults
+	if len(entityState.Defaults) > 0 {
+		entry.ActiveEntities = entityState.Defaults
 	}
 	if opts.stateDir == "" {
 		pruneStaleStateFiles("", statePath, stateRetention, start)
@@ -210,17 +213,17 @@ func runSessionStartHookWithDeps(action string, opts hookOptions, stdin io.Reade
 func resolveSessionEntities(ctx context.Context, entityState sessionEntityState, listFn func(context.Context) ([]Entity, error)) (sessionEntityContext, []string, error, error) {
 	allEntities, err := listFn(ctx)
 	if err != nil {
-		if entityState.enabled {
+		if entityState.Enabled {
 			return sessionEntityContext{}, nil, err, nil
 		}
 		return sessionEntityContext{}, nil, nil, err
 	}
-	fullCtx := buildSessionEntityContext(entityState, allEntities)
-	names := fullCtx.allNames
+	fullCtx := recall.ResolveEntities(entityState, allEntities)
+	names := fullCtx.AllNames
 	if names == nil {
 		names = []string{}
 	}
-	if entityState.enabled {
+	if entityState.Enabled {
 		return fullCtx, names, nil, nil
 	}
 	return sessionEntityContext{}, names, nil, nil
@@ -250,7 +253,7 @@ func fetchSessionContext(ctx context.Context, s *store, activeScopes, excludedSc
 		return "", nil, nil, nil, fatalErr
 	}
 	merged := Merge(candidates, activeScopes)
-	return formatSessionContext(activeScopes, statePath, merged, allScopes, entityCtx, maxRunes), entityCtx.missing, entityNames, cacheErr, nil
+	return formatSessionContext(activeScopes, statePath, merged, allScopes, entityCtx, maxRunes), entityCtx.Missing, entityNames, cacheErr, nil
 }
 
 func decodeSessionStartInput(action string, stdin io.Reader) (sessionStartInput, error) {

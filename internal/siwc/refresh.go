@@ -90,7 +90,7 @@ func (c *Client) EnsureAccessToken(ctx context.Context) (AccessTokenResult, erro
 		var tokErr *tokenEndpointError
 		if errors.As(err, &tokErr) && tokErr.signedOut {
 			creds.clearTokens()
-			if saveErr := c.store.Save(uncanceled, creds); saveErr != nil {
+			if saveErr := c.store.Replace(uncanceled, creds); saveErr != nil {
 				return AccessTokenResult{}, fmt.Errorf("%w (clear local tokens: %v)", tokErr, saveErr)
 			}
 		}
@@ -111,7 +111,7 @@ func (c *Client) EnsureAccessToken(ctx context.Context) (AccessTokenResult, erro
 	if strings.TrimSpace(tok.Scope) != "" {
 		creds.Scopes = parseScopes(tok.Scope)
 	}
-	if err := c.store.Save(uncanceled, creds); err != nil {
+	if err := c.store.Replace(uncanceled, creds); err != nil {
 		return AccessTokenResult{}, fmt.Errorf("save refreshed siwc credentials: %w", err)
 	}
 	if err := ctx.Err(); err != nil {

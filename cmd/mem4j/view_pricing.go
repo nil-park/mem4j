@@ -4,6 +4,8 @@ import (
 	"math"
 	"slices"
 	"strings"
+
+	"github.com/nil-park/mem4j/internal/recall"
 )
 
 type viewTokens struct {
@@ -57,7 +59,7 @@ var (
 	}
 	priceGemini4Neon     = modelPrice{InputPerM: 3, CacheReadPerM: 0.15, OutputPerM: 15}
 	priceGeminiHelium    = modelPrice{InputPerM: 1.50, CacheReadPerM: 0.075, OutputPerM: 7.50}
-	priceGeminiDecision2 = modelPrice{InputPerM: decisionInputPerM}
+	priceGeminiDecision2 = modelPrice{InputPerM: recall.DecisionInputPerM}
 )
 
 // openaiTieredPrices holds the short and long context rates of an OpenAI
@@ -111,7 +113,7 @@ func lookupModelPrice(model string, promptTokens int, forceOver100K bool) (model
 		return priceGemini4Neon, true
 	case m == "gemini-helium" || strings.HasPrefix(m, "gemini-helium-"):
 		return priceGeminiHelium, true
-	case m == decisionModel:
+	case m == recall.DecisionModel:
 		return priceGeminiDecision2, true
 	}
 	if tiers, ok := openaiModelPrices[m]; ok {

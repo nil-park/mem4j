@@ -1,4 +1,4 @@
-package main
+package recall
 
 import (
 	"context"
@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nil-park/mem4j/internal/claudecli"
+	"github.com/nil-park/mem4j/internal/query"
 )
 
 func TestBuildDecisionQuestionsSanitizesKeysAndIncludesFields(t *testing.T) {
 	longKey := "statement:" + strings.Repeat("가a", 40)
-	questions, idToKey := buildDecisionQuestions([]decisionCandidate{
+	questions, idToKey := buildDecisionQuestions([]DecisionCandidate{
 		{
 			TypedKey:   longKey,
 			Title:      "Hook timeout rule",
@@ -49,7 +49,7 @@ func TestBuildDecisionQuestionsSanitizesKeysAndIncludesFields(t *testing.T) {
 }
 
 func TestBuildDecisionInputIncludesTurnsDirAndPrompt(t *testing.T) {
-	in := buildDecisionInput("C:/Git/repo-a", []claudecli.QueryTurn{
+	in := buildDecisionInput("C:/Git/repo-a", []query.Turn{
 		{User: "prev user", Assistant: "prev assistant"},
 		{User: "user only"},
 	}, "current prompt")
@@ -82,8 +82,8 @@ func TestVertexDecideSuccessRetryAndErrors(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		v := &vertexEmbedder{decisionEndpoint: srv.URL, client: srv.Client()}
-		res, err := v.Decide(context.Background(), "input", []decisionCandidate{
+		v := &Decider{Endpoint: srv.URL, Client: srv.Client()}
+		res, err := v.Decide(context.Background(), "input", []DecisionCandidate{
 			{TypedKey: "statement:s1", Title: "t1"},
 			{TypedKey: "event:e1", Title: "t2"},
 		})
@@ -113,8 +113,8 @@ func TestVertexDecideSuccessRetryAndErrors(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		v := &vertexEmbedder{decisionEndpoint: srv.URL, client: srv.Client()}
-		res, err := v.Decide(context.Background(), "in", []decisionCandidate{{TypedKey: "statement:s1"}})
+		v := &Decider{Endpoint: srv.URL, Client: srv.Client()}
+		res, err := v.Decide(context.Background(), "in", []DecisionCandidate{{TypedKey: "statement:s1"}})
 		if err != nil || calls.Load() != 2 || res.Scores["statement:s1"] != 0.7 {
 			t.Fatalf("calls=%d res=%+v err=%v", calls.Load(), res, err)
 		}
@@ -129,8 +129,8 @@ func TestVertexDecideSuccessRetryAndErrors(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		v := &vertexEmbedder{decisionEndpoint: srv.URL, client: srv.Client()}
-		if _, err := v.Decide(context.Background(), "in", []decisionCandidate{{TypedKey: "statement:s1"}}); err == nil || calls.Load() != 2 || !strings.Contains(err.Error(), "502") {
+		v := &Decider{Endpoint: srv.URL, Client: srv.Client()}
+		if _, err := v.Decide(context.Background(), "in", []DecisionCandidate{{TypedKey: "statement:s1"}}); err == nil || calls.Load() != 2 || !strings.Contains(err.Error(), "502") {
 			t.Fatalf("expected 502 after 2 attempts, calls=%d err=%v", calls.Load(), err)
 		}
 	})
@@ -144,8 +144,8 @@ func TestVertexDecideSuccessRetryAndErrors(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		v := &vertexEmbedder{decisionEndpoint: srv.URL, client: srv.Client()}
-		if _, err := v.Decide(context.Background(), "in", []decisionCandidate{{TypedKey: "statement:s1"}}); err == nil || calls.Load() != 1 {
+		v := &Decider{Endpoint: srv.URL, Client: srv.Client()}
+		if _, err := v.Decide(context.Background(), "in", []DecisionCandidate{{TypedKey: "statement:s1"}}); err == nil || calls.Load() != 1 {
 			t.Fatalf("expected single attempt on 400, calls=%d err=%v", calls.Load(), err)
 		}
 	})
@@ -158,8 +158,8 @@ func TestVertexDecideSuccessRetryAndErrors(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		v := &vertexEmbedder{decisionEndpoint: srv.URL, client: srv.Client()}
-		if _, err := v.Decide(context.Background(), "in", []decisionCandidate{{TypedKey: "statement:s1"}}); err == nil || calls.Load() != 1 || !strings.Contains(err.Error(), "safety") {
+		v := &Decider{Endpoint: srv.URL, Client: srv.Client()}
+		if _, err := v.Decide(context.Background(), "in", []DecisionCandidate{{TypedKey: "statement:s1"}}); err == nil || calls.Load() != 1 || !strings.Contains(err.Error(), "safety") {
 			t.Fatalf("expected safety block without retry, calls=%d err=%v", calls.Load(), err)
 		}
 	})
@@ -172,8 +172,8 @@ func TestVertexDecideSuccessRetryAndErrors(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		v := &vertexEmbedder{decisionEndpoint: srv.URL, client: srv.Client()}
-		if _, err := v.Decide(context.Background(), "in", []decisionCandidate{{TypedKey: "statement:s1"}}); err == nil || calls.Load() != 1 {
+		v := &Decider{Endpoint: srv.URL, Client: srv.Client()}
+		if _, err := v.Decide(context.Background(), "in", []DecisionCandidate{{TypedKey: "statement:s1"}}); err == nil || calls.Load() != 1 {
 			t.Fatalf("expected empty answers error without retry, calls=%d err=%v", calls.Load(), err)
 		}
 	})

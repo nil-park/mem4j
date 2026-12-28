@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +15,6 @@ import (
 
 const (
 	embeddingDimensions = vertex.Dimensions
-	vertexDecisionsFmt  = "https://aiplatform.googleapis.com/v1beta1/projects/%s/locations/global/decisions"
 	taskTypeDocument    = vertex.TaskTypeDocument
 	taskTypeQuery       = vertex.TaskTypeQuery
 	shortIDAlphabet     = "abcdefghijklmnopqrstuvwxyz234567"
@@ -48,13 +46,7 @@ func generateShortID() (string, error) {
 	return string(out), nil
 }
 
-type vertexEmbedder struct {
-	*vertex.Embedder
-	decisionEndpoint string
-	client           *http.Client
-}
-
-func newVertexEmbedder(ctx context.Context, credPath string) (*vertexEmbedder, error) {
+func newVertexEmbedder(ctx context.Context, credPath string) (*vertex.Embedder, error) {
 	if credPath == "" {
 		var err error
 		credPath, err = defaultGCPCredentialsPath()
@@ -81,9 +73,5 @@ func newVertexEmbedder(ctx context.Context, credPath string) (*vertexEmbedder, e
 	}
 	client := cfg.Client(ctx)
 	client.Timeout = vertex.HTTPTimeout
-	return &vertexEmbedder{
-		Embedder:         vertex.NewEmbedder(client, meta.ProjectID),
-		decisionEndpoint: fmt.Sprintf(vertexDecisionsFmt, meta.ProjectID),
-		client:           client,
-	}, nil
+	return vertex.NewEmbedder(client, meta.ProjectID), nil
 }

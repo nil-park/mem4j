@@ -42,7 +42,7 @@ type agyInjectOutput struct {
 }
 
 func formatSessionContext(activeScopes []string, statePath string, insts []Instruction, allScopes []Scope, entityCtx sessionEntityContext, maxRunes int) string {
-	if len(insts) == 0 && len(allScopes) == 0 && !entityCtx.enabled {
+	if len(insts) == 0 && len(allScopes) == 0 && !entityCtx.Enabled {
 		return ""
 	}
 	full := buildSessionContext(activeScopes, statePath, insts, allScopes, entityCtx, false)

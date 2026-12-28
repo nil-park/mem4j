@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/nil-park/mem4j/internal/claudecli"
 )
 
 func TestHookLogRoutingAndSanitization(t *testing.T) {
@@ -20,8 +18,8 @@ func TestHookLogRoutingAndSanitization(t *testing.T) {
 		Event:         "claude-user-prompt",
 		Turn:          2,
 		Status:        "ok",
-		QueryModel:    claudecli.QueryModel,
-		DecisionModel: decisionModel,
+		QueryModel:    "gpt-6.2-sol",
+		DecisionModel: "gemini-decision-2",
 	})
 	rawID := "../evil/sess:99"
 	appendHookLog(sharedPath, rawID, hookLogEntry{Event: "claude-stop", Turn: 4, Status: "ok"})
@@ -42,7 +40,7 @@ func TestHookLogRoutingAndSanitization(t *testing.T) {
 	if err := json.Unmarshal(bytes.TrimSpace(sessRaw), &entry); err != nil {
 		t.Fatalf("unmarshal session log: %v", err)
 	}
-	if entry.Turn != 2 || entry.QueryModel != "sonnet" || entry.DecisionModel != "gemini-decision-2" {
+	if entry.Turn != 2 || entry.QueryModel != "gpt-6.2-sol" || entry.DecisionModel != "gemini-decision-2" {
 		t.Fatalf("unexpected session log entry: %+v", entry)
 	}
 

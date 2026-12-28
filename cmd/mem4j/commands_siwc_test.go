@@ -2,9 +2,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,90 +11,35 @@ import (
 
 func TestWriteSIWCStatus(t *testing.T) {
 	now := time.Unix(1800000000, 0).UTC()
-	dir := t.TempDir()
-
-	var buf bytes.Buffer
-	missing := filepath.Join(dir, "missing.json")
-	if err := writeSIWCStatus(missing, now, &buf); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(buf.String(), "status: signed out") {
-		t.Fatalf("missing file status = %q", buf.String())
-	}
-
-	writeCreds := func(name string, creds siwc.Credentials) string {
-		t.Helper()
-		p := filepath.Join(dir, name)
-		raw, err := json.Marshal(creds)
-		if err != nil {
-			t.Fatal(err)
+	for name, tc := range map[string]struct {
+		status  siwc.Status
+		want    []string
+		without string
+	}{
+		"signed out": {
+			siwc.Status{Email: "user@example.com", NeedsConsent: true},
+			[]string{"status: signed out", "user@example.com", "needs consent: true"}, "login expires",
+		},
+		// An expired access token is renewed, so only the login expiry matters.
+		"signed in": {
+			siwc.Status{SignedIn: true, Email: "user@example.com", PlanUsage: true, LoginExpiresAt: now.Add(time.Hour), AccessTokenExpiresAt: now.Add(-time.Hour)},
+			[]string{"status: signed in", "user@example.com", "valid, if unused", "auto-renews", "plan usage: enabled"}, "(expired",
+		},
+		"expired": {
+			siwc.Status{SignedIn: true, LoginExpiresAt: now.Add(-time.Hour)},
+			[]string{"expired, if unused", "plan usage: disabled"}, "(valid",
+		},
+	} {
+		var out bytes.Buffer
+		writeSIWCStatus(tc.status, now, &out)
+		for _, want := range tc.want {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("%s: missing %q in:\n%s", name, want, out.String())
+			}
 		}
-		if err := os.WriteFile(p, raw, 0o600); err != nil {
-			t.Fatal(err)
+		if strings.Contains(out.String(), tc.without) {
+			t.Errorf("%s: unexpected %q in:\n%s", name, tc.without, out.String())
 		}
-		return p
-	}
-
-	// An expired access token stays valid as long as the refresh token is within 30 days.
-	buf.Reset()
-	validPath := writeCreds("valid.json", siwc.Credentials{
-		ExtAgentHostID:       "urn:uuid:00000000-0000-4000-8000-000000000001",
-		ClientID:             "oaiapp_1",
-		Email:                "user@example.com",
-		AccessToken:          "secret-at-never-print",
-		RefreshToken:         "secret-rt-never-print",
-		Scopes:               []string{"openid", siwc.PlanUsageScope},
-		AccessTokenExpiresAt: now.Add(-time.Hour),
-		RefreshTokenSavedAt:  now.Add(-24 * time.Hour),
-	})
-	if err := writeSIWCStatus(validPath, now, &buf); err != nil {
-		t.Fatal(err)
-	}
-	out := buf.String()
-	for _, want := range []string{"status: signed in", "user@example.com", "valid, if unused", "auto-renews", "plan usage: enabled"} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("status missing %q:\n%s", want, out)
-		}
-	}
-	if strings.Contains(out, "expired") {
-		t.Fatalf("status must not say expired while refresh token is valid:\n%s", out)
-	}
-	for _, leak := range []string{"secret-at-never-print", "secret-rt-never-print"} {
-		if strings.Contains(out, leak) {
-			t.Fatalf("status leaked %q:\n%s", leak, out)
-		}
-	}
-
-	buf.Reset()
-	expiredPath := writeCreds("expired.json", siwc.Credentials{
-		ExtAgentHostID:       "urn:uuid:00000000-0000-4000-8000-000000000001",
-		ClientID:             "oaiapp_1",
-		Email:                "user@example.com",
-		AccessToken:          "at",
-		RefreshToken:         "rt",
-		Scopes:               []string{"openid"},
-		AccessTokenExpiresAt: now.Add(-31 * 24 * time.Hour),
-		RefreshTokenSavedAt:  now.Add(-31 * 24 * time.Hour),
-	})
-	if err := writeSIWCStatus(expiredPath, now, &buf); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(buf.String(), "expired, if unused") || !strings.Contains(buf.String(), "plan usage: disabled") {
-		t.Fatalf("expired status = %q", buf.String())
-	}
-}
-
-func TestSIWCStatusReadsTheGivenCredentials(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "server.json")
-	if err := os.WriteFile(path, []byte(`{"email":"server@example.com"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	var out bytes.Buffer
-	if err := run([]string{"siwc", "status", "-credentials", path}, strings.NewReader(""), &out, &out); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "server@example.com") {
-		t.Errorf("status = %q, want the account from the given file", out.String())
 	}
 }
 
