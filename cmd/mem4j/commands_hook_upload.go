@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
 	"time"
 
 	"github.com/nil-park/mem4j/internal/conversation"
@@ -18,7 +19,7 @@ import (
 const (
 	// Claude Code can write the last answer after the Stop hook starts.
 	transcriptFlushDelay = 2 * time.Second
-	uploadTimeout        = 50 * time.Second
+	uploadTimeout        = 100 * time.Second // longer than the server allows itself
 )
 
 type uploadJob struct {
@@ -26,6 +27,7 @@ type uploadJob struct {
 	sessionID      string
 	transcriptPath string
 	workDirs       []string
+	turn           int // 0 when the hook does not know it
 	configPath     string
 	logPath        string
 }
@@ -41,7 +43,7 @@ func saveConversationOnServer(ctx context.Context, serverURL string, in remote.S
 }
 
 func (j uploadJob) args() []string {
-	args := []string{"hook", "conversation-upload", "-harness", string(j.harness), "-session", j.sessionID, "-transcript", j.transcriptPath}
+	args := []string{"hook", "conversation-upload", "-harness", string(j.harness), "-session", j.sessionID, "-transcript", j.transcriptPath, "-turn", strconv.Itoa(j.turn)}
 	if j.configPath != "" {
 		args = append(args, "-config", j.configPath)
 	}
@@ -155,6 +157,7 @@ func parseConversationUploadHook(args []string) (parsedCommand, error) {
 	harness := fs.String("harness", "", "claude, codex, or agy")
 	session := fs.String("session", "", "session ID")
 	transcript := fs.String("transcript", "", "transcript file that the harness reported")
+	turn := fs.Int("turn", 0, "turn number for the log")
 	cfgPath := fs.String("config", "", "hook config file (default ~/.config/mem4j/config.json)")
 	logPath := fs.String("log", "", "hook JSONL log file (default ~/.config/mem4j/hook.log)")
 	if err := fs.Parse(args); err != nil {
@@ -162,7 +165,7 @@ func parseConversationUploadHook(args []string) (parsedCommand, error) {
 	}
 	job := uploadJob{
 		harness: conversation.Harness(*harness), sessionID: *session, transcriptPath: *transcript,
-		workDirs: fs.Args(), configPath: *cfgPath, logPath: *logPath,
+		workDirs: fs.Args(), turn: *turn, configPath: *cfgPath, logPath: *logPath,
 	}
 	if !job.harness.Valid() || job.sessionID == "" || job.transcriptPath == "" {
 		return parsedCommand{}, errors.New("usage: mem4j hook conversation-upload -harness <claude|codex|agy> -session <id> -transcript <file> [-- <work directory>...]")
@@ -178,7 +181,7 @@ func parseConversationUploadHook(args []string) (parsedCommand, error) {
 
 func runConversationUpload(job uploadJob, stderr io.Writer, save saveConversationFunc) {
 	start := time.Now()
-	entry := hookLogEntry{Event: "conversation-upload", Status: "ok"}
+	entry := hookLogEntry{Event: "conversation-upload", Turn: job.turn, Status: "ok"}
 	defer func() {
 		entry.DurationMs = time.Since(start).Milliseconds()
 		appendHookLog(job.logPath, job.sessionID, entry)

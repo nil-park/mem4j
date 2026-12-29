@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net/http"
 	"regexp"
@@ -10,9 +11,12 @@ import (
 	"github.com/nil-park/mem4j/internal/remote"
 )
 
-// conversationReadTimeout replaces the server's shorter one, because a large
-// conversation can arrive over a slow connection.
-const conversationReadTimeout = 40 * time.Second
+// A large conversation can arrive over a slow connection, so this handler gives
+// receiving and saving a time limit each instead of the server's shorter ones.
+const (
+	conversationReadTimeout = 40 * time.Second
+	conversationSaveTimeout = 45 * time.Second
+)
 
 var (
 	sessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,80}$`)
@@ -20,10 +24,11 @@ var (
 )
 
 func (s *server) handleSaveConversation(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := withTimeout(r)
-	defer cancel()
-	if err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(conversationReadTimeout)); err != nil {
-		s.logger.Warn("extend read deadline failed", "error", err)
+	control := http.NewResponseController(w)
+	readDeadline := time.Now().Add(conversationReadTimeout)
+	writeDeadline := readDeadline.Add(conversationSaveTimeout + 5*time.Second)
+	if err := errors.Join(control.SetReadDeadline(readDeadline), control.SetWriteDeadline(writeDeadline)); err != nil {
+		s.logger.Warn("extend request deadlines failed", "error", err)
 	}
 	var in remote.SaveConversationRequest
 	if !s.decodeRequestWithin(w, r, remote.MaxConversationBytes, &in) {
@@ -34,6 +39,8 @@ func (s *server) handleSaveConversation(w http.ResponseWriter, r *http.Request) 
 		s.writeJSON(w, http.StatusBadRequest, remote.Failure{Error: "conversation request is incomplete"})
 		return
 	}
+	ctx, cancel := context.WithTimeout(r.Context(), conversationSaveTimeout)
+	defer cancel()
 	outdated, err := s.conversations.Save(ctx, in)
 	if errors.Is(err, errFewerPrompts) {
 		s.logger.Error("conversation refused", "harness", in.Harness, "session", in.SessionID, "error", err)

@@ -154,10 +154,6 @@ func runLifecycleGatherHook(trigger, event, configPath, logPath, stateDir, turns
 	statePath, _ := resolveSessionStatePath(false, in.ScratchpadDir, in.SessionID, stateDir)
 	var st sessionState
 	if trigger == "session-end" {
-		launchConversationUpload(uploadJob{
-			harness: conversation.Claude, sessionID: in.SessionID, transcriptPath: in.TranscriptPath,
-			workDirs: workDirs, configPath: configPath, logPath: logPath,
-		}, &entry, stderr)
 		if err := updateSessionState(statePath, func(cur *sessionState) {
 			cur.SessionEnded = true
 			st = *cur
@@ -170,6 +166,12 @@ func runLifecycleGatherHook(trigger, event, configPath, logPath, stateDir, turns
 		st, _ = loadSessionState(statePath)
 	}
 	entry.Turn = st.Turn.Index
+	if trigger == "session-end" {
+		launchConversationUpload(uploadJob{
+			harness: conversation.Claude, sessionID: in.SessionID, transcriptPath: in.TranscriptPath,
+			workDirs: workDirs, turn: st.Turn.Index, configPath: configPath, logPath: logPath,
+		}, &entry, stderr)
+	}
 	alias := resolveMainModelAlias(in.TranscriptPath, st.Model)
 	launchGatherWorker(cfg, buildGatherJob(trigger, in, workDirs, statePath, st.Turn.Index, alias, configPath, logPath, stateDir, turnsDir), &entry, stderr)
 }

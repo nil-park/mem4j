@@ -35,7 +35,8 @@ func (f *fakeStorage) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.status != 0 {
-		http.Error(w, "failed", f.status)
+		w.WriteHeader(f.status)
+		_, _ = io.WriteString(w, `{"error":{"message":"no access"}}`)
 		return
 	}
 	if r.Method == http.MethodGet {
@@ -191,7 +192,7 @@ func TestSaveConversationFailures(t *testing.T) {
 		t.Errorf("unreadable metadata: err = %v, generation = %d", err, storage.generation)
 	}
 	storage.status = http.StatusServiceUnavailable
-	if _, err := client.SaveConversation(t.Context(), saveRequest(readAt, 1, 1, "x")); err == nil || !strings.Contains(err.Error(), "503") {
+	if _, err := client.SaveConversation(t.Context(), saveRequest(readAt, 1, 1, "x")); err == nil || !strings.Contains(err.Error(), "503 no access") {
 		t.Errorf("storage failure: err = %v", err)
 	}
 }

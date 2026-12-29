@@ -82,6 +82,7 @@ func TestTurnEndHooksStartOneUpload(t *testing.T) {
 				job.configPath != cfgPath || job.logPath != logPath {
 				t.Errorf("job = %+v", job)
 			}
+			job.turn = 3
 			if _, err := parseConversationUploadHook(job.args()[2:]); err != nil {
 				t.Errorf("worker rejects its arguments: %v", err)
 			}
@@ -103,7 +104,7 @@ func TestRunConversationUpload(t *testing.T) {
 		wantSaves           int
 		wantLog             string
 	}{
-		"saved":      {prompt, "C:/on", false, nil, 1, `"status":"ok","prompts":1,"uploadBytes":`},
+		"saved":      {prompt, "C:/on", false, nil, 1, `"turn":3,"status":"ok","prompts":1,"uploadBytes":`},
 		"outdated":   {prompt, "C:/on", true, nil, 1, `"reason":"outdated"`},
 		"refused":    {prompt, "C:/on", false, errors.New("boom"), 1, `"error":"upload conversation: boom"`},
 		"no prompts": {`{"type":"mode"}`, "C:/on", false, nil, 0, `"reason":"no_prompts"`},
@@ -113,7 +114,7 @@ func TestRunConversationUpload(t *testing.T) {
 			logPath := filepath.Join(t.TempDir(), "hook.log")
 			job := uploadJob{
 				harness: conversation.Claude, sessionID: "s1", transcriptPath: writeTranscript(t, "t.jsonl", tc.transcript),
-				workDirs: []string{tc.workDir}, configPath: cfgPath, logPath: logPath,
+				workDirs: []string{tc.workDir}, turn: 3, configPath: cfgPath, logPath: logPath,
 			}
 			before := time.Now()
 			saves := 0
@@ -134,5 +135,24 @@ func TestRunConversationUpload(t *testing.T) {
 				t.Errorf("log = %s, err = %v, want %s", log, err, tc.wantLog)
 			}
 		})
+	}
+}
+
+func TestViewShowsOnlyFailedUploadsInTheirTurn(t *testing.T) {
+	b := newViewStateBuilder()
+	prompts := []viewPrompt{{Turn: 1, Timestamp: "2026-12-29T01:00:00Z"}, {Turn: 2, Timestamp: "2026-12-29T01:10:00Z"}}
+	for _, line := range []string{
+		`{"ts":"2026-12-29T01:01:00Z","event":"codex-stop","status":"ok"}`,
+		`{"ts":"2026-12-29T01:01:02Z","event":"conversation-upload","status":"skipped","reason":"outdated"}`,
+		`{"ts":"2026-12-29T01:11:00Z","event":"agy-stop","status":"error","error":"boom"}`,
+		`{"ts":"2026-12-29T01:11:02Z","event":"conversation-upload","status":"error","error":"boom"}`,
+		`{"ts":"2026-12-29T01:11:02Z","event":"conversation-upload","turn":1,"status":"error","error":"boom"}`,
+	} {
+		b.ingestHookLogLine(line)
+	}
+	items, _ := alignByTimestamp(prompts, b.items, nil)
+	if len(items) != 3 || items[0].Turn != 2 || items[0].Mode != "sync" || items[1].Turn != 2 || items[1].Mode != "async" || items[2].Turn != 1 ||
+		!strings.Contains(items[1].Message, "boom") {
+		t.Errorf("items = %+v", items)
 	}
 }

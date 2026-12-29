@@ -98,10 +98,6 @@ func runStopHook(configPath, logPath, stateDir, turnsDir string, stdin io.Reader
 		return
 	}
 	sessionID = in.SessionID
-	launchConversationUpload(uploadJob{
-		harness: conversation.Claude, sessionID: in.SessionID, transcriptPath: in.TranscriptPath,
-		workDirs: claudeWorkDirs(in.Cwd), configPath: configPath, logPath: logPath,
-	}, &entry, stderr)
 
 	statePath, _ := resolveSessionStatePath(false, in.ScratchpadDir, in.SessionID, stateDir)
 	var st sessionState
@@ -115,6 +111,10 @@ func runStopHook(configPath, logPath, stateDir, turnsDir string, stdin io.Reader
 		st, _ = loadSessionState(statePath)
 	}
 	entry.Turn = st.Turn.Index
+	launchConversationUpload(uploadJob{
+		harness: conversation.Claude, sessionID: in.SessionID, transcriptPath: in.TranscriptPath,
+		workDirs: claudeWorkDirs(in.Cwd), turn: st.Turn.Index, configPath: configPath, logPath: logPath,
+	}, &entry, stderr)
 
 	respIdents := extractInlineCodeIdentifiers(in.LastAssistantMessage)
 	mergedIdents := appendUniqueStrings(st.Turn.Identifiers, respIdents)

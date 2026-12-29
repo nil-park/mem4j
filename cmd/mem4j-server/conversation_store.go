@@ -36,8 +36,12 @@ type conversationStore struct {
 	bucket  string
 }
 
+// newConversationStore copies client without its timeout, because uploads can
+// take longer than the other calls. The context of each request limits them.
 func newConversationStore(client *http.Client, bucket string) *conversationStore {
-	return &conversationStore{client: client, baseURL: storageURL, bucket: bucket}
+	storageClient := *client
+	storageClient.Timeout = 0
+	return &conversationStore{client: &storageClient, baseURL: storageURL, bucket: bucket}
 }
 
 type savedConversation struct {
@@ -162,7 +166,13 @@ func (s *conversationStore) do(req *http.Request, out any) error {
 	case http.StatusPreconditionFailed:
 		return errObjectChanged
 	default:
-		return fmt.Errorf("Cloud Storage returned HTTP %d", resp.StatusCode)
+		var failure struct {
+			Error struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		_ = json.Unmarshal(raw, &failure) // The HTTP status alone is enough when the body is not JSON.
+		return fmt.Errorf("Cloud Storage returned HTTP %d %s", resp.StatusCode, failure.Error.Message)
 	}
 	if out == nil {
 		return nil

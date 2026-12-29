@@ -299,11 +299,19 @@ func (b *viewStateBuilder) ingestHookLogLine(line string) bool {
 		if e.Status == "ok" || e.Status == "skipped" {
 			return false
 		}
+		// agy and Codex know no turn number, so place their rows by time.
+		if e.Turn == 0 {
+			e.Turn = -1
+		}
+		mode := "sync"
+		if e.Event == "conversation-upload" {
+			mode = "async"
+		}
 		b.addItem(viewItem{
 			Turn:       e.Turn,
 			Timestamp:  e.Timestamp,
 			Badge:      "hook",
-			Mode:       "async",
+			Mode:       mode,
 			Event:      e.Event,
 			Message:    formatHookStatus(e.Event, e.Status, e.Error, e.DurationMs),
 			DurationMs: e.DurationMs,

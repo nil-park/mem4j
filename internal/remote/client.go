@@ -132,7 +132,6 @@ func NewClient(serverURL, apiKeyPath string) (*Client, error) {
 		baseURL: strings.TrimRight(u.String(), "/"),
 		apiKey:  key,
 		http: &http.Client{
-			Timeout: requestTimeout,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
 			},
@@ -199,6 +198,11 @@ func (c *Client) FinishLogin(ctx context.Context, login siwc.LoginResult) (siwc.
 func (c *Client) post(ctx context.Context, path string, in, out any) error {
 	if in == nil {
 		in = struct{}{}
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, requestTimeout)
+		defer cancel()
 	}
 	payload, err := json.Marshal(in)
 	if err != nil {
