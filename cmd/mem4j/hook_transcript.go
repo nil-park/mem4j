@@ -12,11 +12,12 @@ import (
 	"os"
 	"strings"
 
+	"github.com/nil-park/mem4j/internal/memtext"
 	"github.com/nil-park/mem4j/internal/query"
 )
 
 func agyTurnKeyFromCount(userInputs int, hasTranscript bool, prompt string) string {
-	sum := sha256.Sum256([]byte(normalizeText(prompt)))
+	sum := sha256.Sum256([]byte(memtext.NormalizeText(prompt)))
 	hash := hex.EncodeToString(sum[:8])
 	if hasTranscript {
 		return fmt.Sprintf("u:%d:%s", userInputs, hash)

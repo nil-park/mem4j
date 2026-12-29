@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+
+	"github.com/nil-park/mem4j/internal/graph"
+	"github.com/nil-park/mem4j/internal/memtext"
 )
 
 func parseFactCreate(resource, label string, args []string, stdin io.Reader) (parsedCommand, error) {
@@ -24,7 +27,7 @@ func parseFactCreate(resource, label string, args []string, stdin io.Reader) (pa
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	t := normalizeText(*title)
+	t := memtext.NormalizeText(*title)
 	if t == "" || len(entities) == 0 {
 		return parsedCommand{}, fmt.Errorf("%s create requires -title and at least one -entity", resource)
 	}
@@ -34,9 +37,9 @@ func parseFactCreate(resource, label string, args []string, stdin io.Reader) (pa
 			return parsedCommand{}, errors.New("event create requires -occurred-at")
 		}
 		var err error
-		occ, err = normalizeOccurredAt(*occurredAt)
+		occ, err = memtext.NormalizeOccurredAt(*occurredAt)
 		if err != nil {
-			return parsedCommand{}, err
+			return parsedCommand{}, fmt.Errorf("invalid -occurred-at %w", err)
 		}
 	}
 	text, provided, err := resolveTextInput(fs, "body", *body, *file, stdin)
@@ -48,15 +51,15 @@ func parseFactCreate(resource, label string, args []string, stdin io.Reader) (pa
 	}
 	d := text
 	if flagProvided(fs, "description") {
-		d = normalizeText(*desc)
+		d = memtext.NormalizeText(*desc)
 		if d == "" {
 			return parsedCommand{}, fmt.Errorf("%s create: -description cannot be empty", resource)
 		}
 	}
-	k := normalizeText(*key)
+	k := memtext.NormalizeText(*key)
 	return parsedCommand{
 		credPath: *cred,
-		exec: func(ctx context.Context, s *store, stdout, _ io.Writer) error {
+		exec: func(ctx context.Context, s *graph.Store, stdout, _ io.Writer) error {
 			emb, err := newVertexEmbedder(ctx, *gcpCred)
 			if err != nil {
 				return err
@@ -65,7 +68,7 @@ func parseFactCreate(resource, label string, args []string, stdin io.Reader) (pa
 			if err != nil {
 				return err
 			}
-			createdKey, err := s.createFact(ctx, label, k, t, d, occ, text, vec, entities)
+			createdKey, err := s.CreateFact(ctx, label, k, t, d, occ, text, vec, entities)
 			if err != nil {
 				return err
 			}
@@ -90,29 +93,29 @@ func parseFactEdit(resource, label string, args []string, stdin io.Reader) (pars
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	k := normalizeText(*key)
+	k := memtext.NormalizeText(*key)
 	if k == "" {
 		return parsedCommand{}, fmt.Errorf("%s edit requires -key", resource)
 	}
 	var newTitle, newDesc, newOcc, newBody *string
 	if flagProvided(fs, "title") {
-		t := normalizeText(*title)
+		t := memtext.NormalizeText(*title)
 		if t == "" {
 			return parsedCommand{}, fmt.Errorf("%s edit: -title cannot be empty", resource)
 		}
 		newTitle = &t
 	}
 	if flagProvided(fs, "description") {
-		d := normalizeText(*desc)
+		d := memtext.NormalizeText(*desc)
 		if d == "" {
 			return parsedCommand{}, fmt.Errorf("%s edit: -description cannot be empty", resource)
 		}
 		newDesc = &d
 	}
 	if label == "Event" && flagProvided(fs, "occurred-at") {
-		normOcc, err := normalizeOccurredAt(*occurredAt)
+		normOcc, err := memtext.NormalizeOccurredAt(*occurredAt)
 		if err != nil {
-			return parsedCommand{}, err
+			return parsedCommand{}, fmt.Errorf("invalid -occurred-at %w", err)
 		}
 		newOcc = &normOcc
 	}
@@ -134,7 +137,7 @@ func parseFactEdit(resource, label string, args []string, stdin io.Reader) (pars
 	}
 	return parsedCommand{
 		credPath: *cred,
-		exec: func(ctx context.Context, s *store, stdout, _ io.Writer) error {
+		exec: func(ctx context.Context, s *graph.Store, stdout, _ io.Writer) error {
 			var vec []float64
 			if newDesc != nil {
 				emb, err := newVertexEmbedder(ctx, *gcpCred)
@@ -146,7 +149,7 @@ func parseFactEdit(resource, label string, args []string, stdin io.Reader) (pars
 					return err
 				}
 			}
-			if err := s.editFact(ctx, label, k, newTitle, newDesc, newOcc, newBody, vec); err != nil {
+			if err := s.EditFact(ctx, label, k, newTitle, newDesc, newOcc, newBody, vec); err != nil {
 				return err
 			}
 			fmt.Fprintf(stdout, "updated %s %q\n", resource, k)

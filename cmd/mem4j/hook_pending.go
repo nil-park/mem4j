@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/nil-park/mem4j/internal/claudecli"
+	"github.com/nil-park/mem4j/internal/memtext"
 )
 
 const pendingInstructionFileName = "mem4j-pending-instructions.jsonl"
@@ -27,14 +28,14 @@ func pendingInstructionPathForState(statePath string) string {
 }
 
 func appendPendingInstruction(path string, prop claudecli.InstructionProposal, now time.Time) error {
-	title := strings.TrimSpace(normalizeText(prop.Title))
-	body := strings.TrimSpace(normalizeText(prop.Body))
+	title := strings.TrimSpace(memtext.NormalizeText(prop.Title))
+	body := strings.TrimSpace(memtext.NormalizeText(prop.Body))
 	if path == "" || (title == "" && body == "") {
 		return nil
 	}
 	scopes := make([]string, 0, len(prop.Scopes))
 	for _, s := range prop.Scopes {
-		if n := strings.TrimSpace(normalizeText(s)); n != "" {
+		if n := strings.TrimSpace(memtext.NormalizeText(s)); n != "" {
 			scopes = append(scopes, n)
 		}
 	}
@@ -43,7 +44,7 @@ func appendPendingInstruction(path string, prop claudecli.InstructionProposal, n
 		Scopes:    scopes,
 		Title:     title,
 		Body:      body,
-		Reason:    strings.TrimSpace(normalizeText(prop.Reason)),
+		Reason:    strings.TrimSpace(memtext.NormalizeText(prop.Reason)),
 	})
 }
 

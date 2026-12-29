@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nil-park/mem4j/internal/graph"
 	"github.com/nil-park/mem4j/internal/query"
 	"github.com/nil-park/mem4j/internal/recall"
 )
@@ -130,7 +131,7 @@ func TestCodexPromptHookRecallStateAndOutput(t *testing.T) {
 				}
 				return recall.Output{}, nil
 			}
-			return recall.Output{Reminders: []Reminder{{Key: "new", Body: "memory body"}}}, nil
+			return recall.Output{Reminders: []graph.Reminder{{Key: "new", Body: "memory body"}}}, nil
 		}
 		runSynchronousPromptHook("codex-user-prompt", hookOptions{configPath: cfgPath}, in, statePath, &entry, &stdout, &stderr, recallFn)
 		if missingTranscript {

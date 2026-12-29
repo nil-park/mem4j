@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+
+	"github.com/nil-park/mem4j/internal/graph"
+	"github.com/nil-park/mem4j/internal/memtext"
 )
 
 func parseEntityCommand(args []string, stdin io.Reader) (parsedCommand, error) {
@@ -43,12 +46,12 @@ func parseEntityList(args []string) (parsedCommand, error) {
 	}
 	return parsedCommand{
 		credPath: *cred,
-		exec: func(ctx context.Context, s *store, stdout, _ io.Writer) error {
-			entities, err := s.listEntities(ctx)
+		exec: func(ctx context.Context, s *graph.Store, stdout, _ io.Writer) error {
+			entities, err := s.ListEntities(ctx)
 			if err != nil {
 				return err
 			}
-			writeEntities(stdout, entities, false)
+			memtext.WriteEntities(stdout, entities, false)
 			return nil
 		},
 	}, nil
@@ -59,8 +62,8 @@ func parseEntityRecall(args []string, stdin io.Reader) (parsedCommand, error) {
 	gcpCred := fs.String("gcp-credentials", "", "GCP service account JSON (default ~/.config/mem4j/.secrets/gcp.json)")
 	query := fs.String("query", "", "query text to match against entity embeddings")
 	file := fs.String("file", "", "path to query text file, or '-' for stdin")
-	threshold := fs.Float64("threshold", defaultReminderThreshold, "minimum cosine similarity score (-1..1)")
-	limit := fs.Int("limit", defaultReminderLimit, "maximum number of entities to return")
+	threshold := fs.Float64("threshold", graph.DefaultThreshold, "minimum cosine similarity score (-1..1)")
+	limit := fs.Int("limit", graph.DefaultLimit, "maximum number of entities to return")
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
@@ -79,7 +82,7 @@ func parseEntityRecall(args []string, stdin io.Reader) (parsedCommand, error) {
 	}
 	return parsedCommand{
 		credPath: *cred,
-		exec: func(ctx context.Context, s *store, stdout, stderr io.Writer) error {
+		exec: func(ctx context.Context, s *graph.Store, stdout, stderr io.Writer) error {
 			emb, err := newVertexEmbedder(ctx, *gcpCred)
 			if err != nil {
 				return err
@@ -88,7 +91,7 @@ func parseEntityRecall(args []string, stdin io.Reader) (parsedCommand, error) {
 			if err != nil {
 				return err
 			}
-			entities, err := s.recallEntities(ctx, vec, *threshold, *limit)
+			entities, err := s.RecallEntities(ctx, vec, *threshold, *limit)
 			if err != nil {
 				return err
 			}
@@ -96,7 +99,7 @@ func parseEntityRecall(args []string, stdin io.Reader) (parsedCommand, error) {
 				fmt.Fprintln(stderr, "mem4j: no entities match the query")
 				return nil
 			}
-			writeEntities(stdout, entities, true)
+			memtext.WriteEntities(stdout, entities, true)
 			return nil
 		},
 	}, nil
@@ -110,13 +113,13 @@ func parseEntityCreate(args []string) (parsedCommand, error) {
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	n, d := normalizeText(*name), normalizeText(*desc)
+	n, d := memtext.NormalizeText(*name), memtext.NormalizeText(*desc)
 	if n == "" || d == "" {
 		return parsedCommand{}, errors.New("entity create requires -name and -description")
 	}
 	return parsedCommand{
 		credPath: *cred,
-		exec: func(ctx context.Context, s *store, stdout, _ io.Writer) error {
+		exec: func(ctx context.Context, s *graph.Store, stdout, _ io.Writer) error {
 			emb, err := newVertexEmbedder(ctx, *gcpCred)
 			if err != nil {
 				return err
@@ -125,7 +128,7 @@ func parseEntityCreate(args []string) (parsedCommand, error) {
 			if err != nil {
 				return err
 			}
-			if err := s.createEntity(ctx, n, d, vec); err != nil {
+			if err := s.CreateEntity(ctx, n, d, vec); err != nil {
 				return err
 			}
 			fmt.Fprintf(stdout, "created entity %q\n", n)
@@ -143,13 +146,13 @@ func parseEntityEdit(args []string) (parsedCommand, error) {
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	n := normalizeText(*name)
+	n := memtext.NormalizeText(*name)
 	if n == "" {
 		return parsedCommand{}, errors.New("entity edit requires -name")
 	}
 	var newName, newDesc *string
 	if flagProvided(fs, "new-name") {
-		nn := normalizeText(*newNameFlag)
+		nn := memtext.NormalizeText(*newNameFlag)
 		if nn == "" {
 			return parsedCommand{}, errors.New("entity edit: -new-name cannot be empty")
 		}
@@ -159,7 +162,7 @@ func parseEntityEdit(args []string) (parsedCommand, error) {
 		newName = &nn
 	}
 	if flagProvided(fs, "description") {
-		d := normalizeText(*desc)
+		d := memtext.NormalizeText(*desc)
 		if d == "" {
 			return parsedCommand{}, errors.New("entity edit: -description cannot be empty")
 		}
@@ -170,7 +173,7 @@ func parseEntityEdit(args []string) (parsedCommand, error) {
 	}
 	return parsedCommand{
 		credPath: *cred,
-		exec: func(ctx context.Context, s *store, stdout, _ io.Writer) error {
+		exec: func(ctx context.Context, s *graph.Store, stdout, _ io.Writer) error {
 			var vec []float64
 			if newDesc != nil {
 				emb, err := newVertexEmbedder(ctx, *gcpCred)
@@ -182,7 +185,7 @@ func parseEntityEdit(args []string) (parsedCommand, error) {
 					return err
 				}
 			}
-			if err := s.editEntity(ctx, n, newName, newDesc, vec); err != nil {
+			if err := s.EditEntity(ctx, n, newName, newDesc, vec); err != nil {
 				return err
 			}
 			switch {
@@ -204,14 +207,14 @@ func parseEntityDelete(args []string) (parsedCommand, error) {
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	n := normalizeText(*name)
+	n := memtext.NormalizeText(*name)
 	if n == "" {
 		return parsedCommand{}, errors.New("entity delete requires -name")
 	}
 	return parsedCommand{
 		credPath: *cred,
-		exec: func(ctx context.Context, s *store, stdout, _ io.Writer) error {
-			if err := s.deleteEntity(ctx, n); err != nil {
+		exec: func(ctx context.Context, s *graph.Store, stdout, _ io.Writer) error {
+			if err := s.DeleteEntity(ctx, n); err != nil {
 				return err
 			}
 			fmt.Fprintf(stdout, "deleted entity %q\n", n)

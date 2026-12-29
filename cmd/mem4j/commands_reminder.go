@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+
+	"github.com/nil-park/mem4j/internal/graph"
+	"github.com/nil-park/mem4j/internal/memtext"
 )
 
 func parseReminderCreate(args []string, stdin io.Reader) (parsedCommand, error) {
@@ -20,7 +23,7 @@ func parseReminderCreate(args []string, stdin io.Reader) (parsedCommand, error) 
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	k, t, d := normalizeText(*key), normalizeText(*title), normalizeText(*desc)
+	k, t, d := memtext.NormalizeText(*key), memtext.NormalizeText(*title), memtext.NormalizeText(*desc)
 	if t == "" || d == "" || len(scopes) == 0 {
 		return parsedCommand{}, errors.New("reminder create requires -title, -description, and at least one -scope")
 	}
@@ -33,7 +36,7 @@ func parseReminderCreate(args []string, stdin io.Reader) (parsedCommand, error) 
 	}
 	return parsedCommand{
 		credPath: *cred,
-		exec: func(ctx context.Context, s *store, stdout, _ io.Writer) error {
+		exec: func(ctx context.Context, s *graph.Store, stdout, _ io.Writer) error {
 			emb, err := newVertexEmbedder(ctx, *gcpCred)
 			if err != nil {
 				return err
@@ -42,7 +45,7 @@ func parseReminderCreate(args []string, stdin io.Reader) (parsedCommand, error) 
 			if err != nil {
 				return err
 			}
-			createdKey, err := s.createReminder(ctx, k, t, d, text, vec, scopes)
+			createdKey, err := s.CreateReminder(ctx, k, t, d, text, vec, scopes)
 			if err != nil {
 				return err
 			}
@@ -63,20 +66,20 @@ func parseReminderEdit(args []string, stdin io.Reader) (parsedCommand, error) {
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	k := normalizeText(*key)
+	k := memtext.NormalizeText(*key)
 	if k == "" {
 		return parsedCommand{}, errors.New("reminder edit requires -key")
 	}
 	var newTitle, newDesc, newBody *string
 	if flagProvided(fs, "title") {
-		t := normalizeText(*title)
+		t := memtext.NormalizeText(*title)
 		if t == "" {
 			return parsedCommand{}, errors.New("reminder edit: -title cannot be empty")
 		}
 		newTitle = &t
 	}
 	if flagProvided(fs, "description") {
-		d := normalizeText(*desc)
+		d := memtext.NormalizeText(*desc)
 		if d == "" {
 			return parsedCommand{}, errors.New("reminder edit: -description cannot be empty")
 		}
@@ -97,7 +100,7 @@ func parseReminderEdit(args []string, stdin io.Reader) (parsedCommand, error) {
 	}
 	return parsedCommand{
 		credPath: *cred,
-		exec: func(ctx context.Context, s *store, stdout, _ io.Writer) error {
+		exec: func(ctx context.Context, s *graph.Store, stdout, _ io.Writer) error {
 			var vec []float64
 			if newDesc != nil {
 				emb, err := newVertexEmbedder(ctx, *gcpCred)
@@ -109,7 +112,7 @@ func parseReminderEdit(args []string, stdin io.Reader) (parsedCommand, error) {
 					return err
 				}
 			}
-			if err := s.editReminder(ctx, k, newTitle, newDesc, newBody, vec); err != nil {
+			if err := s.EditReminder(ctx, k, newTitle, newDesc, newBody, vec); err != nil {
 				return err
 			}
 			fmt.Fprintf(stdout, "updated reminder %q\n", k)
@@ -129,21 +132,21 @@ func parseReminderLink(args []string, link bool) (parsedCommand, error) {
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	k, sc := normalizeText(*key), normalizeText(*scope)
+	k, sc := memtext.NormalizeText(*key), memtext.NormalizeText(*scope)
 	if k == "" || sc == "" {
 		return parsedCommand{}, fmt.Errorf("%s requires -key and -scope", cmdName)
 	}
 	return parsedCommand{
 		credPath: *cred,
-		exec: func(ctx context.Context, s *store, stdout, _ io.Writer) error {
+		exec: func(ctx context.Context, s *graph.Store, stdout, _ io.Writer) error {
 			if link {
-				if err := s.linkReminder(ctx, k, sc); err != nil {
+				if err := s.LinkReminder(ctx, k, sc); err != nil {
 					return err
 				}
 				fmt.Fprintf(stdout, "linked %q to %q\n", k, sc)
 				return nil
 			}
-			if err := s.unlinkReminder(ctx, k, sc); err != nil {
+			if err := s.UnlinkReminder(ctx, k, sc); err != nil {
 				return err
 			}
 			fmt.Fprintf(stdout, "unlinked %q from %q\n", k, sc)
@@ -158,14 +161,14 @@ func parseReminderDelete(args []string) (parsedCommand, error) {
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	k := normalizeText(*key)
+	k := memtext.NormalizeText(*key)
 	if k == "" {
 		return parsedCommand{}, errors.New("reminder delete requires -key")
 	}
 	return parsedCommand{
 		credPath: *cred,
-		exec: func(ctx context.Context, s *store, stdout, _ io.Writer) error {
-			if err := s.deleteReminder(ctx, k); err != nil {
+		exec: func(ctx context.Context, s *graph.Store, stdout, _ io.Writer) error {
+			if err := s.DeleteReminder(ctx, k); err != nil {
 				return err
 			}
 			fmt.Fprintf(stdout, "deleted reminder %q\n", k)

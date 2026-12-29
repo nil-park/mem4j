@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nil-park/mem4j/internal/graph"
 )
 
 func TestResolveConfiguredScopeSetsExclusionRules(t *testing.T) {
@@ -391,7 +393,7 @@ func TestSessionStartLockFallbackAppliesExcludedScopes(t *testing.T) {
 
 func TestFilterExcludedScopes(t *testing.T) {
 	got := filterExcludedScopes(
-		[]Scope{{Name: "박광석"}, {Name: "문서 작성"}},
+		[]graph.Scope{{Name: "박광석"}, {Name: "문서 작성"}},
 		[]string{"박광석"},
 	)
 	if len(got) != 1 || got[0].Name != "문서 작성" {

@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/nil-park/mem4j/internal/memtext"
 )
 
 type dirConfig struct {
@@ -220,7 +222,7 @@ func claudeWorkDirs(cwd string) []string {
 }
 
 func shouldRecallPrompt(prompt string) bool {
-	trimmed := strings.TrimSpace(normalizeText(prompt))
+	trimmed := strings.TrimSpace(memtext.NormalizeText(prompt))
 	if trimmed == "" {
 		return false
 	}

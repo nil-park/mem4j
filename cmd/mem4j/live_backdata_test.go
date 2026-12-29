@@ -17,10 +17,10 @@ func TestLiveBackDataCRUDLinksAndRecall(t *testing.T) {
 	stmtKey, evKey := prefix+"s1", prefix+"e1"
 
 	defer func() {
-		_ = s.deleteFact(ctx, "Statement", stmtKey)
-		_ = s.deleteFact(ctx, "Event", evKey)
-		_ = s.deleteEntity(ctx, e1)
-		_ = s.deleteEntity(ctx, e2)
+		_ = s.DeleteFact(ctx, "Statement", stmtKey)
+		_ = s.DeleteFact(ctx, "Event", evKey)
+		_ = s.DeleteEntity(ctx, e1)
+		_ = s.DeleteEntity(ctx, e2)
 	}()
 
 	runCLI := func(args ...string) string {

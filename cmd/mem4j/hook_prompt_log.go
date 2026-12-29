@@ -1,6 +1,10 @@
 package main
 
-import "github.com/nil-park/mem4j/internal/recall"
+import (
+	"github.com/nil-park/mem4j/internal/recall"
+
+	"github.com/nil-park/mem4j/internal/graph"
+)
 
 func hookTokensFromRecall(u *recall.TokenUsage) *hookTokenUsage {
 	if u == nil {
@@ -34,7 +38,7 @@ func applyPromptRecallLog(entry *hookLogEntry, out recall.Output) {
 	entry.DecisionError = out.DecisionError
 }
 
-func typedKeysForItems(reminders []Reminder, statements []Statement, events []Event) []string {
+func typedKeysForItems(reminders []graph.Reminder, statements []graph.Statement, events []graph.Event) []string {
 	keys := make([]string, 0, len(reminders)+len(statements)+len(events))
 	for _, r := range reminders {
 		keys = append(keys, "reminder:"+r.Key)

@@ -6,6 +6,9 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/nil-park/mem4j/internal/graph"
+	"github.com/nil-park/mem4j/internal/memtext"
 )
 
 const (
@@ -63,7 +66,7 @@ func extractInlineCodeIdentifiers(text string) []string {
 		if end < 0 {
 			break
 		}
-		span := strings.TrimSpace(normalizeText(text[i+1 : i+1+end]))
+		span := strings.TrimSpace(memtext.NormalizeText(text[i+1 : i+1+end]))
 		if !strings.ContainsAny(span, "\r\n") {
 			runeLen := utf8.RuneCountInString(span)
 			if runeLen >= minIdentifierLen && runeLen <= maxInlineCodeIdentLen {
@@ -72,7 +75,7 @@ func extractInlineCodeIdentifiers(text string) []string {
 		}
 		i = i + 1 + end + 1
 	}
-	out := dedup(raw)
+	out := graph.Dedup(raw)
 	slices.Sort(out)
 	return out
 }
@@ -98,7 +101,7 @@ func findBacktickRun(s string, start, count int) int {
 func normalizeIdentifiers(raw []string) []string {
 	out := make([]string, 0, len(raw))
 	for _, s := range raw {
-		v := strings.ToLower(strings.TrimSpace(normalizeText(s)))
+		v := strings.ToLower(strings.TrimSpace(memtext.NormalizeText(s)))
 		if utf8.RuneCountInString(v) < minIdentifierLen {
 			continue
 		}
@@ -107,13 +110,13 @@ func normalizeIdentifiers(raw []string) []string {
 		}
 		out = append(out, v)
 	}
-	out = dedup(out)
+	out = graph.Dedup(out)
 	slices.Sort(out)
 	return out
 }
 
 func normalizeSlashPath(p string) string {
-	trimmed := strings.TrimSpace(normalizeText(p))
+	trimmed := strings.TrimSpace(memtext.NormalizeText(p))
 	if trimmed == "" {
 		return ""
 	}

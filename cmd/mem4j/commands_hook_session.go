@@ -7,12 +7,13 @@ import (
 	"io"
 	"time"
 
+	"github.com/nil-park/mem4j/internal/graph"
 	"github.com/nil-park/mem4j/internal/recall"
 	"github.com/nil-park/mem4j/internal/remote"
 )
 
 type sessionStartDeps struct {
-	openStore   func(ctx context.Context, credPath string) (*store, func(), error)
+	openStore   func(ctx context.Context, credPath string) (*graph.Store, func(), error)
 	checkSignIn func(ctx context.Context, serverURL string) (remote.SignInCheck, error)
 }
 
@@ -210,7 +211,7 @@ func runSessionStartHookWithDeps(action string, opts hookOptions, stdin io.Reade
 	}
 }
 
-func resolveSessionEntities(ctx context.Context, entityState sessionEntityState, listFn func(context.Context) ([]Entity, error)) (sessionEntityContext, []string, error, error) {
+func resolveSessionEntities(ctx context.Context, entityState sessionEntityState, listFn func(context.Context) ([]graph.Entity, error)) (sessionEntityContext, []string, error, error) {
 	allEntities, err := listFn(ctx)
 	if err != nil {
 		if entityState.Enabled {
@@ -238,21 +239,21 @@ func persistKnownEntities(statePath string, entityNames []string, entry *hookLog
 	}
 }
 
-func fetchSessionContext(ctx context.Context, s *store, activeScopes, excludedScopes []string, entityState sessionEntityState, statePath string, maxRunes int) (string, []string, []string, error, error) {
-	candidates, err := s.fetchCandidates(ctx, activeScopes)
+func fetchSessionContext(ctx context.Context, s *graph.Store, activeScopes, excludedScopes []string, entityState sessionEntityState, statePath string, maxRunes int) (string, []string, []string, error, error) {
+	candidates, err := s.InstructionCandidates(ctx, activeScopes)
 	if err != nil {
 		return "", nil, nil, nil, err
 	}
-	allScopes, err := s.listScopes(ctx)
+	allScopes, err := s.ListScopes(ctx)
 	if err != nil {
 		return "", nil, nil, nil, err
 	}
 	allScopes = filterExcludedScopes(allScopes, excludedScopes)
-	entityCtx, entityNames, fatalErr, cacheErr := resolveSessionEntities(ctx, entityState, s.listEntities)
+	entityCtx, entityNames, fatalErr, cacheErr := resolveSessionEntities(ctx, entityState, s.ListEntities)
 	if fatalErr != nil {
 		return "", nil, nil, nil, fatalErr
 	}
-	merged := Merge(candidates, activeScopes)
+	merged := graph.Merge(candidates, activeScopes)
 	return formatSessionContext(activeScopes, statePath, merged, allScopes, entityCtx, maxRunes), entityCtx.Missing, entityNames, cacheErr, nil
 }
 

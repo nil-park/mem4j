@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -14,11 +13,8 @@ import (
 )
 
 const (
-	embeddingDimensions = vertex.Dimensions
-	taskTypeDocument    = vertex.TaskTypeDocument
-	taskTypeQuery       = vertex.TaskTypeQuery
-	shortIDAlphabet     = "abcdefghijklmnopqrstuvwxyz234567"
-	shortIDLength       = 10
+	taskTypeDocument = vertex.TaskTypeDocument
+	taskTypeQuery    = vertex.TaskTypeQuery
 )
 
 func defaultGCPCredentialsPath() (string, error) {
@@ -27,23 +23,6 @@ func defaultGCPCredentialsPath() (string, error) {
 		return "", fmt.Errorf("resolve home directory: %w", err)
 	}
 	return filepath.Join(home, ".config", "mem4j", ".secrets", "gcp.json"), nil
-}
-
-func generateShortID() (string, error) {
-	var raw [7]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return "", fmt.Errorf("generate short id: %w", err)
-	}
-	var bits uint64
-	for _, b := range raw {
-		bits = (bits << 8) | uint64(b)
-	}
-	out := make([]byte, shortIDLength)
-	for i := range out {
-		out[i] = shortIDAlphabet[bits&31]
-		bits >>= 5
-	}
-	return string(out), nil
 }
 
 func newVertexEmbedder(ctx context.Context, credPath string) (*vertex.Embedder, error) {

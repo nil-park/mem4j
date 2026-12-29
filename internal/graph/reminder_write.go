@@ -1,4 +1,4 @@
-package main
+package graph
 
 import (
 	"context"
@@ -14,11 +14,11 @@ const (
 	maxShortIDRetries   = 5
 )
 
-func (s *store) createReminder(ctx context.Context, key, title, desc, body string, embedding []float64, scopes []string) (string, error) {
+func (s *Store) CreateReminder(ctx context.Context, key, title, desc, body string, embedding []float64, scopes []string) (string, error) {
 	if err := s.ensureConstraints(ctx); err != nil {
 		return "", err
 	}
-	uniqueScopes := dedup(scopes)
+	uniqueScopes := Dedup(scopes)
 	slices.Sort(uniqueScopes)
 	autoKey := key == ""
 
@@ -82,7 +82,7 @@ func resolveReminderKey(ctx context.Context, tx neo4j.ManagedTransaction, key st
 	return "", fmt.Errorf("failed to allocate unique reminder key after %d attempts", maxShortIDRetries)
 }
 
-func (s *store) editReminder(ctx context.Context, key string, title, desc, body *string, embedding []float64) error {
+func (s *Store) EditReminder(ctx context.Context, key string, title, desc, body *string, embedding []float64) error {
 	params := map[string]any{"key": key, "title": nil, "description": nil, "body": nil, "embedding": nil}
 	if title != nil {
 		params["title"] = *title
@@ -107,7 +107,7 @@ func (s *store) editReminder(ctx context.Context, key string, title, desc, body 
 	})
 }
 
-func (s *store) linkReminder(ctx context.Context, key, scope string) error {
+func (s *Store) LinkReminder(ctx context.Context, key, scope string) error {
 	params := map[string]any{"key": key, "name": scope}
 	return s.withWriteTx(ctx, func(tx neo4j.ManagedTransaction) error {
 		if err := checkNodeExists(ctx, tx, lockScopeQuery, params, "scope", scope); err != nil {
@@ -122,7 +122,7 @@ func (s *store) linkReminder(ctx context.Context, key, scope string) error {
 	})
 }
 
-func (s *store) unlinkReminder(ctx context.Context, key, scope string) error {
+func (s *Store) UnlinkReminder(ctx context.Context, key, scope string) error {
 	params := map[string]any{"key": key, "scope": scope}
 	return s.withWriteTx(ctx, func(tx neo4j.ManagedTransaction) error {
 		if err := checkNodeExists(ctx, tx, lockReminderQuery, params, "reminder", key); err != nil {
@@ -152,7 +152,7 @@ func (s *store) unlinkReminder(ctx context.Context, key, scope string) error {
 	})
 }
 
-func (s *store) deleteReminder(ctx context.Context, key string) error {
+func (s *Store) DeleteReminder(ctx context.Context, key string) error {
 	params := map[string]any{"key": key}
 	return s.withWriteTx(ctx, func(tx neo4j.ManagedTransaction) error {
 		if err := checkNodeExists(ctx, tx, reminderExistsQuery, params, "reminder", key); err != nil {

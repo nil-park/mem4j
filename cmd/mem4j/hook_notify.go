@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nil-park/mem4j/internal/localfile"
+	"github.com/nil-park/mem4j/internal/memtext"
 )
 
 const notificationFileName = "mem4j-notifications.jsonl"
@@ -29,7 +30,7 @@ func notificationPathForState(statePath string) string {
 }
 
 func appendNotification(path, text string, now time.Time) error {
-	text = strings.TrimSpace(normalizeText(text))
+	text = strings.TrimSpace(memtext.NormalizeText(text))
 	if path == "" || text == "" {
 		return nil
 	}

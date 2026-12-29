@@ -4,8 +4,9 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"strings"
-	"time"
+
+	"github.com/nil-park/mem4j/internal/graph"
+	"github.com/nil-park/mem4j/internal/memtext"
 )
 
 func parseFactCommand(resource, label string, args []string, stdin io.Reader) (parsedCommand, error) {
@@ -35,43 +36,32 @@ func parseFactCommand(resource, label string, args []string, stdin io.Reader) (p
 	}
 }
 
-func normalizeOccurredAt(raw string) (string, error) {
-	v := strings.TrimSpace(raw)
-	if _, err := time.Parse(time.DateOnly, v); err == nil {
-		return v, nil
-	}
-	if t, err := time.Parse(time.RFC3339Nano, v); err == nil {
-		return t.UTC().Format(time.RFC3339), nil
-	}
-	return "", fmt.Errorf("invalid -occurred-at %q (expected YYYY-MM-DD or RFC3339 timestamp)", raw)
-}
-
 func parseFactList(resource, label string, args []string) (parsedCommand, error) {
 	fs, cred := newFlagSet(resource + " list")
 	entity := fs.String("entity", "", "entity name")
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	e := normalizeText(*entity)
+	e := memtext.NormalizeText(*entity)
 	if e == "" {
 		return parsedCommand{}, fmt.Errorf("%s list requires -entity", resource)
 	}
 	return parsedCommand{
 		credPath: *cred,
-		exec: func(ctx context.Context, s *store, stdout, _ io.Writer) error {
+		exec: func(ctx context.Context, s *graph.Store, stdout, _ io.Writer) error {
 			if label == "Event" {
-				events, err := s.listEvents(ctx, e)
+				events, err := s.ListEvents(ctx, e)
 				if err != nil {
 					return err
 				}
-				writeEvents(stdout, events, false)
+				memtext.WriteEvents(stdout, events, false)
 				return nil
 			}
-			stmts, err := s.listStatements(ctx, e)
+			stmts, err := s.ListStatements(ctx, e)
 			if err != nil {
 				return err
 			}
-			writeStatements(stdout, stmts, false)
+			memtext.WriteStatements(stdout, stmts, false)
 			return nil
 		},
 	}, nil
@@ -82,8 +72,8 @@ func parseFactRecall(resource, label string, args []string, stdin io.Reader) (pa
 	gcpCred := fs.String("gcp-credentials", "", "GCP service account JSON (default ~/.config/mem4j/.secrets/gcp.json)")
 	query := fs.String("query", "", "query text to match against embeddings")
 	file := fs.String("file", "", "path to query text file, or '-' for stdin")
-	threshold := fs.Float64("threshold", defaultReminderThreshold, "minimum cosine similarity score (-1..1)")
-	limit := fs.Int("limit", defaultReminderLimit, "maximum number of results to return")
+	threshold := fs.Float64("threshold", graph.DefaultThreshold, "minimum cosine similarity score (-1..1)")
+	limit := fs.Int("limit", graph.DefaultLimit, "maximum number of results to return")
 	var entities scopeList
 	fs.Var(&entities, "entity", "optional entity name filter, repeatable")
 	if err := parseFlags(fs, args); err != nil {
@@ -104,7 +94,7 @@ func parseFactRecall(resource, label string, args []string, stdin io.Reader) (pa
 	}
 	return parsedCommand{
 		credPath: *cred,
-		exec: func(ctx context.Context, s *store, stdout, stderr io.Writer) error {
+		exec: func(ctx context.Context, s *graph.Store, stdout, stderr io.Writer) error {
 			emb, err := newVertexEmbedder(ctx, *gcpCred)
 			if err != nil {
 				return err
@@ -114,7 +104,7 @@ func parseFactRecall(resource, label string, args []string, stdin io.Reader) (pa
 				return err
 			}
 			if label == "Event" {
-				events, err := s.recallEvents(ctx, entities, vec, *threshold, *limit)
+				events, err := s.RecallEvents(ctx, entities, vec, *threshold, *limit)
 				if err != nil {
 					return err
 				}
@@ -122,10 +112,10 @@ func parseFactRecall(resource, label string, args []string, stdin io.Reader) (pa
 					fmt.Fprintln(stderr, "mem4j: no events match the query")
 					return nil
 				}
-				writeEvents(stdout, events, true)
+				memtext.WriteEvents(stdout, events, true)
 				return nil
 			}
-			stmts, err := s.recallStatements(ctx, entities, vec, *threshold, *limit)
+			stmts, err := s.RecallStatements(ctx, entities, vec, *threshold, *limit)
 			if err != nil {
 				return err
 			}
@@ -133,7 +123,7 @@ func parseFactRecall(resource, label string, args []string, stdin io.Reader) (pa
 				fmt.Fprintln(stderr, "mem4j: no statements match the query")
 				return nil
 			}
-			writeStatements(stdout, stmts, true)
+			memtext.WriteStatements(stdout, stmts, true)
 			return nil
 		},
 	}, nil
@@ -150,14 +140,14 @@ func parseFactLink(resource, label string, args []string, link bool) (parsedComm
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	k, e := normalizeText(*key), normalizeText(*entity)
+	k, e := memtext.NormalizeText(*key), memtext.NormalizeText(*entity)
 	if k == "" || e == "" {
 		return parsedCommand{}, fmt.Errorf("%s requires -key and -entity", cmdName)
 	}
 	return parsedCommand{
 		credPath: *cred,
-		exec: func(ctx context.Context, s *store, stdout, _ io.Writer) error {
-			if err := s.linkFact(ctx, label, k, e, link); err != nil {
+		exec: func(ctx context.Context, s *graph.Store, stdout, _ io.Writer) error {
+			if err := s.LinkFact(ctx, label, k, e, link); err != nil {
 				return err
 			}
 			if link {
@@ -176,14 +166,14 @@ func parseFactDelete(resource, label string, args []string) (parsedCommand, erro
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	k := normalizeText(*key)
+	k := memtext.NormalizeText(*key)
 	if k == "" {
 		return parsedCommand{}, fmt.Errorf("%s delete requires -key", resource)
 	}
 	return parsedCommand{
 		credPath: *cred,
-		exec: func(ctx context.Context, s *store, stdout, _ io.Writer) error {
-			if err := s.deleteFact(ctx, label, k); err != nil {
+		exec: func(ctx context.Context, s *graph.Store, stdout, _ io.Writer) error {
+			if err := s.DeleteFact(ctx, label, k); err != nil {
 				return err
 			}
 			fmt.Fprintf(stdout, "deleted %s %q\n", resource, k)

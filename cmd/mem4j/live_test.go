@@ -18,7 +18,7 @@ import (
 
 func TestLiveCodexSessionStartCachesEntities(t *testing.T) {
 	ctx, s := openLiveStore(t)
-	entities, err := s.listEntities(ctx)
+	entities, err := s.ListEntities(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestLiveCodexSessionStartCachesEntities(t *testing.T) {
 	}
 }
 
-func openLiveStore(t *testing.T) (context.Context, *store) {
+func openLiveStore(t *testing.T) (context.Context, *graph.Store) {
 	t.Helper()
 	if os.Getenv("MEM4J_LIVE") == "" {
 		t.Skip("set MEM4J_LIVE=1 to run against the live graph")
@@ -68,7 +68,7 @@ func openLiveStore(t *testing.T) (context.Context, *store) {
 			t.Errorf("close driver: %v", err)
 		}
 	})
-	return ctx, &store{driver: driver, db: cred.Database}
+	return ctx, graph.NewStore(driver, cred.Database)
 }
 
 // TestLiveWriteRulesAndMerge exercises the write commands and merge against
@@ -80,14 +80,14 @@ func TestLiveWriteRulesAndMerge(t *testing.T) {
 	t.Cleanup(func() {
 		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cleanCancel()
-		if _, err := neo4j.ExecuteQuery(cleanCtx, s.driver, `
+		if _, err := neo4j.ExecuteQuery(cleanCtx, s.Driver, `
 			MATCH (n)
 			WHERE (n:Scope AND n.name STARTS WITH $prefix)
 			   OR (n:Entity AND n.name STARTS WITH $prefix)
 			   OR (n:Instruction AND n.key STARTS WITH $prefix)
 			DETACH DELETE n`,
 			map[string]any{"prefix": prefix},
-			neo4j.EagerResultTransformer, neo4j.ExecuteQueryWithDatabase(s.db)); err != nil {
+			neo4j.EagerResultTransformer, neo4j.ExecuteQueryWithDatabase(s.DB)); err != nil {
 			t.Errorf("cleanup test nodes: %v", err)
 		}
 	})
@@ -98,23 +98,23 @@ func TestLiveWriteRulesAndMerge(t *testing.T) {
 	instKey := prefix + "inst-1"
 
 	// Entity -> Scope promotion
-	if _, err := neo4j.ExecuteQuery(ctx, s.driver, "CREATE (:Entity {name: $name})",
-		map[string]any{"name": entityScope}, neo4j.EagerResultTransformer, neo4j.ExecuteQueryWithDatabase(s.db)); err != nil {
+	if _, err := neo4j.ExecuteQuery(ctx, s.Driver, "CREATE (:Entity {name: $name})",
+		map[string]any{"name": entityScope}, neo4j.EagerResultTransformer, neo4j.ExecuteQueryWithDatabase(s.DB)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.createScope(ctx, entityScope, "promoted scope", false); err != nil {
+	if err := s.CreateScope(ctx, entityScope, "promoted scope", false); err != nil {
 		t.Fatalf("createScope promoted: %v", err)
 	}
-	if err := s.createScope(ctx, scopeA, "scope A", true); err != nil {
+	if err := s.CreateScope(ctx, scopeA, "scope A", true); err != nil {
 		t.Fatalf("createScope A: %v", err)
 	}
-	if err := s.createScope(ctx, scopeB, "scope B", false); err != nil {
+	if err := s.CreateScope(ctx, scopeB, "scope B", false); err != nil {
 		t.Fatalf("createScope B: %v", err)
 	}
-	if err := s.editScope(ctx, scopeA, "scope A updated"); err != nil {
+	if err := s.EditScope(ctx, scopeA, "scope A updated"); err != nil {
 		t.Fatalf("editScope: %v", err)
 	}
-	listed, err := s.listScopes(ctx)
+	listed, err := s.ListScopes(ctx)
 	if err != nil {
 		t.Fatalf("listScopes: %v", err)
 	}
@@ -129,73 +129,73 @@ func TestLiveWriteRulesAndMerge(t *testing.T) {
 	}
 
 	// Create, edit, link, unlink, last-scope refusal
-	if err := s.createInstruction(ctx, instKey, "Title 1", "Body 1", []string{scopeA}); err != nil {
+	if err := s.CreateInstruction(ctx, instKey, "Title 1", "Body 1", []string{scopeA}); err != nil {
 		t.Fatalf("createInstruction: %v", err)
 	}
 	newTitle, newBody := "Title 2", "Body 2"
-	if err := s.editInstruction(ctx, instKey, &newTitle, &newBody); err != nil {
+	if err := s.EditInstruction(ctx, instKey, &newTitle, &newBody); err != nil {
 		t.Fatalf("editInstruction: %v", err)
 	}
-	if err := s.unlinkInstruction(ctx, instKey, scopeA); err == nil || !strings.Contains(err.Error(), "last scope") {
+	if err := s.UnlinkInstruction(ctx, instKey, scopeA); err == nil || !strings.Contains(err.Error(), "last scope") {
 		t.Fatalf("expected last-scope refusal, got %v", err)
 	}
-	if err := s.linkInstruction(ctx, instKey, scopeB); err != nil {
+	if err := s.LinkInstruction(ctx, instKey, scopeB); err != nil {
 		t.Fatalf("linkInstruction: %v", err)
 	}
 
 	// Merge requires all linked scopes; missingScopes reports only absent ones
-	cands, err := s.fetchCandidates(ctx, []string{scopeA})
+	cands, err := s.InstructionCandidates(ctx, []string{scopeA})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := Merge(cands, []string{scopeA}); len(got) != 0 {
+	if got := graph.Merge(cands, []string{scopeA}); len(got) != 0 {
 		t.Fatalf("merge with only scopeA: got %+v, want empty", got)
 	}
 	missingScope := prefix + "no-such-scope"
-	missing, err := s.missingScopes(ctx, []string{scopeA, missingScope})
+	missing, err := s.MissingScopes(ctx, []string{scopeA, missingScope})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(missing) != 1 || missing[0] != missingScope {
 		t.Fatalf("missingScopes = %v, want [%s]", missing, missingScope)
 	}
-	cands, err = s.fetchCandidates(ctx, []string{scopeA, scopeB})
+	cands, err = s.InstructionCandidates(ctx, []string{scopeA, scopeB})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := Merge(cands, []string{scopeA, scopeB})
+	got := graph.Merge(cands, []string{scopeA, scopeB})
 	if len(got) != 1 || got[0].Key != instKey || got[0].Title != "Title 2" || got[0].Body != "Body 2" {
 		t.Fatalf("merge with both scopes: got %+v", got)
 	}
 
 	// Unlink works when more than one scope is linked
-	if err := s.unlinkInstruction(ctx, instKey, scopeB); err != nil {
+	if err := s.UnlinkInstruction(ctx, instKey, scopeB); err != nil {
 		t.Fatalf("unlinkInstruction: %v", err)
 	}
 
 	// Scope deletion refused while an instruction is still linked
-	if err := s.deleteScope(ctx, scopeA); err == nil || !strings.Contains(err.Error(), "1 linked") {
+	if err := s.DeleteScope(ctx, scopeA); err == nil || !strings.Contains(err.Error(), "1 linked") {
 		t.Fatalf("expected linked-instruction refusal on deleteScope, got %v", err)
 	}
 
 	// Hard delete and verify nodes are gone
-	if err := s.deleteInstruction(ctx, instKey); err != nil {
+	if err := s.DeleteInstruction(ctx, instKey); err != nil {
 		t.Fatalf("deleteInstruction: %v", err)
 	}
-	if err := s.editInstruction(ctx, instKey, &newTitle, nil); err == nil || !strings.Contains(err.Error(), "not found") {
+	if err := s.EditInstruction(ctx, instKey, &newTitle, nil); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("expected not-found after delete, got %v", err)
 	}
-	if err := s.deleteScope(ctx, scopeB); err != nil {
+	if err := s.DeleteScope(ctx, scopeB); err != nil {
 		t.Fatalf("deleteScope: %v", err)
 	}
-	if err := s.editScope(ctx, scopeB, "nope"); err == nil || !strings.Contains(err.Error(), "not found") {
+	if err := s.EditScope(ctx, scopeB, "nope"); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("expected not-found scope after delete, got %v", err)
 	}
 }
 
 func TestLiveGraphQueryReadOnly(t *testing.T) {
 	ctx, s := openLiveStore(t)
-	rows, err := s.queryRead(ctx, "MATCH (s:Scope) RETURN s.name AS name ORDER BY s.name LIMIT 3")
+	rows, err := s.Query(ctx, "MATCH (s:Scope) RETURN s.name AS name ORDER BY s.name LIMIT 3")
 	if err != nil {
 		t.Fatalf("read query: %v", err)
 	}
@@ -204,10 +204,10 @@ func TestLiveGraphQueryReadOnly(t *testing.T) {
 	}
 
 	probe := fmt.Sprintf("_livetest-%d-readonly", time.Now().UnixNano())
-	if _, err := s.queryRead(ctx, fmt.Sprintf("CREATE (:Entity {name: %q})", probe)); err == nil {
+	if _, err := s.Query(ctx, fmt.Sprintf("CREATE (:Entity {name: %q})", probe)); err == nil {
 		t.Fatal("expected read-only query to reject CREATE")
 	}
-	checkRows, err := s.queryRead(ctx, fmt.Sprintf("MATCH (e:Entity {name: %q}) RETURN count(e) AS c", probe))
+	checkRows, err := s.Query(ctx, fmt.Sprintf("MATCH (e:Entity {name: %q}) RETURN count(e) AS c", probe))
 	if err != nil {
 		t.Fatalf("verify nothing written: %v", err)
 	}

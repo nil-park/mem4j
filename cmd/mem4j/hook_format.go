@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/nil-park/mem4j/internal/graph"
+	"github.com/nil-park/mem4j/internal/memtext"
 )
 
 // claudeSessionSoftLimit leaves margin below Claude Code's 10,000-character
@@ -41,7 +44,7 @@ type agyInjectOutput struct {
 	InjectSteps []agyInjectStep `json:"injectSteps"`
 }
 
-func formatSessionContext(activeScopes []string, statePath string, insts []Instruction, allScopes []Scope, entityCtx sessionEntityContext, maxRunes int) string {
+func formatSessionContext(activeScopes []string, statePath string, insts []graph.Instruction, allScopes []graph.Scope, entityCtx sessionEntityContext, maxRunes int) string {
 	if len(insts) == 0 && len(allScopes) == 0 && !entityCtx.Enabled {
 		return ""
 	}
@@ -55,7 +58,7 @@ func formatSessionContext(activeScopes []string, statePath string, insts []Instr
 	return full
 }
 
-func buildSessionContext(activeScopes []string, statePath string, insts []Instruction, allScopes []Scope, entityCtx sessionEntityContext, omittedInstructions bool) string {
+func buildSessionContext(activeScopes []string, statePath string, insts []graph.Instruction, allScopes []graph.Scope, entityCtx sessionEntityContext, omittedInstructions bool) string {
 	var b strings.Builder
 	b.WriteString(mem4jSessionContextHeader + "\n")
 	fmt.Fprintf(&b, "활성 스코프: %s\n", strings.Join(activeScopes, ", "))
@@ -70,11 +73,11 @@ func buildSessionContext(activeScopes []string, statePath string, insts []Instru
 		}
 	} else if len(insts) > 0 {
 		b.WriteString("\n### 적용 중인 상시 지침\n\n")
-		writeMerged(&b, insts)
+		memtext.WriteMerged(&b, insts)
 	}
 	if len(allScopes) > 0 {
 		b.WriteString("\n### 등록된 전체 스코프 목록\n\n")
-		writeScopes(&b, allScopes)
+		memtext.WriteScopes(&b, allScopes)
 	}
 	if sec := formatSessionEntitySection(entityCtx); sec != "" {
 		out := strings.TrimRight(b.String(), "\n")
@@ -91,13 +94,13 @@ func formatScopeFlags(scopes []string) string {
 	return strings.Join(parts, " ")
 }
 
-func formatPromptContext(activeScopes []string, reminders []Reminder, statements []Statement, events []Event) string {
+func formatPromptContext(activeScopes []string, reminders []graph.Reminder, statements []graph.Statement, events []graph.Event) string {
 	header := mem4jPromptContextHeader + "\n" +
 		"현재 프롬프트만 비교해 조회했으므로 현재 작업과 무관한 항목이 포함될 수 있다.\n"
 	return formatPromptBody(header, activeScopes, reminders, statements, events)
 }
 
-func formatPromptBody(header string, activeScopes []string, reminders []Reminder, statements []Statement, events []Event) string {
+func formatPromptBody(header string, activeScopes []string, reminders []graph.Reminder, statements []graph.Statement, events []graph.Event) string {
 	if len(reminders) == 0 && len(statements) == 0 && len(events) == 0 {
 		return ""
 	}
@@ -108,20 +111,20 @@ func formatPromptBody(header string, activeScopes []string, reminders []Reminder
 	}
 	if len(reminders) > 0 {
 		b.WriteString("\n### 조건부 리마인더\n\n")
-		writeReminders(&b, reminders)
+		memtext.WriteReminders(&b, reminders)
 	}
 	if len(statements) > 0 {
 		b.WriteString("\n### 관련 사실\n\n")
-		writeStatements(&b, statements, true)
+		memtext.WriteStatements(&b, statements, true)
 	}
 	if len(events) > 0 {
 		b.WriteString("\n### 관련 이력\n\n")
-		writeEvents(&b, events, true)
+		memtext.WriteEvents(&b, events, true)
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
 
-func recordPromptMatches(entry *hookLogEntry, reminders []Reminder, statements []Statement, events []Event) {
+func recordPromptMatches(entry *hookLogEntry, reminders []graph.Reminder, statements []graph.Statement, events []graph.Event) {
 	for _, r := range reminders {
 		entry.MatchedKeys = append(entry.MatchedKeys, "reminder:"+r.Key)
 		if r.Score > entry.TopScore {

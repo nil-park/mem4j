@@ -1,4 +1,4 @@
-// Package graph reads memories from the shared Neo4j graph.
+// Package graph reads and writes memories in the shared Neo4j graph.
 package graph
 
 import (
@@ -12,6 +12,10 @@ const (
 	// CandidateLimit bounds reads; hitting it means the graph outgrew mem4j.
 	CandidateLimit = 1000
 	TxTimeout      = 20 * time.Second
+
+	DefaultThreshold = 0.75
+	DefaultLimit     = 5
+	MaxNeighborDepth = 3
 )
 
 type Reader struct {

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nil-park/mem4j/internal/graph"
 )
 
 func TestHookLogRotation(t *testing.T) {
@@ -93,8 +95,8 @@ func TestFormatSessionContextFallsBackToActiveFetchOverLimit(t *testing.T) {
 	text := formatSessionContext(
 		[]string{"박광석", "코드 작성"},
 		`C:\tmp\scratchpad\mem4j-state.json`,
-		[]Instruction{{Key: "k1", Title: "긴 지침", Scopes: []string{"박광석", "코드 작성"}, Body: longBody}},
-		[]Scope{{Name: "박광석", Description: "사용자"}},
+		[]graph.Instruction{{Key: "k1", Title: "긴 지침", Scopes: []string{"박광석", "코드 작성"}, Body: longBody}},
+		[]graph.Scope{{Name: "박광석", Description: "사용자"}},
 		sessionEntityContext{},
 		claudeSessionSoftLimit,
 	)
@@ -111,8 +113,8 @@ func TestFormatSessionContextFallsBackToActiveFetchOverLimit(t *testing.T) {
 	noStateText := formatSessionContext(
 		[]string{"박광석", "코드 작성"},
 		"",
-		[]Instruction{{Key: "k1", Title: "긴 지침", Scopes: []string{"박광석", "코드 작성"}, Body: longBody}},
-		[]Scope{{Name: "박광석", Description: "사용자"}},
+		[]graph.Instruction{{Key: "k1", Title: "긴 지침", Scopes: []string{"박광석", "코드 작성"}, Body: longBody}},
+		[]graph.Scope{{Name: "박광석", Description: "사용자"}},
 		sessionEntityContext{},
 		claudeSessionSoftLimit,
 	)

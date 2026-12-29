@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nil-park/mem4j/internal/graph"
 	"github.com/nil-park/mem4j/internal/recall"
 	"github.com/nil-park/mem4j/internal/remote"
 )
@@ -83,7 +84,7 @@ func TestSessionStartSIWCCheck(t *testing.T) {
 		t.Helper()
 		calls := 0
 		deps := sessionStartDeps{
-			openStore: func(context.Context, string) (*store, func(), error) {
+			openStore: func(context.Context, string) (*graph.Store, func(), error) {
 				return nil, nil, errors.New("store unavailable")
 			},
 			checkSignIn: func(ctx context.Context, _ string) (remote.SignInCheck, error) {
@@ -156,7 +157,7 @@ func TestSessionStartSIWCCheck(t *testing.T) {
 	runSessionStartHookWithDeps("claude-session-start", hookOptions{
 		configPath: noScopesCfg, credPath: noCred, logPath: logPath, stateDir: stateDir,
 	}, strings.NewReader(`{"session_id":"s-write-fail","cwd":"C:/Git/known","source":"startup"}`), failingWriter{}, &bytes.Buffer{}, sessionStartDeps{
-		openStore:   func(context.Context, string) (*store, func(), error) { return nil, nil, errors.New("unused") },
+		openStore:   func(context.Context, string) (*graph.Store, func(), error) { return nil, nil, errors.New("unused") },
 		checkSignIn: func(context.Context, string) (remote.SignInCheck, error) { return signedOut, nil },
 	})
 	stFail, _ := loadSessionState(failStatePath)

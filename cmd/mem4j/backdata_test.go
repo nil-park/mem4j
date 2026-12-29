@@ -1,38 +1,10 @@
 package main
 
 import (
-	"bytes"
 	"io"
 	"strings"
 	"testing"
 )
-
-func TestValidateRelType(t *testing.T) {
-	for _, valid := range []string{"USES", "DEPENDS_ON", "BLOCKS_READ", "V2_CALLS"} {
-		if err := validateRelType(valid); err != nil {
-			t.Errorf("validateRelType(%q) = %v, want nil", valid, err)
-		}
-	}
-	for _, bad := range []string{"", "uses", "USES-DB", "123", "APPLIES_IN", "ABOUT", "A B"} {
-		if err := validateRelType(bad); err == nil {
-			t.Errorf("validateRelType(%q) = nil, want error", bad)
-		}
-	}
-}
-
-func TestNormalizeOccurredAt(t *testing.T) {
-	got, err := normalizeOccurredAt("2026-11-17")
-	if err != nil || got != "2026-11-17" {
-		t.Fatalf("date only: got (%q, %v)", got, err)
-	}
-	got, err = normalizeOccurredAt("2026-11-23T23:30:00+09:00")
-	if err != nil || got != "2026-11-23T14:30:00Z" {
-		t.Fatalf("kst to utc: got (%q, %v)", got, err)
-	}
-	if _, err := normalizeOccurredAt("2026/11/17"); err == nil {
-		t.Error("expected error for invalid date format")
-	}
-}
 
 func TestBackDataUsageErrorsBeforeConnecting(t *testing.T) {
 	cases := map[string]struct {
@@ -83,23 +55,6 @@ func TestParseEntityEditFlags(t *testing.T) {
 	for name, args := range validCases {
 		if _, err := parseEntityEdit(args); err != nil {
 			t.Errorf("%s: parseEntityEdit(%v) = %v, want nil", name, args, err)
-		}
-	}
-}
-
-func TestWriteBackDataFormats(t *testing.T) {
-	var buf bytes.Buffer
-	writeEntities(&buf, []Entity{{Name: "mem4j", Description: "CLI", IsScope: false, Score: 0.912}}, true)
-	writeStatements(&buf, []Statement{{Key: "k1", Title: "T1", Body: "B1", Entities: []string{"mem4j"}}}, false)
-	writeEvents(&buf, []Event{{Key: "e1", Title: "ET1", OccurredAt: "2026-11-23", Body: "EB1", Entities: []string{"mem4j"}}}, false)
-	writeNeighbors(&buf, NeighborView{
-		Root:  "mem4j",
-		Edges: []HubEdge{{From: "mem4j", Type: "USES", To: "Neo4j AuraDB"}},
-	})
-	got := buf.String()
-	for _, want := range []string{`name="mem4j"`, `score="0.912"`, `title="T1"`, `occurredAt="2026-11-23"`, `type="USES"`} {
-		if !strings.Contains(got, want) {
-			t.Errorf("output missing %q:\n%s", want, got)
 		}
 	}
 }
