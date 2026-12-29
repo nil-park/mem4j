@@ -24,6 +24,7 @@ import (
 )
 
 const (
+	bucketEnv       = "MEM4J_BUCKET"
 	apiKeyPath      = "/secrets/api-key/api-key.txt"
 	neo4jPath       = "/secrets/neo4j/neo4j.txt"
 	defaultPort     = "8080"
@@ -65,6 +66,10 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
+	bucket := os.Getenv(bucketEnv)
+	if bucket == "" {
+		return fmt.Errorf("%s is not set", bucketEnv)
+	}
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = defaultPort
@@ -86,8 +91,9 @@ func run(logger *slog.Logger) error {
 			RecallEvents:     reader.RecallEvents,
 			ScoreByKeys:      reader.ScoreByKeys,
 		},
-		siwc:   siwc.NewClientWithStore(newSecretStore(googleClient, projectID, logger)),
-		logger: logger,
+		siwc:          siwc.NewClientWithStore(newSecretStore(googleClient, projectID, logger)),
+		conversations: newConversationStore(googleClient, bucket),
+		logger:        logger,
 	}
 	httpServer := &http.Server{
 		Addr:              net.JoinHostPort("", port),

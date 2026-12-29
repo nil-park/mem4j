@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"time"
+
+	"github.com/nil-park/mem4j/internal/conversation"
 )
 
 type claudeLifecycleInput struct {
@@ -164,6 +166,12 @@ func runLifecycleGatherHook(trigger, event, configPath, logPath, stateDir, turns
 		st, _ = loadSessionState(statePath)
 	}
 	entry.Turn = st.Turn.Index
+	if trigger == "session-end" {
+		launchConversationUpload(uploadJob{
+			harness: conversation.Claude, sessionID: in.SessionID, transcriptPath: in.TranscriptPath,
+			workDirs: workDirs, turn: st.Turn.Index, configPath: configPath, logPath: logPath,
+		}, &entry, stderr)
+	}
 	alias := resolveMainModelAlias(in.TranscriptPath, st.Model)
 	launchGatherWorker(cfg, buildGatherJob(trigger, in, workDirs, statePath, st.Turn.Index, alias, configPath, logPath, stateDir, turnsDir), &entry, stderr)
 }

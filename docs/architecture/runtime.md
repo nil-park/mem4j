@@ -7,7 +7,7 @@
 - 메인 세션: 사용자가 맡긴 작업을 수행하며 훅 주입으로 기억을 받는다.
   - 사용자가 요청할 때에만 `mem4j` CLI로 기억을 직접 조회하거나 수정한다.
   - 스스로 기억의 추가·수정을 제안하거나 묻지 않으며, 사용자에게 묻는 기억 관련 질문은 `Instruction` 확인뿐이다.
-- 서버: Cloud Run에서 실행하며, 프롬프트 회상(`query` 단계, 기억 검색, `decision` 단계)과 ChatGPT 로그인을 맡는다.
+- 서버: Cloud Run에서 실행하며, 프롬프트 회상(`query` 단계, 기억 검색, `decision` 단계), ChatGPT 로그인, 대화 기록 저장을 맡는다.
   - `Instruction`과 스코프 조회, `mem4j` 기억 명령, 정제 워커는 PC에서 Neo4j에 직접 접속한다.
 - `query` 단계 모델: 최근 3턴과 현재 프롬프트, 작업 디렉터리, 활성 스코프, 기본 `Entity`, 전체 `Entity` 이름을 보고 조회할 `Entity`와 검색어를 고른다.
 - `decision` 단계 모델: 모은 후보 전체를 한 번에 받아 각 기억의 유용성 점수를 반환한다.
@@ -33,9 +33,9 @@
     - `SessionStart`에서 `claude-session-start`를, `UserPromptSubmit`에서 `claude-user-prompt`를 실행한다.
     - `PostToolUse`에서 `claude-post-tool-use`를, `Stop`에서 `claude-stop`을 실행한다.
     - `PreCompact`에서 `claude-pre-compact`를, `SessionEnd`에서 `claude-session-end`를 실행한다.
-  - `agy`: `SessionStart`에서 `agy-session-start`를, `PreInvocation`에서 `agy-pre-invocation`을 실행한다.
+  - `agy`: `SessionStart`에서 `agy-session-start`를, `PreInvocation`에서 `agy-pre-invocation`을, `Stop`에서 `agy-stop`을 실행한다.
   - Codex
-    - `SessionStart`에서 `codex-session-start`를, `UserPromptSubmit`에서 `codex-user-prompt`를 실행한다.
+    - `SessionStart`에서 `codex-session-start`를, `UserPromptSubmit`에서 `codex-user-prompt`를, `Stop`에서 `codex-stop`을 실행한다.
     - 컨텍스트를 압축한 뒤에도 상시 지침을 다시 불러온다.
 - 머신별 훅 설정은 `~/.config/mem4j/config.json`에서 읽는다.
   - 최상위 키는 `default`와 절대 디렉터리 경로뿐이며, 그 외 키와 객체 안의 알 수 없는 키는 오류로 거부한다.
@@ -121,6 +121,22 @@
   - 메인 세션과 같은 모델로 분기하며, 메인 세션이 고티어 모델일 때에만 실행한다.
     - 고티어 모델: Claude Code에서 Opus 이상, `agy`에서 Gemini 4 Neon 이상
   - `PreCompact`와 `SessionEnd` 시점에 비동기로 실행한다.
+
+## 대화 기록 전송
+
+- 턴이 끝날 때마다 세션 전체의 대화를 트랜스크립트에서 뽑아 서버로 보내고, 서버는 GCS에 세션당 파일 하나로 저장한다.
+  - Claude Code, `agy`, Codex의 `Stop`과 Claude Code의 `SessionEnd`에서 백그라운드로 보낸다.
+  - 전송에 실패해도 다음 턴에 전체를 다시 보내므로 빠진 내용이 채워진다.
+- 세 하네스의 대화를 같은 JSON Lines 형식으로 저장한다.
+  - 사용자 프롬프트, 응답과 도구 사용 중간의 멘트, 도구 입력과 출력, `!`로 실행한 명령, 다른 세션의 메시지, 백그라운드 작업 완료 알림을 트랜스크립트에 기록된 순서대로 넣는다.
+  - 텍스트의 길이는 자르지 않는다.
+  - 훅이 주입한 기억과 지침, 하네스가 넣은 지침, 압축 요약, 추론 내용, 이미지, 토큰 사용량은 넣지 않는다.
+- 서버는 저장된 것보다 늦게 읽은 대화만 반영한다.
+  - 프롬프트 수가 저장된 것보다 적으면 거부하고 오류 로그를 남긴다. 추출 규칙 버전이 더 높으면 반영한다.
+- 다음 대화는 보내지 않는다.
+  - 서브에이전트의 대화
+  - `autoMemory`가 꺼진 디렉터리의 대화
+  - 사용자가 직접 입력한 프롬프트가 없는 대화. 다른 세션의 메시지만 받은 리뷰 세션이 여기에 해당한다.
 
 ## 턴 기록
 

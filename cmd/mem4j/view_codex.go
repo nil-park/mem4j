@@ -25,6 +25,7 @@ type codexRolloutLine struct {
 			TurnTrigger string `json:"turn_trigger"`
 		} `json:"turn_attribution"`
 		Item struct {
+			ID      string           `json:"id"`
 			Type    string           `json:"type"`
 			Content []codexTextBlock `json:"content"`
 		} `json:"item"`

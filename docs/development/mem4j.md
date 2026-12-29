@@ -135,13 +135,28 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
   - 세션별 로그에 두 단계의 소요 시간, 모델, 토큰, 비용, 선택 결과, 후보와 점수, 실패 사유를 기록한다.
     - `query` 단계: `queryMs`, `queryModel`, `queryTokens`, `queryCostUsd`, `queryEntities`, `queryTerms`, `queryError`
     - `decision` 단계: `decisionMs`, `decisionModel`, `decisionTokens`, `decisionCostUsd`, `decisionCandidates`, `decisionScores`, `decisionKept`, `decisionDropped`, `decisionFallback`, `decisionError`
+- 대화 기록 전송
+  - `claude-stop`, `claude-session-end`, `agy-stop`, `codex-stop`은 숨김 서브커맨드 `mem4j hook conversation-upload`를 분리된 프로세스로 시작하고 바로 끝난다.
+    - 답변이 트랜스크립트에 늦게 기록될 수 있으므로 이 프로세스는 2초 기다린 뒤 읽는다.
+  - 세 하네스는 트랜스크립트의 끝에만 내용을 덧붙인다고 전제한다.
+    - 따라서 추출 규칙이 같으면 프롬프트 수가 줄지 않는다. 줄었다면 추출에 문제가 있는 것이므로 서버가 거부한다.
+    - 프롬프트 수가 줄어들 수 있게 추출 규칙을 고칠 때에는 `conversation.RulesVersion`을 올린다.
+  - 세션 하나는 PC 한 대에서만 진행한다고 전제하고, 트랜스크립트를 읽기 시작한 PC 시각으로 최신 여부를 정한다.
+  - 하네스별 특이 사항
+    - Claude Code의 시각은 트랜스크립트 안에서 앞뒤가 바뀔 수 있으므로 시각으로 정렬하지 않는다.
+    - Claude Code의 큐 주입 프롬프트에는 ID가 없어 기록된 시각을 ID로 쓴다.
+    - `agy`가 알려 주는 `transcript.jsonl`은 긴 내용이 잘려 있으므로 같은 폴더의 `transcript_full.jsonl`을 읽는다. 프롬프트 ID로는 `step_index`를 쓴다.
+    - `agy`의 `Stop`은 출력에 `decision`이 필요하다. `continue`가 아닌 값이면 턴이 그대로 끝난다.
+  - Claude Code와 Codex에서 중단한 턴은 `Stop`이 실행되지 않을 수 있으며, 다음 턴의 전송에 포함된다.
+  - 세션별 로그의 `conversation-upload` 항목에 `prompts`와 압축한 크기 `uploadBytes`를 기록한다.
+    - 더 늦게 읽은 대화가 이미 저장되어 있으면 `outdated` 사유로 `skipped`를 기록한다.
 - `config.json` 비활성화 스위치
   - `autoMemory`가 거짓이면 Claude Code, `agy`, Codex의 모든 훅과 숨김 워커가 빈 응답과 `memory_disabled` 로그만 남기고 종료한다.
   - 숨김 워커는 작업 파일에 담긴 `workDirs`로 실행 시점에 다시 확인한다.
 - `agy` `SessionStart` 경고 제약
   - `agy` 훅의 `errorMessage`는 비대화형 `-p` 모드를 비정상 종료로 처리하므로 경고와 설정 오류 전달에 사용하지 않는다.
 - Claude Code 정제 워커
-  - `claude-stop`은 턴 기록만 저장하고, `claude-pre-compact`와 `claude-session-end`는 턴을 기록하지 않고 정제 워커를 시작한다.
+  - `claude-stop`은 정제 워커를 시작하지 않고, `claude-pre-compact`와 `claude-session-end`는 턴을 기록하지 않고 정제 워커를 시작한다.
   - 메인 모델 계열이 `opus` 또는 `fable`일 때에만 작업 파일(`mem4j-gather-job-<트리거>-*.json`)을 생성한다.
     - 메인 모델 ID는 트랜스크립트의 마지막 비-사이드체인 `assistant` 항목에서 우선 읽고, 없으면 상태 파일의 `model`로 폴백한다.
     - 정제 워커의 `claude -p` 분기 호출에는 버전이 붙은 ID 대신 계열 별칭(`opus` 또는 `fable`)을 넘긴다.
@@ -263,7 +278,7 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
     - 비용을 계산하지 못한 응답이 하나라도 포함되면 합친 행에는 비용을 표시하지 않는다.
   - 주입 키와 중복 키가 모두 없는 `ok`나 `skipped` 상태의 `PostToolUse` 훅 행은 표시하지 않는다.
     - 표시되는 `PostToolUse` 훅 행에는 로그의 `toolName`이 있으면 도구 이름을 함께 적는다.
-  - 상태가 `ok`나 `skipped`인 `Stop` 훅 행도 표시하지 않는다.
+  - 상태가 `ok`나 `skipped`인 `Stop` 훅 행과 대화 기록 전송 행도 표시하지 않는다.
   - 사유가 `peer_prompt`나 `task_notification`인 `skipped` 상태의 `UserPromptSubmit` 훅 행도 표시하지 않는다.
   - 같은 메시지가 연속되는 `PostToolUse` 항목은 하나로 묶어 횟수와 평균 소요 시간을 표시한다.
   - 주입(`inject`) 행의 버튼으로 mem4j가 메인 세션에 실제로 주입한 본문을 펼쳐 볼 수 있다.
