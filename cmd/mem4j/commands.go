@@ -1,23 +1,19 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
-	"github.com/nil-park/mem4j/internal/graph"
 	"github.com/nil-park/mem4j/internal/memtext"
 )
 
 type parsedCommand struct {
-	credPath    string
-	helpText    string
-	execNoStore func(stdout, stderr io.Writer) error
-	exec        func(ctx context.Context, s *graph.Store, stdout, stderr io.Writer) error
+	helpText string
+	call     *memoryCall
+	exec     func(stdout, stderr io.Writer) error
 }
 
 type scopeList []string
@@ -29,8 +25,7 @@ func (s *scopeList) Set(v string) error {
 	return nil
 }
 
-// parseCommand validates the resource, action, flags, and any body input
-// before credentials are read or Neo4j is contacted.
+// parseCommand reads the flags and any body input before the server is contacted.
 func parseCommand(args []string, stdin io.Reader) (parsedCommand, error) {
 	cmd, err := dispatchCommand(args, stdin)
 	var h helpRequest
@@ -62,9 +57,9 @@ func dispatchCommand(args []string, stdin io.Reader) (parsedCommand, error) {
 	case "entity":
 		return parseEntityCommand(args[1:], stdin)
 	case "statement":
-		return parseFactCommand("statement", "Statement", args[1:], stdin)
+		return parseFactCommand("statement", args[1:], stdin)
 	case "event":
-		return parseFactCommand("event", "Event", args[1:], stdin)
+		return parseFactCommand("event", args[1:], stdin)
 	case "graph":
 		return parseGraphCommand(args[1:], stdin)
 	case "hook":
@@ -83,19 +78,17 @@ func parseScopeCommand(args []string, stdin io.Reader) (parsedCommand, error) {
 	}
 	switch args[0] {
 	case "list":
-		return parseScopeList(args[1:])
+		return parseHubList("scope", args[1:])
 	case "create":
 		return parseScopeCreate(args[1:])
 	case "edit":
 		return parseScopeEdit(args[1:])
-	case "link":
-		return parseHubLink("Scope", "scope link", args[1:], true)
-	case "unlink":
-		return parseHubLink("Scope", "scope unlink", args[1:], false)
+	case "link", "unlink":
+		return parseHubLink("scope", args[0], args[1:])
 	case "neighbors":
-		return parseHubNeighbors("Scope", "scope neighbors", args[1:])
+		return parseHubNeighbors("scope", args[1:])
 	case "delete":
-		return parseScopeDelete(args[1:])
+		return parseHubDelete("scope", args[1:])
 	default:
 		return parsedCommand{}, fmt.Errorf("unknown scope action %q", args[0])
 	}
@@ -115,22 +108,19 @@ func parseInstructionCommand(args []string, stdin io.Reader) (parsedCommand, err
 		return parseInstructionCreate(args[1:], stdin)
 	case "edit":
 		return parseInstructionEdit(args[1:], stdin)
-	case "link":
-		return parseInstructionLink(args[1:], true)
-	case "unlink":
-		return parseInstructionLink(args[1:], false)
+	case "link", "unlink":
+		return parseScopeLink("instruction", args[0], args[1:])
 	case "delete":
-		return parseInstructionDelete(args[1:])
+		return parseKeyDelete("instruction", args[1:])
 	default:
 		return parsedCommand{}, fmt.Errorf("unknown instruction action %q", args[0])
 	}
 }
 
-func newFlagSet(name string) (*flag.FlagSet, *string) {
+func newFlagSet(name string) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	cred := fs.String("credentials", "", "Aura credential file (KEY=VALUE; default ~/.config/mem4j/.secrets/neo4j.txt)")
-	return fs, cred
+	return fs
 }
 
 func parseFlags(fs *flag.FlagSet, args []string) error {
@@ -154,29 +144,4 @@ func flagProvided(fs *flag.FlagSet, name string) bool {
 		}
 	})
 	return found
-}
-
-func resolveTextInput(fs *flag.FlagSet, textFlag, text, file string, stdin io.Reader) (string, bool, error) {
-	hasText := flagProvided(fs, textFlag)
-	hasFile := flagProvided(fs, "file")
-	if hasText && hasFile {
-		return "", false, fmt.Errorf("specify only one of -%s or -file", textFlag)
-	}
-	if hasText {
-		return memtext.NormalizeText(text), true, nil
-	}
-	if !hasFile {
-		return "", false, nil
-	}
-	var raw []byte
-	var err error
-	if file == "-" {
-		raw, err = io.ReadAll(stdin)
-	} else {
-		raw, err = os.ReadFile(file)
-	}
-	if err != nil {
-		return "", false, err
-	}
-	return memtext.NormalizeText(string(raw)), true, nil
 }

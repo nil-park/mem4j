@@ -35,7 +35,7 @@ func parseSIWCCommand(args []string, stdin io.Reader) (parsedCommand, error) {
 		return parsedCommand{}, err
 	}
 	return parsedCommand{
-		execNoStore: func(stdout, stderr io.Writer) error {
+		exec: func(stdout, stderr io.Writer) error {
 			serverURL, err := configuredServerURL()
 			if err != nil {
 				return err

@@ -25,7 +25,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"time"
 
 	"github.com/neo4j/neo4j-go-driver/v5/neo4j"
 	"github.com/nil-park/mem4j/internal/graph"
@@ -47,20 +46,14 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		_, err := io.WriteString(stdout, cmd.helpText)
 		return err
 	}
-	if cmd.execNoStore != nil {
-		return cmd.execNoStore(stdout, stderr)
+	if cmd.call != nil {
+		return cmd.call.run(stdout, stderr)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	s, closeStore, err := openStore(ctx, cmd.credPath)
-	if err != nil {
-		return err
-	}
-	defer closeStore()
-
-	return cmd.exec(ctx, s, stdout, stderr)
+	return cmd.exec(stdout, stderr)
 }
 
+// openStore connects to the graph directly, which only the hooks that restore
+// instructions still do.
 func openStore(ctx context.Context, credPath string) (*graph.Store, func(), error) {
 	var err error
 	if credPath == "" {

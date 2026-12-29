@@ -4,12 +4,12 @@
 
 ## CLI 기본 설정과 도움말
 
-- Neo4j 기본 자격 증명 파일 경로는 `~/.config/mem4j/.secrets/neo4j.txt`다.
-  - 다른 경로의 파일을 쓰려면 `-credentials <경로>`를 지정한다.
-- 프롬프트 회상과 `mem4j siwc`는 `mem4j` 서버를 거친다.
+- 프롬프트 회상, 기억 명령, `mem4j siwc`는 `mem4j` 서버를 거친다.
   - `~/.config/mem4j/config.json`의 `default.serverUrl`에 서버 주소를 적고, `~/.config/mem4j/.secrets/api-key.txt`에 서버 API Key를 저장한다.
-- 임베딩을 호출하는 명령의 GCP 기본 자격 증명 파일 경로는 `~/.config/mem4j/.secrets/gcp.json`이다.
-  - 다른 경로의 파일을 쓰려면 `-gcp-credentials <경로>`를 지정한다.
+  - 기억을 수정하는 명령이 `the change may have been saved`라는 오류로 끝나면, 이미 저장됐을 수 있으므로 먼저 조회한 뒤 다시 실행한다.
+- 세션을 시작할 때와 `agy`가 컨텍스트를 압축한 뒤에 상시 지침을 조회하는 훅은 Neo4j에 직접 접속한다.
+  - 기본 자격 증명 파일 경로는 `~/.config/mem4j/.secrets/neo4j.txt`다.
+  - 다른 경로의 파일을 쓰려면 훅 명령에 `-credentials <경로>`를 지정한다.
 - 명령 목록과 플래그는 `--help`나 `help` 서브커맨드로 확인한다.
 
 ```bash

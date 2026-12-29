@@ -1,18 +1,60 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
 
 	"github.com/nil-park/mem4j/internal/graph"
-	"github.com/nil-park/mem4j/internal/memtext"
+	"github.com/nil-park/mem4j/internal/remote"
 )
 
+func parseReminderCommand(args []string, stdin io.Reader) (parsedCommand, error) {
+	if len(args) == 0 {
+		return parsedCommand{}, errors.New("usage: mem4j reminder <recall|create|edit|link|unlink|delete> [flags]")
+	}
+	if cmd, ok, err := handleResourceHelp("reminder", args, stdin); ok {
+		return cmd, err
+	}
+	switch args[0] {
+	case "recall":
+		return parseReminderRecall(args[1:], stdin)
+	case "create":
+		return parseReminderCreate(args[1:], stdin)
+	case "edit":
+		return parseReminderEdit(args[1:], stdin)
+	case "link", "unlink":
+		return parseScopeLink("reminder", args[0], args[1:])
+	case "delete":
+		return parseKeyDelete("reminder", args[1:])
+	default:
+		return parsedCommand{}, fmt.Errorf("unknown reminder action %q", args[0])
+	}
+}
+
+func parseReminderRecall(args []string, stdin io.Reader) (parsedCommand, error) {
+	fs := newFlagSet("reminder recall")
+	query := fs.String("query", "", "conversation context text to match against reminder descriptions")
+	file := fs.String("file", "", "path to query text file, or '-' for stdin")
+	threshold := fs.Float64("threshold", graph.DefaultThreshold, "minimum cosine similarity score (-1..1)")
+	limit := fs.Int("limit", graph.DefaultLimit, "maximum number of reminders to return")
+	var scopes scopeList
+	fs.Var(&scopes, "scope", "active scope name, repeatable")
+	if err := parseFlags(fs, args); err != nil {
+		return parsedCommand{}, err
+	}
+	text, err := requiredTextInput(fs, "query", *query, *file, stdin)
+	if err != nil {
+		return parsedCommand{}, err
+	}
+	return callTool("reminder_recall", remote.ReminderRecallInput{
+		RecallOptions: remote.RecallOptions{Query: text, Threshold: threshold, Limit: limit},
+		Scopes:        scopes,
+	})
+}
+
 func parseReminderCreate(args []string, stdin io.Reader) (parsedCommand, error) {
-	fs, cred := newFlagSet("reminder create")
-	gcpCred := fs.String("gcp-credentials", "", "GCP service account JSON (default ~/.config/mem4j/.secrets/gcp.json)")
+	fs := newFlagSet("reminder create")
 	key := fs.String("key", "", "unique reminder key (auto-generated 10-char ID if omitted)")
 	title := fs.String("title", "", "short reminder title")
 	desc := fs.String("description", "", "trigger description used for embedding")
@@ -23,41 +65,15 @@ func parseReminderCreate(args []string, stdin io.Reader) (parsedCommand, error) 
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	k, t, d := memtext.NormalizeText(*key), memtext.NormalizeText(*title), memtext.NormalizeText(*desc)
-	if t == "" || d == "" || len(scopes) == 0 {
-		return parsedCommand{}, errors.New("reminder create requires -title, -description, and at least one -scope")
-	}
-	text, provided, err := resolveTextInput(fs, "body", *body, *file, stdin)
+	text, err := requiredTextInput(fs, "body", *body, *file, stdin)
 	if err != nil {
 		return parsedCommand{}, err
 	}
-	if !provided || text == "" {
-		return parsedCommand{}, errors.New("reminder create requires a non-empty -body or -file")
-	}
-	return parsedCommand{
-		credPath: *cred,
-		exec: func(ctx context.Context, s *graph.Store, stdout, _ io.Writer) error {
-			emb, err := newVertexEmbedder(ctx, *gcpCred)
-			if err != nil {
-				return err
-			}
-			vec, err := emb.Embed(ctx, d, taskTypeDocument)
-			if err != nil {
-				return err
-			}
-			createdKey, err := s.CreateReminder(ctx, k, t, d, text, vec, scopes)
-			if err != nil {
-				return err
-			}
-			fmt.Fprintf(stdout, "created reminder %q\n", createdKey)
-			return nil
-		},
-	}, nil
+	return callTool("reminder_create", remote.ReminderCreateInput{Key: *key, Title: *title, Description: *desc, Body: text, Scopes: scopes})
 }
 
 func parseReminderEdit(args []string, stdin io.Reader) (parsedCommand, error) {
-	fs, cred := newFlagSet("reminder edit")
-	gcpCred := fs.String("gcp-credentials", "", "GCP service account JSON (default ~/.config/mem4j/.secrets/gcp.json)")
+	fs := newFlagSet("reminder edit")
 	key := fs.String("key", "", "reminder key")
 	title := fs.String("title", "", "new reminder title")
 	desc := fs.String("description", "", "new trigger description")
@@ -66,113 +82,11 @@ func parseReminderEdit(args []string, stdin io.Reader) (parsedCommand, error) {
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	k := memtext.NormalizeText(*key)
-	if k == "" {
-		return parsedCommand{}, errors.New("reminder edit requires -key")
-	}
-	var newTitle, newDesc, newBody *string
-	if flagProvided(fs, "title") {
-		t := memtext.NormalizeText(*title)
-		if t == "" {
-			return parsedCommand{}, errors.New("reminder edit: -title cannot be empty")
-		}
-		newTitle = &t
-	}
-	if flagProvided(fs, "description") {
-		d := memtext.NormalizeText(*desc)
-		if d == "" {
-			return parsedCommand{}, errors.New("reminder edit: -description cannot be empty")
-		}
-		newDesc = &d
-	}
-	text, bodyProvided, err := resolveTextInput(fs, "body", *body, *file, stdin)
+	text, err := textInput(fs, "body", *body, *file, stdin)
 	if err != nil {
 		return parsedCommand{}, err
 	}
-	if bodyProvided {
-		if text == "" {
-			return parsedCommand{}, errors.New("reminder edit: body cannot be empty")
-		}
-		newBody = &text
-	}
-	if newTitle == nil && newDesc == nil && newBody == nil {
-		return parsedCommand{}, errors.New("reminder edit requires at least one of -title, -description, -body, or -file")
-	}
-	return parsedCommand{
-		credPath: *cred,
-		exec: func(ctx context.Context, s *graph.Store, stdout, _ io.Writer) error {
-			var vec []float64
-			if newDesc != nil {
-				emb, err := newVertexEmbedder(ctx, *gcpCred)
-				if err != nil {
-					return err
-				}
-				vec, err = emb.Embed(ctx, *newDesc, taskTypeDocument)
-				if err != nil {
-					return err
-				}
-			}
-			if err := s.EditReminder(ctx, k, newTitle, newDesc, newBody, vec); err != nil {
-				return err
-			}
-			fmt.Fprintf(stdout, "updated reminder %q\n", k)
-			return nil
-		},
-	}, nil
-}
-
-func parseReminderLink(args []string, link bool) (parsedCommand, error) {
-	cmdName := "reminder unlink"
-	if link {
-		cmdName = "reminder link"
-	}
-	fs, cred := newFlagSet(cmdName)
-	key := fs.String("key", "", "reminder key")
-	scope := fs.String("scope", "", "scope name")
-	if err := parseFlags(fs, args); err != nil {
-		return parsedCommand{}, err
-	}
-	k, sc := memtext.NormalizeText(*key), memtext.NormalizeText(*scope)
-	if k == "" || sc == "" {
-		return parsedCommand{}, fmt.Errorf("%s requires -key and -scope", cmdName)
-	}
-	return parsedCommand{
-		credPath: *cred,
-		exec: func(ctx context.Context, s *graph.Store, stdout, _ io.Writer) error {
-			if link {
-				if err := s.LinkReminder(ctx, k, sc); err != nil {
-					return err
-				}
-				fmt.Fprintf(stdout, "linked %q to %q\n", k, sc)
-				return nil
-			}
-			if err := s.UnlinkReminder(ctx, k, sc); err != nil {
-				return err
-			}
-			fmt.Fprintf(stdout, "unlinked %q from %q\n", k, sc)
-			return nil
-		},
-	}, nil
-}
-
-func parseReminderDelete(args []string) (parsedCommand, error) {
-	fs, cred := newFlagSet("reminder delete")
-	key := fs.String("key", "", "reminder key")
-	if err := parseFlags(fs, args); err != nil {
-		return parsedCommand{}, err
-	}
-	k := memtext.NormalizeText(*key)
-	if k == "" {
-		return parsedCommand{}, errors.New("reminder delete requires -key")
-	}
-	return parsedCommand{
-		credPath: *cred,
-		exec: func(ctx context.Context, s *graph.Store, stdout, _ io.Writer) error {
-			if err := s.DeleteReminder(ctx, k); err != nil {
-				return err
-			}
-			fmt.Fprintf(stdout, "deleted reminder %q\n", k)
-			return nil
-		},
-	}, nil
+	return callTool("reminder_edit", remote.ReminderEditInput{
+		Key: *key, Title: optionalFlag(fs, "title", title), Description: optionalFlag(fs, "description", desc), Body: text,
+	})
 }

@@ -63,7 +63,7 @@ func parseStopHook(args []string, stdin io.Reader) (parsedCommand, error) {
 	}
 	cfgFile, logFile, sDir, tDir := *cfgPath, *logPath, *stateDir, *turnsDir
 	return parsedCommand{
-		execNoStore: func(stdout, stderr io.Writer) error {
+		exec: func(stdout, stderr io.Writer) error {
 			runStopHook(cfgFile, logFile, sDir, tDir, stdin, stderr)
 			return nil
 		},

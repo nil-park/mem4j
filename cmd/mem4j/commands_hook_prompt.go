@@ -66,7 +66,7 @@ func parsePromptHook(action string, args []string, stdin io.Reader) (parsedComma
 		return parsedCommand{}, err
 	}
 	return parsedCommand{
-		execNoStore: func(stdout, stderr io.Writer) error {
+		exec: func(stdout, stderr io.Writer) error {
 			runPromptHook(action, opts, stdin, stdout, stderr)
 			return nil
 		},
@@ -74,7 +74,8 @@ func parsePromptHook(action string, args []string, stdin io.Reader) (parsedComma
 }
 
 func parsePromptHookFlags(action string, args []string) (hookOptions, error) {
-	fs, cred := newFlagSet("hook " + action)
+	fs := newFlagSet("hook " + action)
+	cred := fs.String("credentials", "", "Aura credential file (KEY=VALUE; default ~/.config/mem4j/.secrets/neo4j.txt)")
 	cfgPath := fs.String("config", "", "hook config file (default ~/.config/mem4j/config.json)")
 	logPath := fs.String("log", "", "hook JSONL log file (default ~/.config/mem4j/hook.log)")
 	stateDir := fs.String("state-dir", "", "override directory for session state files")

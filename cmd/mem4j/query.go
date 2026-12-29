@@ -1,14 +1,11 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 
-	"github.com/nil-park/mem4j/internal/graph"
-	"github.com/nil-park/mem4j/internal/memtext"
+	"github.com/nil-park/mem4j/internal/remote"
 )
 
 func parseGraphCommand(args []string, stdin io.Reader) (parsedCommand, error) {
@@ -27,27 +24,15 @@ func parseGraphCommand(args []string, stdin io.Reader) (parsedCommand, error) {
 }
 
 func parseGraphQuery(args []string, stdin io.Reader) (parsedCommand, error) {
-	fs, cred := newFlagSet("graph query")
+	fs := newFlagSet("graph query")
 	cypher := fs.String("cypher", "", "read-only Cypher query")
 	file := fs.String("file", "", "path to Cypher file, or '-' for stdin")
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	q, provided, err := resolveTextInput(fs, "cypher", *cypher, *file, stdin)
+	text, err := requiredTextInput(fs, "cypher", *cypher, *file, stdin)
 	if err != nil {
 		return parsedCommand{}, err
 	}
-	if !provided || strings.TrimSpace(q) == "" {
-		return parsedCommand{}, errors.New("graph query requires a non-empty -cypher or -file")
-	}
-	return parsedCommand{
-		credPath: *cred,
-		exec: func(ctx context.Context, s *graph.Store, stdout, _ io.Writer) error {
-			rows, err := s.Query(ctx, q)
-			if err != nil {
-				return err
-			}
-			return memtext.WriteJSONLines(stdout, rows)
-		},
-	}, nil
+	return callTool("graph_query", remote.GraphQueryInput{Cypher: text})
 }
