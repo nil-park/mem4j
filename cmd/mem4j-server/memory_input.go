@@ -26,6 +26,14 @@ func (c *inputCheck) text(field, value string) string {
 	return memtext.NormalizeText(value)
 }
 
+// newKey returns "" when the store has to generate the key.
+func (c *inputCheck) newKey(value string) string {
+	if value == "" {
+		return ""
+	}
+	return c.text("key", value)
+}
+
 func (c *inputCheck) optionalText(field string, value *string) *string {
 	if value == nil {
 		return nil
@@ -46,7 +54,7 @@ func (c *inputCheck) optionalTexts(field string, values []string) []string {
 	for i, v := range values {
 		out[i] = c.text(field, v)
 	}
-	return out
+	return graph.Dedup(out)
 }
 
 func (c *inputCheck) occurredAt(value string) string {

@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/neo4j/neo4j-go-driver/v5/neo4j"
 	"github.com/nil-park/mem4j/internal/remote"
+	"github.com/nil-park/mem4j/internal/vertex"
 )
 
 func (s *server) memoryMCPHandler() http.Handler {
@@ -41,7 +43,11 @@ func (s *server) limitAndLogToolCalls(next mcp.MethodHandler) mcp.MethodHandler 
 				callErr = errors.New("tool call was rejected")
 			}
 		}
-		attrs := []any{"tool", call.Params.Name, "durationMs", time.Since(start).Milliseconds(), "ok", callErr == nil}
+		tool := call.Params.Name
+		if err != nil {
+			tool = "unknown" // The name came from the caller, not from our list.
+		}
+		attrs := []any{"tool", tool, "durationMs", time.Since(start).Milliseconds(), "ok", callErr == nil}
 		if cause := dependencyFailure(callErr); cause != "" {
 			s.logger.Warn("memory tool failed", append(attrs, "error", cause)...)
 		} else {
@@ -51,19 +57,27 @@ func (s *server) limitAndLogToolCalls(next mcp.MethodHandler) mcp.MethodHandler 
 	}
 }
 
-// dependencyFailure describes a failure of Neo4j or Vertex AI. It returns ""
-// for rejected input, because those messages can quote memories.
+// dependencyFailure describes a failure of Neo4j or Vertex AI without text that
+// can quote memories. It returns "" for rejected input.
 func dependencyFailure(err error) string {
 	var dbErr *neo4j.Neo4jError
 	var embedErr *embedError
+	var statusErr *vertex.StatusError
 	switch {
 	case err == nil:
 		return ""
 	case errors.As(err, &dbErr):
-		return dbErr.Code // The message can quote the query.
-	case errors.As(err, &embedErr), neo4j.IsConnectivityError(err),
-		errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
-		return err.Error()
+		return dbErr.Code
+	case errors.As(err, &statusErr):
+		return fmt.Sprintf("Vertex AI returned HTTP %d", statusErr.Code)
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timed out"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.As(err, &embedErr):
+		return "Vertex AI request failed"
+	case neo4j.IsConnectivityError(err):
+		return "Neo4j connection failed"
 	}
 	return ""
 }

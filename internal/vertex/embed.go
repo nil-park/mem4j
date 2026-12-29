@@ -34,6 +34,16 @@ func NewEmbedder(client *http.Client, projectID string) *Embedder {
 	return &Embedder{Endpoint: fmt.Sprintf(endpointFmt, projectID, embeddingModel), Client: client}
 }
 
+// StatusError is an HTTP error from Vertex AI. Body can quote the input text.
+type StatusError struct {
+	Code int
+	Body string
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("Vertex AI embedContent returned HTTP %d: %s", e.Code, e.Body)
+}
+
 type embedRequest struct {
 	Content              embedContent `json:"content"`
 	TaskType             string       `json:"taskType,omitempty"`
@@ -83,7 +93,7 @@ func (e *Embedder) Embed(ctx context.Context, text, taskType string) ([]float64,
 		return nil, fmt.Errorf("read embed response: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Vertex AI embedContent returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, &StatusError{Code: resp.StatusCode, Body: strings.TrimSpace(string(body))}
 	}
 	var parsed embedResponse
 	if err := json.Unmarshal(body, &parsed); err != nil {

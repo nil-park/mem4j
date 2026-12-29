@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/nil-park/mem4j/internal/graph"
 	"github.com/nil-park/mem4j/internal/remote"
+	"github.com/nil-park/mem4j/internal/vertex"
 )
 
 type withAPIKey struct{}
@@ -68,6 +69,7 @@ func TestMemoryToolsRejectBadInput(t *testing.T) {
 		"nothing to edit":          {"event_edit", map[string]any{"key": "k"}, "at least one of"},
 		"empty edit":               {"reminder_edit", map[string]any{"key": "k", "body": ""}, "body cannot be empty"},
 		"empty create description": {"statement_create", map[string]any{"title": "t", "body": "b", "description": "", "entities": []string{"e"}}, "description cannot be empty"},
+		"blank key":                {"reminder_create", map[string]any{"key": " ", "title": "t", "description": "d", "body": "b", "scopes": []string{"s"}}, "key cannot be empty"},
 		"bad event time":           {"event_create", map[string]any{"title": "t", "body": "b", "entities": []string{"e"}, "occurredAt": "2026/12/29"}, "invalid occurredAt"},
 		"reserved relation":        {"scope_link", map[string]any{"from": "a", "to": "b", "type": "ABOUT"}, "reserved"},
 		"rename to itself":         {"entity_edit", map[string]any{"name": "a", "newName": "a"}, "must differ"},
@@ -144,11 +146,20 @@ func TestMCPRequiresAPIKeyAndLimitsBody(t *testing.T) {
 
 func TestToolLogOmitsMemoryText(t *testing.T) {
 	var log bytes.Buffer
-	session := connectMCP(t, &server{apiKey: testKey, memory: &memoryTools{}, logger: newLogger(&log)})
+	embed := func(_ context.Context, text, _ string) ([]float64, error) {
+		return nil, &vertex.StatusError{Code: http.StatusBadRequest, Body: "bad input: " + text}
+	}
+	session := connectMCP(t, &server{apiKey: testKey, memory: &memoryTools{embed: embed}, logger: newLogger(&log)})
 	callTool(t, session, "event_create", map[string]any{"title": "private-title", "body": "private-body", "entities": []string{"e"}, "occurredAt": "private-time"})
+	callTool(t, session, "entity_recall", map[string]any{"query": "private-query"})
+	if _, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "private-tool"}); err == nil {
+		t.Error("an unknown tool was accepted")
+	}
 	got := log.String()
-	if !strings.Contains(got, `"tool":"event_create"`) || !strings.Contains(got, `"ok":false`) {
-		t.Errorf("log = %s", got)
+	for _, want := range []string{`"tool":"event_create"`, `"tool":"entity_recall"`, "Vertex AI returned HTTP 400", `"tool":"unknown"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("log has no %s: %s", want, got)
+		}
 	}
 	if strings.Contains(got, "private") {
 		t.Errorf("log contains memory text: %s", got)

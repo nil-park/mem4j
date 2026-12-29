@@ -15,7 +15,7 @@ import (
 
 func (m *memoryTools) registerScopeTools(s *mcp.Server) {
 	addTool(s, readsMemory, "scope_list", "List all scopes.", m.listScopes)
-	addTool(s, addsMemory, "scope_create", "Create a scope, or make an existing entity a scope too.", m.createScope)
+	addTool(s, overwritesMemory, "scope_create", "Create a scope, or make an existing entity a scope too and replace its description.", m.createScope)
 	addTool(s, overwritesMemory, "scope_edit", "Replace a scope description.", m.editScope)
 	addTool(s, addsMemory, "scope_link", "Link two scopes.", m.linkHubs("Scope", true))
 	addTool(s, overwritesMemory, "scope_unlink", "Remove a link between two scopes.", m.linkHubs("Scope", false))
@@ -26,7 +26,7 @@ func (m *memoryTools) registerScopeTools(s *mcp.Server) {
 func (m *memoryTools) registerEntityTools(s *mcp.Server) {
 	addTool(s, readsMemory, "entity_list", "List all entities.", m.listEntities)
 	addTool(s, readsMemory, "entity_recall", "Search entities by meaning.", m.recallEntities)
-	addTool(s, addsMemory, "entity_create", "Create an entity, or make an existing scope an entity too.", m.createEntity)
+	addTool(s, overwritesMemory, "entity_create", "Create an entity, or make an existing scope an entity too and replace its description.", m.createEntity)
 	addTool(s, overwritesMemory, "entity_edit", "Rename an entity or replace its description.", m.editEntity)
 	addTool(s, addsMemory, "entity_link", "Link two entities.", m.linkHubs("Entity", true))
 	addTool(s, overwritesMemory, "entity_unlink", "Remove a link between two entities.", m.linkHubs("Entity", false))

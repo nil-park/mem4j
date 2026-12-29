@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"sync/atomic"
+	"sync"
 
 	"github.com/neo4j/neo4j-go-driver/v5/neo4j"
 )
@@ -21,7 +21,8 @@ var constraintQueries = []string{
 // Store adds writes to Reader. Create it with NewStore.
 type Store struct {
 	Reader
-	constraintsReady atomic.Bool
+	constraintsMu    sync.Mutex
+	constraintsReady bool
 }
 
 func NewStore(driver neo4j.DriverWithContext, db string) *Store {
@@ -29,7 +30,9 @@ func NewStore(driver neo4j.DriverWithContext, db string) *Store {
 }
 
 func (s *Store) ensureConstraints(ctx context.Context) error {
-	if s.constraintsReady.Load() {
+	s.constraintsMu.Lock()
+	defer s.constraintsMu.Unlock()
+	if s.constraintsReady {
 		return nil
 	}
 	for _, q := range constraintQueries {
@@ -39,7 +42,7 @@ func (s *Store) ensureConstraints(ctx context.Context) error {
 			return err
 		}
 	}
-	s.constraintsReady.Store(true)
+	s.constraintsReady = true
 	return nil
 }
 

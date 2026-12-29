@@ -104,7 +104,8 @@ func (m *memoryTools) recallReminders(ctx context.Context, in remote.ReminderRec
 
 func (m *memoryTools) createReminder(ctx context.Context, in remote.ReminderCreateInput) (toolOutput, error) {
 	var c inputCheck
-	title, description, body := c.text("title", in.Title), c.text("description", in.Description), c.text("body", in.Body)
+	key, title := c.newKey(in.Key), c.text("title", in.Title)
+	description, body := c.text("description", in.Description), c.text("body", in.Body)
 	scopes := c.texts("scopes", in.Scopes)
 	if c.err != nil {
 		return toolOutput{}, c.err
@@ -113,7 +114,7 @@ func (m *memoryTools) createReminder(ctx context.Context, in remote.ReminderCrea
 	if err != nil {
 		return toolOutput{}, err
 	}
-	key, err := m.store.CreateReminder(ctx, memtext.NormalizeText(in.Key), title, description, body, vec, scopes)
+	key, err = m.store.CreateReminder(ctx, key, title, description, body, vec, scopes)
 	if err != nil {
 		return toolOutput{}, err
 	}

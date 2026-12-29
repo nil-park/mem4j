@@ -107,7 +107,7 @@ func (m *memoryTools) createEvent(ctx context.Context, in remote.EventCreateInpu
 // createFact takes occurredAt only for an event.
 func (m *memoryTools) createFact(ctx context.Context, kind, label string, in remote.StatementCreateInput, occurredAt *string) (toolOutput, error) {
 	var c inputCheck
-	title, body := c.text("title", in.Title), c.text("body", in.Body)
+	key, title, body := c.newKey(in.Key), c.text("title", in.Title), c.text("body", in.Body)
 	entities := c.texts("entities", in.Entities)
 	description := body
 	if d := c.optionalText("description", in.Description); d != nil {
@@ -124,7 +124,7 @@ func (m *memoryTools) createFact(ctx context.Context, kind, label string, in rem
 	if err != nil {
 		return toolOutput{}, err
 	}
-	key, err := m.store.CreateFact(ctx, label, memtext.NormalizeText(in.Key), title, description, at, body, vec, entities)
+	key, err = m.store.CreateFact(ctx, label, key, title, description, at, body, vec, entities)
 	if err != nil {
 		return toolOutput{}, err
 	}
