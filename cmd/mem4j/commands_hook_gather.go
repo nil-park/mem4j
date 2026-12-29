@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"time"
+
+	"github.com/nil-park/mem4j/internal/conversation"
 )
 
 type claudeLifecycleInput struct {
@@ -152,6 +154,10 @@ func runLifecycleGatherHook(trigger, event, configPath, logPath, stateDir, turns
 	statePath, _ := resolveSessionStatePath(false, in.ScratchpadDir, in.SessionID, stateDir)
 	var st sessionState
 	if trigger == "session-end" {
+		launchConversationUpload(uploadJob{
+			harness: conversation.Claude, sessionID: in.SessionID, transcriptPath: in.TranscriptPath,
+			workDirs: workDirs, configPath: configPath, logPath: logPath,
+		}, &entry, stderr)
 		if err := updateSessionState(statePath, func(cur *sessionState) {
 			cur.SessionEnded = true
 			st = *cur

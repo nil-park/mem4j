@@ -26,9 +26,10 @@ const (
 type server struct {
 	apiKey string
 	// recall holds every dependency except Query, which each request provides.
-	recall recall.Deps
-	siwc   *siwc.Client
-	logger *slog.Logger
+	recall        recall.Deps
+	siwc          *siwc.Client
+	conversations *conversationStore
+	logger        *slog.Logger
 }
 
 func (s *server) handler() http.Handler {
@@ -41,6 +42,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST "+remote.LoginBeginPath, s.handleLoginBegin)
 	mux.HandleFunc("POST "+remote.LoginClientPath, s.handleLoginClient)
 	mux.HandleFunc("POST "+remote.LoginFinishPath, s.handleLoginFinish)
+	mux.HandleFunc("POST "+remote.ConversationPath, s.handleSaveConversation)
 	return s.requireAPIKey(mux)
 }
 
@@ -93,7 +95,11 @@ func (s *server) writeFailure(w http.ResponseWriter, r *http.Request, operation 
 
 // decodeRequest writes the error response itself when it returns false.
 func (s *server) decodeRequest(w http.ResponseWriter, r *http.Request, v any) bool {
-	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, remote.MaxRequestBytes)).Decode(v)
+	return s.decodeRequestWithin(w, r, remote.MaxRequestBytes, v)
+}
+
+func (s *server) decodeRequestWithin(w http.ResponseWriter, r *http.Request, maxBytes int64, v any) bool {
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBytes)).Decode(v)
 	if err == nil {
 		return true
 	}

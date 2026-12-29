@@ -7,6 +7,8 @@ import (
 	"io"
 	"path/filepath"
 	"time"
+
+	"github.com/nil-park/mem4j/internal/conversation"
 )
 
 type claudeStopInput struct {
@@ -96,6 +98,10 @@ func runStopHook(configPath, logPath, stateDir, turnsDir string, stdin io.Reader
 		return
 	}
 	sessionID = in.SessionID
+	launchConversationUpload(uploadJob{
+		harness: conversation.Claude, sessionID: in.SessionID, transcriptPath: in.TranscriptPath,
+		workDirs: claudeWorkDirs(in.Cwd), configPath: configPath, logPath: logPath,
+	}, &entry, stderr)
 
 	statePath, _ := resolveSessionStatePath(false, in.ScratchpadDir, in.SessionID, stateDir)
 	var st sessionState

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nil-park/mem4j/internal/conversation"
 	"github.com/nil-park/mem4j/internal/recall"
 	"github.com/nil-park/mem4j/internal/siwc"
 )
@@ -29,8 +30,12 @@ const (
 	LoginBeginPath   = "/v1/siwc/login/begin"
 	LoginClientPath  = "/v1/siwc/login/client"
 	LoginFinishPath  = "/v1/siwc/login/finish"
+	ConversationPath = "/v1/conversation"
 
-	MaxRequestBytes  = 4 << 20
+	MaxRequestBytes = 4 << 20
+	// MaxConversationBytes allows about 16 MB of compressed text in base64.
+	MaxConversationBytes = 22 << 20
+
 	maxResponseBytes = 16 << 20
 	// requestTimeout is a last resort for callers without a deadline. It is
 	// longer than the time the server allows itself.
@@ -44,6 +49,24 @@ type RecallRequest struct {
 	recall.Input
 	// TimeoutMs is the time the caller can still wait.
 	TimeoutMs int64
+}
+
+// SaveConversationRequest carries a whole session, which replaces the saved one.
+type SaveConversationRequest struct {
+	Harness   conversation.Harness
+	SessionID string
+	// ReadAt is when the transcript was opened. A request is ignored unless it
+	// is newer than the saved conversation.
+	ReadAt       time.Time
+	Prompts      int
+	RulesVersion int
+	WorkDirs     []string
+	Data         []byte // conversation.Conversation.Encode
+}
+
+type SaveConversationResponse struct {
+	// Outdated means that a newer version was already saved.
+	Outdated bool
 }
 
 type SignInCheck struct {
@@ -124,6 +147,12 @@ func (c *Client) PromptRecall(ctx context.Context, in recall.Input) (recall.Outp
 	}
 	var out recall.Output
 	err := c.post(ctx, PromptRecallPath, req, &out)
+	return out, err
+}
+
+func (c *Client) SaveConversation(ctx context.Context, in SaveConversationRequest) (SaveConversationResponse, error) {
+	var out SaveConversationResponse
+	err := c.post(ctx, ConversationPath, in, &out)
 	return out, err
 }
 

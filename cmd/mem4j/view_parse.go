@@ -295,6 +295,19 @@ func (b *viewStateBuilder) ingestHookLogLine(line string) bool {
 		return b.ingestUserPromptHook(e)
 	case "claude-post-tool-use":
 		return b.ingestPostToolUseHook(e)
+	case "conversation-upload", "agy-stop", "codex-stop":
+		if e.Status == "ok" || e.Status == "skipped" {
+			return false
+		}
+		b.addItem(viewItem{
+			Turn:       e.Turn,
+			Timestamp:  e.Timestamp,
+			Badge:      "hook",
+			Mode:       "async",
+			Event:      e.Event,
+			Message:    formatHookStatus(e.Event, e.Status, e.Error, e.DurationMs),
+			DurationMs: e.DurationMs,
+		})
 	case "claude-stop":
 		if e.Status == "ok" || e.Status == "skipped" {
 			return false
