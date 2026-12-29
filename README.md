@@ -8,6 +8,7 @@
 - 활성 스코프 교집합 기준으로 상시 지침을 조립하고, 임베딩 유사도로 리마인더와 사실·이력을 회상한다.
 - Claude Code, `agy`, Codex 훅에 연동해 세션 시작과 프롬프트마다 관련 기억을 자동으로 주입한다.
 - 정제 워커가 백그라운드에서 대화를 분석해 기억을 갱신한다.
+- 턴이 끝날 때마다 대화와 도구 입출력을 서버로 보내 GCS에 보관한다.
 - 로컬 웹 뷰어(`mem4j view`)로 세션 트랜스크립트와 훅·워커 실행 로그를 함께 확인한다.
 
 ## 설치
@@ -35,7 +36,8 @@ make install
 
 - Claude Code와 `agy` 훅 연동은 [claude-workflow-kit](https://github.com/nil-park/claude-workflow-kit)의 `user-tools-bootstrap` 플러그인으로 설정한다.
 - 플러그인의 `bootstrap-mem4j` 스킬이 훅 등록, 설정 파일 작성, `CLAUDE.md` 지침 블록 추가를 함께 처리한다.
-- Codex에서는 [세션 시작과 프롬프트 제출 시점의 훅](docs/runbook/mem4j.md#codex-훅-등록)을 등록한다.
+- Codex에서는 [세션 시작, 프롬프트 제출, 턴 종료 시점의 훅](docs/runbook/mem4j.md#codex-훅-등록)을 등록한다.
+- `agy`에서 대화를 서버에 보관하려면 [`Stop` 훅](docs/runbook/mem4j.md#agy-대화-전송-훅-등록)을 추가한다.
 
 ## 문서
 

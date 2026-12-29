@@ -113,11 +113,13 @@ gcloud run deploy mem4j --region=<리전> --image="<이미지 저장소>/server:
 - `gcloud run deploy`에는 이미지 외의 설정 플래그를 붙이지 않는다.
   - 나머지 설정은 Terraform이 관리하므로 다음 `apply`에서 되돌아간다.
 - 서버와 CLI는 같은 커밋에서 빌드해 함께 바꾼다.
+- 대화 기록을 저장할 버킷 이름은 Cloud Run 환경 변수 `MEM4J_BUCKET`으로 전달한다.
+  - 값이 없으면 서버가 시작되지 않으므로, 이미지를 배포하기 전에 Terraform으로 설정한다.
 
 ## Codex 훅 등록
 
 `mem4j`를 설치한 뒤 Codex 사용자 설정 디렉터리의 `hooks.json`에 다음 훅을 등록한다. 기본 경로는 `~/.codex/hooks.json`이다.
-이미 등록한 훅이 있다면 `hooks.SessionStart`와 `hooks.UserPromptSubmit` 배열에 아래 항목을 추가한다.
+이미 등록한 훅이 있다면 `hooks.SessionStart`, `hooks.UserPromptSubmit`, `hooks.Stop` 배열에 아래 항목을 추가한다.
 
 ```json
 {
@@ -145,12 +147,40 @@ gcloud run deploy mem4j --region=<리전> --image="<이미지 저장소>/server:
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "mem4j hook codex-stop",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }
 ```
 
 Codex CLI의 `/hooks`에서 명령을 검토하고 신뢰한 뒤 새 세션을 연다. Codex가 `PATH`에서 `mem4j`를 찾지 못하면 `command`에 실행 파일의 절대 경로를 지정한다. [Codex 훅 문서](https://learn.chatgpt.com/docs/hooks.md)
+
+## `agy` 대화 전송 훅 등록
+
+`~/.gemini/config/hooks.json`의 `mem4j` 항목에 `Stop` 훅을 추가한다.
+
+```json
+{
+  "mem4j": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "%USERPROFILE%\\.local\\bin\\mem4j.exe hook agy-stop"
+      }
+    ]
+  }
+}
+```
 
 ## 훅 동작 확인과 로그 점검
 
