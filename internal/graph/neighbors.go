@@ -1,4 +1,4 @@
-package main
+package graph
 
 import (
 	"context"
@@ -7,12 +7,12 @@ import (
 	"github.com/neo4j/neo4j-go-driver/v5/neo4j"
 )
 
-func (s *store) hubNeighbors(ctx context.Context, label, name string, depth int) (NeighborView, error) {
+func (r Reader) HubNeighbors(ctx context.Context, label, name string, depth int) (NeighborView, error) {
 	checkQ := fmt.Sprintf("MATCH (n:%s {name: $name}) RETURN n.name AS name LIMIT 1", label)
-	checkRes, err := neo4j.ExecuteQuery(ctx, s.driver, checkQ,
+	checkRes, err := neo4j.ExecuteQuery(ctx, r.Driver, checkQ,
 		map[string]any{"name": name},
-		neo4j.EagerResultTransformer, neo4j.ExecuteQueryWithDatabase(s.db), neo4j.ExecuteQueryWithReadersRouting(),
-		neo4j.ExecuteQueryWithTransactionConfig(neo4j.WithTxTimeout(txTimeout)))
+		neo4j.EagerResultTransformer, neo4j.ExecuteQueryWithDatabase(r.DB), neo4j.ExecuteQueryWithReadersRouting(),
+		neo4j.ExecuteQueryWithTransactionConfig(neo4j.WithTxTimeout(TxTimeout)))
 	if err != nil {
 		return NeighborView{}, err
 	}
@@ -28,10 +28,10 @@ func (s *store) hubNeighbors(ctx context.Context, label, name string, depth int)
 		WITH DISTINCT rel WHERE rel IS NOT NULL
 		RETURN startNode(rel).name AS fromName, type(rel) AS relType, endNode(rel).name AS toName
 		ORDER BY fromName, relType, toName LIMIT $limit`, label, depth, label, label)
-	res, err := neo4j.ExecuteQuery(ctx, s.driver, q,
-		map[string]any{"name": name, "limit": candidateLimit},
-		neo4j.EagerResultTransformer, neo4j.ExecuteQueryWithDatabase(s.db), neo4j.ExecuteQueryWithReadersRouting(),
-		neo4j.ExecuteQueryWithTransactionConfig(neo4j.WithTxTimeout(txTimeout)))
+	res, err := neo4j.ExecuteQuery(ctx, r.Driver, q,
+		map[string]any{"name": name, "limit": CandidateLimit},
+		neo4j.EagerResultTransformer, neo4j.ExecuteQueryWithDatabase(r.DB), neo4j.ExecuteQueryWithReadersRouting(),
+		neo4j.ExecuteQueryWithTransactionConfig(neo4j.WithTxTimeout(TxTimeout)))
 	if err != nil {
 		return NeighborView{}, err
 	}
@@ -46,11 +46,11 @@ func (s *store) hubNeighbors(ctx context.Context, label, name string, depth int)
 		}
 	}
 	if label == "Entity" {
-		stmts, err := s.listStatements(ctx, name)
+		stmts, err := r.ListStatements(ctx, name)
 		if err != nil {
 			return NeighborView{}, err
 		}
-		events, err := s.listEvents(ctx, name)
+		events, err := r.ListEvents(ctx, name)
 		if err != nil {
 			return NeighborView{}, err
 		}

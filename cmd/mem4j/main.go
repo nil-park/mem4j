@@ -25,7 +25,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/neo4j/neo4j-go-driver/v5/neo4j"
@@ -62,7 +61,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	return cmd.exec(ctx, s, stdout, stderr)
 }
 
-func openStore(ctx context.Context, credPath string) (*store, func(), error) {
+func openStore(ctx context.Context, credPath string) (*graph.Store, func(), error) {
 	var err error
 	if credPath == "" {
 		credPath, err = defaultCredentialsPath()
@@ -78,44 +77,5 @@ func openStore(ctx context.Context, credPath string) (*store, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return &store{driver: driver, db: cred.Database}, func() { _ = driver.Close(ctx) }, nil
-}
-
-// writeMerged tags each instruction with its scopes, so the agent can weigh
-// conflicting instructions by where they come from.
-func writeMerged(w io.Writer, instructions []Instruction) {
-	for _, inst := range instructions {
-		fmt.Fprintf(w, "<instruction key=%q title=%q scopes=%q>\n%s\n</instruction>\n\n",
-			inst.Key, inst.Title, strings.Join(inst.Scopes, ", "), strings.TrimRight(inst.Body, "\n"))
-	}
-}
-
-func writeEmptyMergeNotice(w io.Writer, missing []string) {
-	if len(missing) == 0 {
-		fmt.Fprintln(w, "mem4j: no instructions apply to the requested scopes")
-		return
-	}
-	fmt.Fprintf(w, "mem4j: no instructions apply (unknown scopes: %s)\n", strings.Join(missing, ", "))
-}
-
-func writeScopes(w io.Writer, scopes []Scope) {
-	for _, s := range scopes {
-		fmt.Fprintf(w, "<scope name=%q disableModelInvocation=%t>\n%s\n</scope>\n\n",
-			s.Name, s.DisableModelInvocation, strings.TrimRight(s.Description, "\n"))
-	}
-}
-
-func writeReminders(w io.Writer, reminders []Reminder) {
-	for _, r := range reminders {
-		fmt.Fprintf(w, "<reminder key=%q title=%q scopes=%q score=\"%.3f\">\n%s\n</reminder>\n\n",
-			r.Key, r.Title, strings.Join(r.Scopes, ", "), r.Score, strings.TrimRight(r.Body, "\n"))
-	}
-}
-
-func writeEmptyReminderNotice(w io.Writer, missing []string) {
-	if len(missing) == 0 {
-		fmt.Fprintln(w, "mem4j: no reminders match the query in the requested scopes")
-		return
-	}
-	fmt.Fprintf(w, "mem4j: no reminders match (unknown scopes: %s)\n", strings.Join(missing, ", "))
+	return graph.NewStore(driver, cred.Database), func() { _ = driver.Close(ctx) }, nil
 }

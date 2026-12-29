@@ -8,13 +8,16 @@ import (
 	"io"
 	"os"
 	"strings"
+
+	"github.com/nil-park/mem4j/internal/graph"
+	"github.com/nil-park/mem4j/internal/memtext"
 )
 
 type parsedCommand struct {
 	credPath    string
 	helpText    string
 	execNoStore func(stdout, stderr io.Writer) error
-	exec        func(ctx context.Context, s *store, stdout, stderr io.Writer) error
+	exec        func(ctx context.Context, s *graph.Store, stdout, stderr io.Writer) error
 }
 
 type scopeList []string
@@ -22,7 +25,7 @@ type scopeList []string
 func (s *scopeList) String() string { return strings.Join(*s, ", ") }
 
 func (s *scopeList) Set(v string) error {
-	*s = append(*s, normalizeText(v))
+	*s = append(*s, memtext.NormalizeText(v))
 	return nil
 }
 
@@ -160,7 +163,7 @@ func resolveTextInput(fs *flag.FlagSet, textFlag, text, file string, stdin io.Re
 		return "", false, fmt.Errorf("specify only one of -%s or -file", textFlag)
 	}
 	if hasText {
-		return normalizeText(text), true, nil
+		return memtext.NormalizeText(text), true, nil
 	}
 	if !hasFile {
 		return "", false, nil
@@ -175,5 +178,5 @@ func resolveTextInput(fs *flag.FlagSet, textFlag, text, file string, stdin io.Re
 	if err != nil {
 		return "", false, err
 	}
-	return normalizeText(string(raw)), true, nil
+	return memtext.NormalizeText(string(raw)), true, nil
 }

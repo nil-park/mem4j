@@ -1,34 +1,11 @@
 package main
 
 import (
-	"bytes"
 	"io"
 	"path/filepath"
 	"strings"
 	"testing"
 )
-
-func TestGenerateShortID(t *testing.T) {
-	seen := make(map[string]struct{}, 100)
-	for range 100 {
-		id, err := generateShortID()
-		if err != nil {
-			t.Fatalf("generateShortID: %v", err)
-		}
-		if len(id) != shortIDLength {
-			t.Fatalf("len(%q) = %d, want %d", id, len(id), shortIDLength)
-		}
-		for _, ch := range id {
-			if !strings.ContainsRune(shortIDAlphabet, ch) {
-				t.Fatalf("id %q contains invalid char %q", id, ch)
-			}
-		}
-		if _, dup := seen[id]; dup {
-			t.Fatalf("duplicate short id %q", id)
-		}
-		seen[id] = struct{}{}
-	}
-}
 
 func TestDefaultGCPCredentialsPath(t *testing.T) {
 	home := t.TempDir()
@@ -77,25 +54,5 @@ func TestReminderUsageErrorsBeforeConnecting(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want it to mention %q", name, err, tc.want)
 		}
-	}
-}
-
-func TestWriteRemindersAndEmptyNotice(t *testing.T) {
-	var buf bytes.Buffer
-	writeReminders(&buf, []Reminder{{
-		Key:    "abc2345678",
-		Title:  "English commits",
-		Body:   "Write commit messages in English.",
-		Scopes: []string{"git", "user"},
-		Score:  0.875,
-	}})
-	got := buf.String()
-	if !strings.Contains(got, `key="abc2345678"`) || !strings.Contains(got, `score="0.875"`) || !strings.Contains(got, "Write commit messages in English.") {
-		t.Errorf("writeReminders output = %q", got)
-	}
-	buf.Reset()
-	writeEmptyReminderNotice(&buf, []string{"no-such-scope"})
-	if !strings.Contains(buf.String(), "unknown scopes: no-such-scope") {
-		t.Errorf("writeEmptyReminderNotice output = %q", buf.String())
 	}
 }

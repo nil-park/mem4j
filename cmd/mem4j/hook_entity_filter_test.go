@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nil-park/mem4j/internal/graph"
 	"github.com/nil-park/mem4j/internal/recall"
 )
 
@@ -97,7 +98,7 @@ func TestBuildSessionEntityContextFiltersMissingNames(t *testing.T) {
 			Enabled:  true,
 			Defaults: []string{" other-domain ", "typo-name", "typo-name"},
 		},
-		[]Entity{{Name: "mem4j"}, {Name: "other-domain"}, {Name: "mem4j"}},
+		[]graph.Entity{{Name: "mem4j"}, {Name: "other-domain"}, {Name: "mem4j"}},
 	)
 	if !slices.Equal(ctx.AllNames, []string{"mem4j", "other-domain"}) {
 		t.Fatalf("allNames = %v", ctx.AllNames)
@@ -115,8 +116,8 @@ func TestFormatSessionContextEntitySection(t *testing.T) {
 		text := formatSessionContext(
 			[]string{"user-a"},
 			"C:/tmp/state.json",
-			[]Instruction{{Key: "k1", Title: "rule", Scopes: []string{"user-a"}, Body: "body"}},
-			[]Scope{{Name: "user-a", Description: "user"}},
+			[]graph.Instruction{{Key: "k1", Title: "rule", Scopes: []string{"user-a"}, Body: "body"}},
+			[]graph.Scope{{Name: "user-a", Description: "user"}},
 			sessionEntityContext{},
 			claudeSessionSoftLimit,
 		)
@@ -131,13 +132,13 @@ func TestFormatSessionContextEntitySection(t *testing.T) {
 				Enabled:  true,
 				Defaults: []string{"repo-a", "missing-a"},
 			},
-			[]Entity{{Name: "repo-a"}, {Name: "other-repo"}},
+			[]graph.Entity{{Name: "repo-a"}, {Name: "other-repo"}},
 		)
 		text := formatSessionContext(
 			[]string{"user-a"},
 			`C:\tmp\state.json`,
-			[]Instruction{{Key: "k1", Title: "rule", Scopes: []string{"user-a"}, Body: "body"}},
-			[]Scope{{Name: "user-a", Description: "user"}},
+			[]graph.Instruction{{Key: "k1", Title: "rule", Scopes: []string{"user-a"}, Body: "body"}},
+			[]graph.Scope{{Name: "user-a", Description: "user"}},
 			entityCtx,
 			claudeSessionSoftLimit,
 		)
@@ -164,7 +165,7 @@ func TestFormatSessionContextEntitySection(t *testing.T) {
 			[]string{"user-a"},
 			"C:/tmp/state.json",
 			nil,
-			[]Scope{{Name: "user-a", Description: "user"}},
+			[]graph.Scope{{Name: "user-a", Description: "user"}},
 			sessionEntityContext{EntityState: sessionEntityState{Enabled: true}},
 			0,
 		)
@@ -324,7 +325,7 @@ func TestSessionStartPersistsDefaultEntities(t *testing.T) {
 
 func TestResolveSessionEntitiesCacheFailureAndPersistError(t *testing.T) {
 	boom := errors.New("neo4j timeout")
-	failList := func(context.Context) ([]Entity, error) { return nil, boom }
+	failList := func(context.Context) ([]graph.Entity, error) { return nil, boom }
 
 	// Cache-only lookup failure returns cacheErr instead of fatalErr.
 	entCtx, names, fatalErr, cacheErr := resolveSessionEntities(context.Background(), sessionEntityState{Enabled: false}, failList)

@@ -1,4 +1,5 @@
-// Command mem4j-server answers recall requests on Cloud Run.
+// Command mem4j-server recalls memories, serves memory tools over MCP, and
+// saves conversations on Cloud Run.
 package main
 
 import (
@@ -74,7 +75,7 @@ func run(logger *slog.Logger) error {
 	if port == "" {
 		port = defaultPort
 	}
-	reader := graph.Reader{Driver: driver, DB: cred.Database}
+	store := graph.NewStore(driver, cred.Database)
 	embedder := vertex.NewEmbedder(googleClient, projectID)
 	s := &server{
 		apiKey: apiKey,
@@ -83,16 +84,17 @@ func run(logger *slog.Logger) error {
 				return embedder.Embed(ctx, text, vertex.TaskTypeQuery)
 			},
 			Decide:           recall.NewDecider(googleClient, projectID).Decide,
-			ListEntities:     reader.ListEntities,
-			ListStatements:   reader.ListStatements,
-			ListEvents:       reader.ListEvents,
-			RecallReminders:  reader.RecallReminders,
-			RecallStatements: reader.RecallStatements,
-			RecallEvents:     reader.RecallEvents,
-			ScoreByKeys:      reader.ScoreByKeys,
+			ListEntities:     store.ListEntities,
+			ListStatements:   store.ListStatements,
+			ListEvents:       store.ListEvents,
+			RecallReminders:  store.RecallReminders,
+			RecallStatements: store.RecallStatements,
+			RecallEvents:     store.RecallEvents,
+			ScoreByKeys:      store.ScoreByKeys,
 		},
 		siwc:          siwc.NewClientWithStore(newSecretStore(googleClient, projectID, logger)),
 		conversations: newConversationStore(googleClient, bucket),
+		memory:        &memoryTools{store: store, embed: embedder.Embed},
 		logger:        logger,
 	}
 	httpServer := &http.Server{

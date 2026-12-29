@@ -239,6 +239,18 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
   - 서버가 리프레시 토큰을 사용 불가로 거부하면 로그아웃 상태로 판정해 토큰을 지우고 `client_id`와 호스트 ID는 남긴다.
   - 네트워크 오류, 타임아웃, `5xx`, `invalid_client`는 로그인 정보를 바꾸지 않고 오류만 반환한다.
 
+## 기억 MCP 도구
+
+- 서버의 `POST /mcp`는 MCP 세션을 유지하지 않으며, 다른 경로와 같은 API Key를 요구한다.
+- 요청 본문은 4MiB로 제한한다.
+- `graph_query`는 Neo4j의 읽기 모드로 실행한다. 읽기 모드는 접근 통제 수단이 아니며, 같은 API Key로 수정 도구도 호출할 수 있다.
+- 로그에는 도구 이름, 걸린 시간, 성공 여부만 남긴다. Neo4j나 Vertex AI에서 난 오류는 오류 코드나 정해진 문구로 남긴다.
+- 모든 도구를 실제 그래프에서 확인하려면 다음 명령을 실행한다. 임시 노드를 만들었다가 지운다.
+
+```bash
+MEM4J_LIVE=1 go test -count=1 -run TestLiveMemoryTools ./cmd/mem4j-server
+```
+
 ## 로컬 세션 뷰어(`mem4j view`)
 
 - `mem4j view`는 `127.0.0.1:17474`에 로컬 HTTP 서버를 열고 URL을 출력한다.

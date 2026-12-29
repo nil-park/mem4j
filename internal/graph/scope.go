@@ -1,87 +1,84 @@
-package main
+package graph
 
 import (
 	"context"
 	"fmt"
 
 	"github.com/neo4j/neo4j-go-driver/v5/neo4j"
-	"github.com/nil-park/mem4j/internal/graph"
 )
 
-const txTimeout = graph.TxTimeout
-
-var constraintQueries = []string{
-	"CREATE CONSTRAINT instruction_key IF NOT EXISTS FOR (i:Instruction) REQUIRE i.key IS UNIQUE",
-	"CREATE CONSTRAINT reminder_key IF NOT EXISTS FOR (r:Reminder) REQUIRE r.key IS UNIQUE",
-	"CREATE CONSTRAINT scope_name IF NOT EXISTS FOR (s:Scope) REQUIRE s.name IS UNIQUE",
-	"CREATE CONSTRAINT entity_name IF NOT EXISTS FOR (e:Entity) REQUIRE e.name IS UNIQUE",
-	"CREATE CONSTRAINT statement_key IF NOT EXISTS FOR (s:Statement) REQUIRE s.key IS UNIQUE",
-	"CREATE CONSTRAINT event_key IF NOT EXISTS FOR (e:Event) REQUIRE e.key IS UNIQUE",
+type Scope struct {
+	Name                   string
+	Description            string
+	DisableModelInvocation bool
 }
 
-type store struct {
-	driver neo4j.DriverWithContext
-	db     string
-}
+const listScopesQuery = `
+MATCH (s:Scope)
+RETURN s.name AS name, coalesce(s.description, '') AS description,
+       coalesce(s.disableModelInvocation, false) AS disableModelInvocation
+ORDER BY s.name
+LIMIT $limit`
 
-func (s *store) ensureConstraints(ctx context.Context) error {
-	for _, q := range constraintQueries {
-		if _, err := neo4j.ExecuteQuery(ctx, s.driver, q, nil, neo4j.EagerResultTransformer,
-			neo4j.ExecuteQueryWithDatabase(s.db),
-			neo4j.ExecuteQueryWithTransactionConfig(neo4j.WithTxTimeout(txTimeout))); err != nil {
-			return err
+func (r Reader) MissingScopes(ctx context.Context, scopes []string) ([]string, error) {
+	res, err := neo4j.ExecuteQuery(ctx, r.Driver, `
+		UNWIND $scopes AS name
+		OPTIONAL MATCH (s:Scope {name: name})
+		WITH name, s
+		WHERE s IS NULL
+		RETURN name`,
+		map[string]any{"scopes": Dedup(scopes)},
+		neo4j.EagerResultTransformer, neo4j.ExecuteQueryWithDatabase(r.DB), neo4j.ExecuteQueryWithReadersRouting(),
+		neo4j.ExecuteQueryWithTransactionConfig(neo4j.WithTxTimeout(TxTimeout)))
+	if err != nil {
+		return nil, err
+	}
+	missing := make([]string, 0, len(res.Records))
+	for _, rec := range res.Records {
+		raw, _ := rec.Get("name")
+		name, ok := raw.(string)
+		if !ok {
+			return nil, fmt.Errorf("scope name has unexpected type %T", raw)
 		}
+		missing = append(missing, name)
 	}
-	return nil
+	return missing, nil
 }
 
-func (s *store) withWriteTx(ctx context.Context, fn func(neo4j.ManagedTransaction) error) error {
-	session := s.driver.NewSession(ctx, neo4j.SessionConfig{DatabaseName: s.db})
-	defer session.Close(ctx)
-	_, err := session.ExecuteWrite(ctx, func(tx neo4j.ManagedTransaction) (any, error) {
-		return nil, fn(tx)
-	}, neo4j.WithTxTimeout(txTimeout))
-	return err
-}
-
-func runAndConsume(ctx context.Context, tx neo4j.ManagedTransaction, query string, params map[string]any) error {
-	res, err := tx.Run(ctx, query, params)
+func (r Reader) ListScopes(ctx context.Context) ([]Scope, error) {
+	res, err := neo4j.ExecuteQuery(ctx, r.Driver, listScopesQuery,
+		map[string]any{"limit": CandidateLimit},
+		neo4j.EagerResultTransformer, neo4j.ExecuteQueryWithDatabase(r.DB), neo4j.ExecuteQueryWithReadersRouting(),
+		neo4j.ExecuteQueryWithTransactionConfig(neo4j.WithTxTimeout(TxTimeout)))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	_, err = res.Consume(ctx)
-	return err
-}
-
-func querySingleRow(ctx context.Context, tx neo4j.ManagedTransaction, query string, params map[string]any) (map[string]any, bool, error) {
-	res, err := tx.Run(ctx, query, params)
-	if err != nil {
-		return nil, false, err
+	if len(res.Records) >= CandidateLimit {
+		return nil, fmt.Errorf("scopes reached the limit of %d", CandidateLimit)
 	}
-	records, err := res.Collect(ctx)
-	if err != nil {
-		return nil, false, err
+	scopes := make([]Scope, 0, len(res.Records))
+	for _, rec := range res.Records {
+		m := rec.AsMap()
+		name, ok := m["name"].(string)
+		if !ok {
+			return nil, fmt.Errorf("scope name has unexpected type %T", m["name"])
+		}
+		desc, ok := m["description"].(string)
+		if !ok {
+			return nil, fmt.Errorf("scope description has unexpected type %T", m["description"])
+		}
+		disable, ok := m["disableModelInvocation"].(bool)
+		if !ok {
+			return nil, fmt.Errorf("scope disableModelInvocation has unexpected type %T", m["disableModelInvocation"])
+		}
+		scopes = append(scopes, Scope{Name: name, Description: desc, DisableModelInvocation: disable})
 	}
-	if len(records) == 0 {
-		return nil, false, nil
-	}
-	return records[0].AsMap(), true, nil
-}
-
-func checkNodeExists(ctx context.Context, tx neo4j.ManagedTransaction, query string, params map[string]any, kind, id string) error {
-	_, found, err := querySingleRow(ctx, tx, query, params)
-	if err != nil {
-		return err
-	}
-	if !found {
-		return fmt.Errorf("%s %q not found", kind, id)
-	}
-	return nil
+	return scopes, nil
 }
 
 // createScope creates a Scope node, or adds :Scope to a single matching
 // Entity that carries no Instruction or Reminder label.
-func (s *store) createScope(ctx context.Context, name, description string, disableModelInvocation bool) error {
+func (s *Store) CreateScope(ctx context.Context, name, description string, disableModelInvocation bool) error {
 	if err := s.ensureConstraints(ctx); err != nil {
 		return err
 	}
@@ -119,7 +116,7 @@ func (s *store) createScope(ctx context.Context, name, description string, disab
 	})
 }
 
-func (s *store) editScope(ctx context.Context, name, description string) error {
+func (s *Store) EditScope(ctx context.Context, name, description string) error {
 	params := map[string]any{"name": name, "description": description}
 	return s.withWriteTx(ctx, func(tx neo4j.ManagedTransaction) error {
 		if err := checkNodeExists(ctx, tx,
@@ -135,7 +132,7 @@ func (s *store) editScope(ctx context.Context, name, description string) error {
 // for the transaction (Neo4j Java Reference, Transaction management -> Isolation levels).
 const lockScopeQuery = "MATCH (s:Scope {name: $name}) SET s._lock = true REMOVE s._lock RETURN s.name AS name"
 
-func (s *store) deleteScope(ctx context.Context, name string) error {
+func (s *Store) DeleteScope(ctx context.Context, name string) error {
 	params := map[string]any{"name": name}
 	return s.withWriteTx(ctx, func(tx neo4j.ManagedTransaction) error {
 		if err := checkNodeExists(ctx, tx, lockScopeQuery, params, "scope", name); err != nil {

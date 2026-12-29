@@ -29,6 +29,7 @@ type server struct {
 	recall        recall.Deps
 	siwc          *siwc.Client
 	conversations *conversationStore
+	memory        *memoryTools
 	logger        *slog.Logger
 }
 
@@ -43,6 +44,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST "+remote.LoginClientPath, s.handleLoginClient)
 	mux.HandleFunc("POST "+remote.LoginFinishPath, s.handleLoginFinish)
 	mux.HandleFunc("POST "+remote.ConversationPath, s.handleSaveConversation)
+	mux.Handle("POST "+remote.MCPPath, s.memoryMCPHandler())
 	return s.requireAPIKey(mux)
 }
 

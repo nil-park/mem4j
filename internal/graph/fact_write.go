@@ -1,4 +1,4 @@
-package main
+package graph
 
 import (
 	"context"
@@ -8,11 +8,11 @@ import (
 	"github.com/neo4j/neo4j-go-driver/v5/neo4j"
 )
 
-func (s *store) createFact(ctx context.Context, label, key, title, desc, occurredAt, body string, embedding []float64, entities []string) (string, error) {
+func (s *Store) CreateFact(ctx context.Context, label, key, title, desc, occurredAt, body string, embedding []float64, entities []string) (string, error) {
 	if err := s.ensureConstraints(ctx); err != nil {
 		return "", err
 	}
-	uniqueEntities := dedup(entities)
+	uniqueEntities := Dedup(entities)
 	slices.Sort(uniqueEntities)
 	autoKey := key == ""
 
@@ -81,7 +81,7 @@ func resolveFactKey(ctx context.Context, tx neo4j.ManagedTransaction, label, key
 	return "", fmt.Errorf("failed to allocate unique %s key after %d attempts", label, maxShortIDRetries)
 }
 
-func (s *store) editFact(ctx context.Context, label, key string, title, desc, occurredAt, body *string, embedding []float64) error {
+func (s *Store) EditFact(ctx context.Context, label, key string, title, desc, occurredAt, body *string, embedding []float64) error {
 	params := map[string]any{"key": key, "title": nil, "description": nil, "occurredAt": nil, "body": nil, "embedding": nil}
 	if title != nil {
 		params["title"] = *title
@@ -119,7 +119,7 @@ func (s *store) editFact(ctx context.Context, label, key string, title, desc, oc
 	})
 }
 
-func (s *store) linkFact(ctx context.Context, label, key, entity string, link bool) error {
+func (s *Store) LinkFact(ctx context.Context, label, key, entity string, link bool) error {
 	existsQ := fmt.Sprintf("MATCH (n:%s {key: $key}) RETURN n.key AS key", label)
 	lockQ := fmt.Sprintf("MATCH (n:%s {key: $key}) SET n._lock = true REMOVE n._lock RETURN n.key AS key", label)
 	return s.withWriteTx(ctx, func(tx neo4j.ManagedTransaction) error {
@@ -158,7 +158,7 @@ func (s *store) linkFact(ctx context.Context, label, key, entity string, link bo
 	})
 }
 
-func (s *store) deleteFact(ctx context.Context, label, key string) error {
+func (s *Store) DeleteFact(ctx context.Context, label, key string) error {
 	existsQ := fmt.Sprintf("MATCH (n:%s {key: $key}) RETURN n.key AS key", label)
 	delQ := fmt.Sprintf("MATCH (n:%s {key: $key}) DETACH DELETE n", label)
 	return s.withWriteTx(ctx, func(tx neo4j.ManagedTransaction) error {

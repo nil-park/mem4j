@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nil-park/mem4j/internal/memtext"
 	"github.com/nil-park/mem4j/internal/recall"
 )
 
@@ -19,7 +20,7 @@ func resolveConfiguredEntityFilter(cfg hookConfig, workDirs []string) (restricte
 	hasDefault := cfg.Default.Entities != nil
 	total := make(map[string]struct{})
 	for _, raw := range cfg.Default.Entities {
-		if name := strings.TrimSpace(normalizeText(raw)); name != "" {
+		if name := strings.TrimSpace(memtext.NormalizeText(raw)); name != "" {
 			total[name] = struct{}{}
 		}
 	}
@@ -48,7 +49,7 @@ func resolveConfiguredEntityFilter(cfg hookConfig, workDirs []string) (restricte
 			continue
 		}
 		for _, raw := range wsEntities {
-			if name := strings.TrimSpace(normalizeText(raw)); name != "" {
+			if name := strings.TrimSpace(memtext.NormalizeText(raw)); name != "" {
 				total[name] = struct{}{}
 			}
 		}

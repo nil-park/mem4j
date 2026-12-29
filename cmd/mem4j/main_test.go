@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"io"
 	"os"
 	"path/filepath"
@@ -83,51 +82,6 @@ func TestResolveBodyReadsFileAndStdin(t *testing.T) {
 	}
 	if _, err := parseCommand([]string{"instruction", "create", "-key", "k", "-title", "t", "-scope", "s", "-file", "-"}, strings.NewReader("")); err == nil {
 		t.Fatal("expected error for empty stdin body")
-	}
-}
-
-func TestNormalizeTextComposesHangul(t *testing.T) {
-	if got := normalizeText("가\r\n"); got != "가\n" {
-		t.Errorf("got %q, want %q", got, "가\n")
-	}
-}
-
-func TestToInstructionRejectsUnexpectedTypes(t *testing.T) {
-	valid := map[string]any{"key": "k", "title": "t", "body": "b", "scopes": []any{"s"}}
-	if got, err := toInstruction(valid); err != nil || got.Key != "k" || got.Title != "t" {
-		t.Fatalf("valid record: %+v, %v", got, err)
-	}
-	for field, bad := range map[string]any{"key": nil, "title": nil, "body": 1, "scopes": []any{1}} {
-		rec := map[string]any{}
-		for k, v := range valid {
-			rec[k] = v
-		}
-		rec[field] = bad
-		if _, err := toInstruction(rec); err == nil {
-			t.Errorf("%s = %v: expected an error", field, bad)
-		}
-	}
-}
-
-func TestWriteEmptyMergeNotice(t *testing.T) {
-	var buf bytes.Buffer
-	writeEmptyMergeNotice(&buf, nil)
-	if got := buf.String(); !strings.Contains(got, "no instructions apply") || strings.Contains(got, "unknown scopes") {
-		t.Errorf("existing scopes notice = %q", got)
-	}
-	buf.Reset()
-	writeEmptyMergeNotice(&buf, []string{"missing-a", "missing-b"})
-	if got := buf.String(); !strings.Contains(got, "missing-a") || !strings.Contains(got, "missing-b") {
-		t.Errorf("unknown scopes notice = %q, want both scope names", got)
-	}
-}
-
-func TestWriteScopes(t *testing.T) {
-	var buf bytes.Buffer
-	writeScopes(&buf, []Scope{{Name: "듀오 세션", Description: "2인 작업", DisableModelInvocation: true}})
-	got := buf.String()
-	if !strings.Contains(got, `name="듀오 세션"`) || !strings.Contains(got, "disableModelInvocation=true") || !strings.Contains(got, "2인 작업") {
-		t.Errorf("writeScopes output = %q", got)
 	}
 }
 

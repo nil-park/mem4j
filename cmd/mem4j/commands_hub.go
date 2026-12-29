@@ -4,9 +4,10 @@ import (
 	"context"
 	"fmt"
 	"io"
-)
 
-const maxNeighborDepth = 3
+	"github.com/nil-park/mem4j/internal/graph"
+	"github.com/nil-park/mem4j/internal/memtext"
+)
 
 func parseHubLink(label, cmdName string, args []string, link bool) (parsedCommand, error) {
 	fs, cred := newFlagSet(cmdName)
@@ -16,11 +17,11 @@ func parseHubLink(label, cmdName string, args []string, link bool) (parsedComman
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	f, t, rt := normalizeText(*from), normalizeText(*to), normalizeText(*relType)
+	f, t, rt := memtext.NormalizeText(*from), memtext.NormalizeText(*to), memtext.NormalizeText(*relType)
 	if f == "" || t == "" || rt == "" {
 		return parsedCommand{}, fmt.Errorf("%s requires -from, -to, and -type", cmdName)
 	}
-	if err := validateRelType(rt); err != nil {
+	if err := graph.ValidateRelType(rt); err != nil {
 		return parsedCommand{}, err
 	}
 	if f == t {
@@ -28,8 +29,8 @@ func parseHubLink(label, cmdName string, args []string, link bool) (parsedComman
 	}
 	return parsedCommand{
 		credPath: *cred,
-		exec: func(ctx context.Context, s *store, stdout, _ io.Writer) error {
-			if err := s.linkHubs(ctx, label, f, t, rt, link); err != nil {
+		exec: func(ctx context.Context, s *graph.Store, stdout, _ io.Writer) error {
+			if err := s.LinkHubs(ctx, label, f, t, rt, link); err != nil {
 				return err
 			}
 			verb := "unlinked"
@@ -49,21 +50,21 @@ func parseHubNeighbors(label, cmdName string, args []string) (parsedCommand, err
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	n := normalizeText(*name)
+	n := memtext.NormalizeText(*name)
 	if n == "" {
 		return parsedCommand{}, fmt.Errorf("%s requires -name", cmdName)
 	}
-	if *depth < 1 || *depth > maxNeighborDepth {
-		return parsedCommand{}, fmt.Errorf("%s: -depth must be between 1 and %d", cmdName, maxNeighborDepth)
+	if *depth < 1 || *depth > graph.MaxNeighborDepth {
+		return parsedCommand{}, fmt.Errorf("%s: -depth must be between 1 and %d", cmdName, graph.MaxNeighborDepth)
 	}
 	return parsedCommand{
 		credPath: *cred,
-		exec: func(ctx context.Context, s *store, stdout, _ io.Writer) error {
-			view, err := s.hubNeighbors(ctx, label, n, *depth)
+		exec: func(ctx context.Context, s *graph.Store, stdout, _ io.Writer) error {
+			view, err := s.HubNeighbors(ctx, label, n, *depth)
 			if err != nil {
 				return err
 			}
-			writeNeighbors(stdout, view)
+			memtext.WriteNeighbors(stdout, view)
 			return nil
 		},
 	}, nil

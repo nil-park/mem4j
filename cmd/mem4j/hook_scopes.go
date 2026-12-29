@@ -7,6 +7,9 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/nil-park/mem4j/internal/graph"
+	"github.com/nil-park/mem4j/internal/memtext"
 )
 
 func resolveConfiguredScopeSets(cfg hookConfig, workDirs []string) (add, excluded []string) {
@@ -42,7 +45,7 @@ func resolveConfiguredScopeSets(cfg hookConfig, workDirs []string) (add, exclude
 }
 
 func parseScopeConfigEntry(raw string) (name string, exclude bool, ok bool) {
-	s := strings.TrimSpace(normalizeText(raw))
+	s := strings.TrimSpace(memtext.NormalizeText(raw))
 	if s == "" {
 		return "", false, false
 	}
@@ -84,19 +87,19 @@ func normalizeDirPath(p string) string {
 	if runtime.GOOS == "windows" {
 		cleaned = strings.ToLower(cleaned)
 	}
-	return normalizeText(cleaned)
+	return memtext.NormalizeText(cleaned)
 }
 
 func mergeScopeSlices(a, b []string) []string {
 	merged := make([]string, 0, len(a)+len(b))
 	for _, list := range [][]string{a, b} {
 		for _, s := range list {
-			if n := normalizeText(s); n != "" {
+			if n := memtext.NormalizeText(s); n != "" {
 				merged = append(merged, n)
 			}
 		}
 	}
-	out := dedup(merged)
+	out := graph.Dedup(merged)
 	slices.Sort(out)
 	return out
 }
@@ -118,21 +121,21 @@ func excludeScopeSlices(base, excluded []string) []string {
 func scopeSet(scopes []string) map[string]struct{} {
 	set := make(map[string]struct{}, len(scopes))
 	for _, s := range scopes {
-		if n := normalizeText(s); n != "" {
+		if n := memtext.NormalizeText(s); n != "" {
 			set[n] = struct{}{}
 		}
 	}
 	return set
 }
 
-func filterExcludedScopes(scopes []Scope, excluded []string) []Scope {
+func filterExcludedScopes(scopes []graph.Scope, excluded []string) []graph.Scope {
 	if len(scopes) == 0 || len(excluded) == 0 {
 		return scopes
 	}
 	excl := scopeSet(excluded)
-	out := make([]Scope, 0, len(scopes))
+	out := make([]graph.Scope, 0, len(scopes))
 	for _, sc := range scopes {
-		if _, drop := excl[normalizeText(sc.Name)]; !drop {
+		if _, drop := excl[memtext.NormalizeText(sc.Name)]; !drop {
 			out = append(out, sc)
 		}
 	}
@@ -143,7 +146,7 @@ func applyInstructionRecallScopes(st sessionState, requested []string) (next ses
 	excl := scopeSet(st.ExcludedScopes)
 	var allowed []string
 	for _, sc := range requested {
-		n := normalizeText(sc)
+		n := memtext.NormalizeText(sc)
 		if n == "" {
 			continue
 		}

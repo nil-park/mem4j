@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/nil-park/mem4j/internal/graph"
+	"github.com/nil-park/mem4j/internal/memtext"
 )
 
 func parseInstructionRecall(args []string) (parsedCommand, error) {
@@ -26,7 +29,7 @@ func parseInstructionRecall(args []string) (parsedCommand, error) {
 	}
 	return parsedCommand{
 		credPath: *cred,
-		exec: func(ctx context.Context, s *store, stdout, stderr io.Writer) error {
+		exec: func(ctx context.Context, s *graph.Store, stdout, stderr io.Writer) error {
 			active := []string(scopes)
 			if *statePath != "" {
 				if err := withStateLock(*statePath, func() error {
@@ -47,20 +50,20 @@ func parseInstructionRecall(args []string) (parsedCommand, error) {
 					return err
 				}
 			}
-			candidates, err := s.fetchCandidates(ctx, active)
+			candidates, err := s.InstructionCandidates(ctx, active)
 			if err != nil {
 				return err
 			}
-			merged := Merge(candidates, active)
+			merged := graph.Merge(candidates, active)
 			if len(merged) == 0 {
-				missing, err := s.missingScopes(ctx, active)
+				missing, err := s.MissingScopes(ctx, active)
 				if err != nil {
 					return err
 				}
-				writeEmptyMergeNotice(stderr, missing)
+				memtext.WriteEmptyMergeNotice(stderr, missing)
 				return nil
 			}
-			writeMerged(stdout, merged)
+			memtext.WriteMerged(stdout, merged)
 			return nil
 		},
 	}, nil
@@ -77,7 +80,7 @@ func parseInstructionCreate(args []string, stdin io.Reader) (parsedCommand, erro
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	k, t := normalizeText(*key), normalizeText(*title)
+	k, t := memtext.NormalizeText(*key), memtext.NormalizeText(*title)
 	if k == "" || t == "" || len(scopes) == 0 {
 		return parsedCommand{}, errors.New("instruction create requires -key, -title, and at least one -scope")
 	}
@@ -90,8 +93,8 @@ func parseInstructionCreate(args []string, stdin io.Reader) (parsedCommand, erro
 	}
 	return parsedCommand{
 		credPath: *cred,
-		exec: func(ctx context.Context, s *store, stdout, _ io.Writer) error {
-			if err := s.createInstruction(ctx, k, t, text, scopes); err != nil {
+		exec: func(ctx context.Context, s *graph.Store, stdout, _ io.Writer) error {
+			if err := s.CreateInstruction(ctx, k, t, text, scopes); err != nil {
 				return err
 			}
 			fmt.Fprintf(stdout, "created instruction %q\n", k)
@@ -109,13 +112,13 @@ func parseInstructionEdit(args []string, stdin io.Reader) (parsedCommand, error)
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	k := normalizeText(*key)
+	k := memtext.NormalizeText(*key)
 	if k == "" {
 		return parsedCommand{}, errors.New("instruction edit requires -key")
 	}
 	var newTitle *string
 	if flagProvided(fs, "title") {
-		t := normalizeText(*title)
+		t := memtext.NormalizeText(*title)
 		if t == "" {
 			return parsedCommand{}, errors.New("instruction edit: -title cannot be empty")
 		}
@@ -137,8 +140,8 @@ func parseInstructionEdit(args []string, stdin io.Reader) (parsedCommand, error)
 	}
 	return parsedCommand{
 		credPath: *cred,
-		exec: func(ctx context.Context, s *store, stdout, _ io.Writer) error {
-			if err := s.editInstruction(ctx, k, newTitle, newBody); err != nil {
+		exec: func(ctx context.Context, s *graph.Store, stdout, _ io.Writer) error {
+			if err := s.EditInstruction(ctx, k, newTitle, newBody); err != nil {
 				return err
 			}
 			fmt.Fprintf(stdout, "updated instruction %q\n", k)
@@ -158,21 +161,21 @@ func parseInstructionLink(args []string, link bool) (parsedCommand, error) {
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	k, sc := normalizeText(*key), normalizeText(*scope)
+	k, sc := memtext.NormalizeText(*key), memtext.NormalizeText(*scope)
 	if k == "" || sc == "" {
 		return parsedCommand{}, fmt.Errorf("%s requires -key and -scope", cmdName)
 	}
 	return parsedCommand{
 		credPath: *cred,
-		exec: func(ctx context.Context, s *store, stdout, _ io.Writer) error {
+		exec: func(ctx context.Context, s *graph.Store, stdout, _ io.Writer) error {
 			if link {
-				if err := s.linkInstruction(ctx, k, sc); err != nil {
+				if err := s.LinkInstruction(ctx, k, sc); err != nil {
 					return err
 				}
 				fmt.Fprintf(stdout, "linked %q to %q\n", k, sc)
 				return nil
 			}
-			if err := s.unlinkInstruction(ctx, k, sc); err != nil {
+			if err := s.UnlinkInstruction(ctx, k, sc); err != nil {
 				return err
 			}
 			fmt.Fprintf(stdout, "unlinked %q from %q\n", k, sc)
@@ -187,14 +190,14 @@ func parseInstructionDelete(args []string) (parsedCommand, error) {
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	k := normalizeText(*key)
+	k := memtext.NormalizeText(*key)
 	if k == "" {
 		return parsedCommand{}, errors.New("instruction delete requires -key")
 	}
 	return parsedCommand{
 		credPath: *cred,
-		exec: func(ctx context.Context, s *store, stdout, _ io.Writer) error {
-			if err := s.deleteInstruction(ctx, k); err != nil {
+		exec: func(ctx context.Context, s *graph.Store, stdout, _ io.Writer) error {
+			if err := s.DeleteInstruction(ctx, k); err != nil {
 				return err
 			}
 			fmt.Fprintf(stdout, "deleted instruction %q\n", k)

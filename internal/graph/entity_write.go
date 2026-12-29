@@ -1,4 +1,4 @@
-package main
+package graph
 
 import (
 	"context"
@@ -28,7 +28,7 @@ type NeighborView struct {
 	Events     []Event
 }
 
-func validateRelType(relType string) error {
+func ValidateRelType(relType string) error {
 	if !relTypePattern.MatchString(relType) {
 		return fmt.Errorf("invalid relationship type %q (expected UPPER_SNAKE_CASE)", relType)
 	}
@@ -38,7 +38,7 @@ func validateRelType(relType string) error {
 	return nil
 }
 
-func (s *store) createEntity(ctx context.Context, name, description string, embedding []float64) error {
+func (s *Store) CreateEntity(ctx context.Context, name, description string, embedding []float64) error {
 	if err := s.ensureConstraints(ctx); err != nil {
 		return err
 	}
@@ -70,7 +70,7 @@ func (s *store) createEntity(ctx context.Context, name, description string, embe
 	})
 }
 
-func (s *store) editEntity(ctx context.Context, name string, newName, description *string, embedding []float64) error {
+func (s *Store) EditEntity(ctx context.Context, name string, newName, description *string, embedding []float64) error {
 	return s.withWriteTx(ctx, func(tx neo4j.ManagedTransaction) error {
 		row, found, err := querySingleRow(ctx, tx, lockEntityQuery, map[string]any{"name": name})
 		if err != nil {
@@ -109,7 +109,7 @@ func (s *store) editEntity(ctx context.Context, name string, newName, descriptio
 	})
 }
 
-func (s *store) deleteEntity(ctx context.Context, name string) error {
+func (s *Store) DeleteEntity(ctx context.Context, name string) error {
 	params := map[string]any{"name": name}
 	return s.withWriteTx(ctx, func(tx neo4j.ManagedTransaction) error {
 		locked, found, err := querySingleRow(ctx, tx, lockEntityQuery, params)
@@ -135,8 +135,8 @@ func (s *store) deleteEntity(ctx context.Context, name string) error {
 	})
 }
 
-func (s *store) linkHubs(ctx context.Context, label, from, to, relType string, link bool) error {
-	if err := validateRelType(relType); err != nil {
+func (s *Store) LinkHubs(ctx context.Context, label, from, to, relType string, link bool) error {
+	if err := ValidateRelType(relType); err != nil {
 		return err
 	}
 	if from == to {

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nil-park/mem4j/internal/graph"
 	"github.com/nil-park/mem4j/internal/query"
 	"github.com/nil-park/mem4j/internal/recall"
 )
@@ -112,8 +113,8 @@ func TestAgyPromptHookRecallDedupCheckpointAndNoRetry(t *testing.T) {
 			}
 			gotInput = rin
 			return recall.Output{
-				Reminders:     []Reminder{{Key: "r1", Body: "rem body"}},
-				Statements:    []Statement{{Key: "s1", Body: "stmt body"}},
+				Reminders:     []graph.Reminder{{Key: "r1", Body: "rem body"}},
+				Statements:    []graph.Statement{{Key: "s1", Body: "stmt body"}},
 				KnownEntities: []string{"repo-a", "repo-b"},
 			}, nil
 		},
@@ -208,7 +209,7 @@ func TestAgyPromptHookPartialFailuresAndUnreadableTranscript(t *testing.T) {
 				return "", nil, nil, nil, errors.New("session fetch failed")
 			},
 			recall: func(context.Context, string, recall.Input) (recall.Output, error) {
-				return recall.Output{Reminders: []Reminder{{Key: "r1", Body: "recall survives"}}}, nil
+				return recall.Output{Reminders: []graph.Reminder{{Key: "r1", Body: "recall survives"}}}, nil
 			},
 		}
 		var stdout, stderr bytes.Buffer
@@ -265,7 +266,7 @@ func TestAgyPromptHookPartialFailuresAndUnreadableTranscript(t *testing.T) {
 		deps := agyPromptDeps{
 			recall: func(_ context.Context, _ string, rin recall.Input) (recall.Output, error) {
 				seenTurns = len(rin.RecentTurns)
-				return recall.Output{Reminders: []Reminder{{Key: "r1", Body: "still ran"}}}, nil
+				return recall.Output{Reminders: []graph.Reminder{{Key: "r1", Body: "still ran"}}}, nil
 			},
 		}
 		var stdout, stderr bytes.Buffer
@@ -393,7 +394,7 @@ func TestAgyPromptHookSameTurnCheckpointSkipsRecallAndRetriesReloadOnly(t *testi
 			},
 			recall: func(context.Context, string, recall.Input) (recall.Output, error) {
 				recallCalls++
-				return recall.Output{Reminders: []Reminder{{Key: "r1", Body: "recalled once"}}}, nil
+				return recall.Output{Reminders: []graph.Reminder{{Key: "r1", Body: "recalled once"}}}, nil
 			},
 		}
 

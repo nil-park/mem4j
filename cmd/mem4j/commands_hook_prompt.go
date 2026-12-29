@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/nil-park/mem4j/internal/graph"
 	"github.com/nil-park/mem4j/internal/query"
 	"github.com/nil-park/mem4j/internal/recall"
 )
@@ -77,8 +78,8 @@ func parsePromptHookFlags(action string, args []string) (hookOptions, error) {
 	cfgPath := fs.String("config", "", "hook config file (default ~/.config/mem4j/config.json)")
 	logPath := fs.String("log", "", "hook JSONL log file (default ~/.config/mem4j/hook.log)")
 	stateDir := fs.String("state-dir", "", "override directory for session state files")
-	threshold := fs.Float64("threshold", defaultReminderThreshold, "minimum cosine similarity score (-1..1)")
-	limit := fs.Int("limit", defaultReminderLimit, "maximum number of items per category to return")
+	threshold := fs.Float64("threshold", graph.DefaultThreshold, "minimum cosine similarity score (-1..1)")
+	limit := fs.Int("limit", graph.DefaultLimit, "maximum number of items per category to return")
 	if err := parseFlags(fs, args); err != nil {
 		return hookOptions{}, err
 	}

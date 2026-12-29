@@ -5,11 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-)
 
-const (
-	defaultReminderThreshold = 0.75
-	defaultReminderLimit     = 5
+	"github.com/nil-park/mem4j/internal/graph"
+	"github.com/nil-park/mem4j/internal/memtext"
 )
 
 func parseReminderCommand(args []string, stdin io.Reader) (parsedCommand, error) {
@@ -42,8 +40,8 @@ func parseReminderRecall(args []string, stdin io.Reader) (parsedCommand, error) 
 	gcpCred := fs.String("gcp-credentials", "", "GCP service account JSON (default ~/.config/mem4j/.secrets/gcp.json)")
 	query := fs.String("query", "", "conversation context text to match against reminder descriptions")
 	file := fs.String("file", "", "path to query text file, or '-' for stdin")
-	threshold := fs.Float64("threshold", defaultReminderThreshold, "minimum cosine similarity score (-1..1)")
-	limit := fs.Int("limit", defaultReminderLimit, "maximum number of reminders to return")
+	threshold := fs.Float64("threshold", graph.DefaultThreshold, "minimum cosine similarity score (-1..1)")
+	limit := fs.Int("limit", graph.DefaultLimit, "maximum number of reminders to return")
 	var scopes scopeList
 	fs.Var(&scopes, "scope", "active scope name, repeatable")
 	if err := parseFlags(fs, args); err != nil {
@@ -67,7 +65,7 @@ func parseReminderRecall(args []string, stdin io.Reader) (parsedCommand, error) 
 	}
 	return parsedCommand{
 		credPath: *cred,
-		exec: func(ctx context.Context, s *store, stdout, stderr io.Writer) error {
+		exec: func(ctx context.Context, s *graph.Store, stdout, stderr io.Writer) error {
 			emb, err := newVertexEmbedder(ctx, *gcpCred)
 			if err != nil {
 				return err
@@ -76,19 +74,19 @@ func parseReminderRecall(args []string, stdin io.Reader) (parsedCommand, error) 
 			if err != nil {
 				return err
 			}
-			reminders, err := s.recallReminders(ctx, scopes, vec, *threshold, *limit)
+			reminders, err := s.RecallReminders(ctx, scopes, vec, *threshold, *limit)
 			if err != nil {
 				return err
 			}
 			if len(reminders) == 0 {
-				missing, err := s.missingScopes(ctx, scopes)
+				missing, err := s.MissingScopes(ctx, scopes)
 				if err != nil {
 					return err
 				}
-				writeEmptyReminderNotice(stderr, missing)
+				memtext.WriteEmptyReminderNotice(stderr, missing)
 				return nil
 			}
-			writeReminders(stdout, reminders)
+			memtext.WriteReminders(stdout, reminders)
 			return nil
 		},
 	}, nil

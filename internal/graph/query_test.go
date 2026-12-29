@@ -1,7 +1,6 @@
-package main
+package graph
 
 import (
-	"bytes"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -26,19 +25,12 @@ func TestConvertValueHandlesGraphAndTemporalTypes(t *testing.T) {
 		"map":  map[string]any{"d": date, "dur": dur},
 	})
 
-	var buf bytes.Buffer
-	if err := writeJSONLines(&buf, []map[string]any{row}); err != nil {
+	raw, err := json.Marshal(row)
+	if err != nil {
 		t.Fatal(err)
 	}
-	raw := buf.String()
-	if strings.Contains(raw, `\u`) {
-		t.Fatalf("expected UTF-8 Korean without \\u escaping, got %s", raw)
-	}
-	if !strings.Contains(raw, "파일 작성") {
-		t.Fatalf("expected Korean property value in JSON, got %s", raw)
-	}
 	var decoded map[string]any
-	if err := json.Unmarshal([]byte(strings.TrimSpace(raw)), &decoded); err != nil {
+	if err := json.Unmarshal(raw, &decoded); err != nil {
 		t.Fatalf("invalid JSON line: %v", err)
 	}
 	nMap := decoded["n"].(map[string]any)

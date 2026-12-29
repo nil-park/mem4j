@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/nil-park/mem4j/internal/graph"
 )
 
 func TestShouldRecallPrompt(t *testing.T) {
@@ -165,8 +167,8 @@ func TestHookOutputFormatting(t *testing.T) {
 	sessionText := formatSessionContext(
 		[]string{"박광석"},
 		`C:\tmp\scratch\mem4j-state.json`,
-		[]Instruction{{Key: "k1", Title: "규칙", Scopes: []string{"박광석"}, Body: "본문"}},
-		[]Scope{{Name: "박광석", Description: "사용자"}},
+		[]graph.Instruction{{Key: "k1", Title: "규칙", Scopes: []string{"박광석"}, Body: "본문"}},
+		[]graph.Scope{{Name: "박광석", Description: "사용자"}},
 		sessionEntityContext{},
 		claudeSessionSoftLimit,
 	)
@@ -185,9 +187,9 @@ func TestHookOutputFormatting(t *testing.T) {
 
 	promptText := formatPromptContext(
 		[]string{"박광석"},
-		[]Reminder{{Key: "r1", Title: "규칙", Scopes: []string{"박광석"}, Score: 0.85, Body: "리마인더"}},
-		[]Statement{{Key: "s1", Title: "사실", Entities: []string{"Recallar"}, Score: 0.91, Body: "안드로이드 앱"}},
-		[]Event{{Key: "e1", Title: "이력", OccurredAt: "2026-11-01", Entities: []string{"Recallar"}, Score: 0.88, Body: "이름 변경"}},
+		[]graph.Reminder{{Key: "r1", Title: "규칙", Scopes: []string{"박광석"}, Score: 0.85, Body: "리마인더"}},
+		[]graph.Statement{{Key: "s1", Title: "사실", Entities: []string{"Recallar"}, Score: 0.91, Body: "안드로이드 앱"}},
+		[]graph.Event{{Key: "e1", Title: "이력", OccurredAt: "2026-11-01", Entities: []string{"Recallar"}, Score: 0.88, Body: "이름 변경"}},
 	)
 	if !strings.Contains(promptText, "현재 프롬프트만 비교해 조회했으므로 현재 작업과 무관한 항목이 포함될 수 있다.") {
 		t.Fatalf("prompt text missing similarity caveat: %s", promptText)
