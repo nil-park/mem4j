@@ -23,7 +23,7 @@ func parseViewCommand(args []string) (parsedCommand, error) {
 		return parsedCommand{}, err
 	}
 	return parsedCommand{
-		execNoStore: func(stdout, stderr io.Writer) error {
+		exec: func(stdout, stderr io.Writer) error {
 			return runViewCommand(stdout, stderr)
 		},
 	}, nil

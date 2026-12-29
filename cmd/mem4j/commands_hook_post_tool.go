@@ -33,7 +33,7 @@ func parsePostToolUseHook(args []string, stdin io.Reader) (parsedCommand, error)
 	}
 	cfgFile, logFile, sDir := *cfgPath, *logPath, *stateDir
 	return parsedCommand{
-		execNoStore: func(stdout, stderr io.Writer) error {
+		exec: func(stdout, stderr io.Writer) error {
 			runPostToolUseHook(cfgFile, logFile, sDir, stdin, stdout, stderr)
 			return nil
 		},

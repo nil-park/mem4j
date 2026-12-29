@@ -25,7 +25,7 @@ func TestRunHelpSucceedsWithoutCredentials(t *testing.T) {
 		"siwc ping -h":      {[]string{"siwc", "ping", "-h"}, []string{"mem4j siwc ping [flags]", "gpt-6.2-sol"}},
 		"codex prompt -h":   {[]string{"hook", "codex-user-prompt", "-h"}, []string{"mem4j hook codex-user-prompt [flags]", "-config", "-threshold", "-state-dir", "-log"}},
 		"hook action -h":    {[]string{"hook", "agy-pre-invocation", "-h"}, []string{"mem4j hook agy-pre-invocation [flags]", "-config", "-threshold", "-state-dir", "-log"}},
-		"action -h":         {[]string{"reminder", "recall", "-h"}, []string{"mem4j reminder recall [flags]", "-threshold", "-limit", "-gcp-credentials", "-scope"}},
+		"action -h":         {[]string{"reminder", "recall", "-h"}, []string{"mem4j reminder recall [flags]", "-threshold", "-limit", "-scope"}},
 		"action --help":     {[]string{"scope", "create", "--help"}, []string{"mem4j scope create [flags]", "-name", "-description", "-disable-model-invocation"}},
 		"help action":       {[]string{"help", "graph", "query"}, []string{"mem4j graph query [flags]", "-cypher", "-file"}},
 		"resource help act": {[]string{"reminder", "help", "create"}, []string{"mem4j reminder create [flags]", "-description", "-key"}},

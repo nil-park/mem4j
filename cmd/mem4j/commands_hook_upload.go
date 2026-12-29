@@ -86,7 +86,7 @@ func parseUploadStopHook(action string, args []string, stdin io.Reader) (parsedC
 		return parsedCommand{}, err
 	}
 	return parsedCommand{
-		execNoStore: func(stdout, stderr io.Writer) error {
+		exec: func(stdout, stderr io.Writer) error {
 			runUploadStopHook(action, *cfgPath, *logPath, stdin, stdout, stderr)
 			return nil
 		},
@@ -171,7 +171,7 @@ func parseConversationUploadHook(args []string) (parsedCommand, error) {
 		return parsedCommand{}, errors.New("usage: mem4j hook conversation-upload -harness <claude|codex|agy> -session <id> -transcript <file> [-- <work directory>...]")
 	}
 	return parsedCommand{
-		execNoStore: func(_, stderr io.Writer) error {
+		exec: func(_, stderr io.Writer) error {
 			time.Sleep(transcriptFlushDelay)
 			runConversationUpload(job, stderr, saveConversationOnServer)
 			return nil

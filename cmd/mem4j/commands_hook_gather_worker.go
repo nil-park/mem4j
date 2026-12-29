@@ -19,7 +19,7 @@ func parseGatherWorkerHook(args []string) (parsedCommand, error) {
 	}
 	jobPath := args[0]
 	return parsedCommand{
-		execNoStore: func(_, stderr io.Writer) error {
+		exec: func(_, stderr io.Writer) error {
 			runGatherWorkerHook(jobPath, stderr)
 			return nil
 		},

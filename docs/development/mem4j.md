@@ -245,10 +245,15 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
 - 요청 본문은 4MiB로 제한한다.
 - `graph_query`는 Neo4j의 읽기 모드로 실행한다. 읽기 모드는 접근 통제 수단이 아니며, 같은 API Key로 수정 도구도 호출할 수 있다.
 - 로그에는 도구 이름, 걸린 시간, 성공 여부만 남긴다. Neo4j나 Vertex AI에서 난 오류는 오류 코드나 정해진 문구로 남긴다.
-- 모든 도구를 실제 그래프에서 확인하려면 다음 명령을 실행한다. 임시 노드를 만들었다가 지운다.
+- `mem4j` 기억 명령은 플래그, `-file`, 세션 상태 파일만 PC에서 처리하고, 입력값은 서버가 검사한다.
+  - 요청이 실패해도 다시 보내지 않는다. 생성 요청이 두 번 처리되면 같은 기억이 두 개 생길 수 있다.
+- 다음 명령으로 실제 환경에서 확인한다. 임시 노드를 만들었다가 지운다.
+  - `TestLiveMemoryTools`는 모든 도구를 테스트 안에서 실행한 서버로 확인한다.
+  - `TestLiveMemoryCommands`는 `config.json`에 적힌 서버로 `mem4j` 명령을 실행한다.
 
 ```bash
 MEM4J_LIVE=1 go test -count=1 -run TestLiveMemoryTools ./cmd/mem4j-server
+MEM4J_LIVE=1 go test -count=1 -run TestLiveMemoryCommands ./cmd/mem4j
 ```
 
 ## 로컬 세션 뷰어(`mem4j view`)

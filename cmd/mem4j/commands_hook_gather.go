@@ -115,7 +115,7 @@ func parseLifecycleGatherHook(trigger, event string, args []string, stdin io.Rea
 	}
 	cfgFile, logFile, sDir, tDir := *cfgPath, *logPath, *stateDir, *turnsDir
 	return parsedCommand{
-		execNoStore: func(_, stderr io.Writer) error {
+		exec: func(_, stderr io.Writer) error {
 			runLifecycleGatherHook(trigger, event, cfgFile, logFile, sDir, tDir, stdin, stderr)
 			return nil
 		},

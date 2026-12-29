@@ -45,6 +45,8 @@ const (
 // ErrSetup marks problems that the user has to fix in the local settings.
 var ErrSetup = errors.New("mem4j server is not set up")
 
+var errAPIKeyRejected = fmt.Errorf("%w: the server rejected the API key", ErrSetup)
+
 type RecallRequest struct {
 	recall.Input
 	// TimeoutMs is the time the caller can still wait.
@@ -233,7 +235,7 @@ func (c *Client) post(ctx context.Context, path string, in, out any) error {
 		}
 		return nil
 	case http.StatusUnauthorized:
-		return fmt.Errorf("%w: the server rejected the API key", ErrSetup)
+		return errAPIKeyRejected
 	}
 	var failure Failure
 	if dec.Decode(&failure) != nil || failure.Error == "" {

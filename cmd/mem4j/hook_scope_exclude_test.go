@@ -401,13 +401,7 @@ func TestFilterExcludedScopes(t *testing.T) {
 	}
 }
 
-func TestScopeAndInstructionRecallExclusionValidation(t *testing.T) {
-	if _, err := parseScopeCreate([]string{"-name", "-foo", "-description", "d"}); err == nil {
-		t.Fatal("expected scope create to reject -foo")
-	}
-	if _, err := parseScopeCreate([]string{"-name", " -foo", "-description", "d"}); err == nil {
-		t.Fatal("expected scope create to reject leading-space -foo")
-	}
+func TestInstructionRecallExclusionValidation(t *testing.T) {
 	if _, err := parseInstructionRecall([]string{"-state", "s.json", "-scope", "-박광석"}); err == nil {
 		t.Fatal("expected instruction recall to reject -박광석")
 	}
