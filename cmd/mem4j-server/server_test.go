@@ -55,7 +55,7 @@ func newTestServer(t *testing.T, secrets *fakeSecretManager, embeds *int) *serve
 	}))
 	t.Cleanup(chatGPT.Close)
 	client.ResponsesURL = chatGPT.URL
-	return &server{apiKey: testKey, recall: testDeps(embeds), siwc: client, logger: newLogger(io.Discard)}
+	return &server{apiKey: testKey, recall: testDeps(embeds), siwc: client, memory: &memoryTools{}, logger: newLogger(io.Discard)}
 }
 
 func connect(t *testing.T, s *server, key string) *remote.Client {
