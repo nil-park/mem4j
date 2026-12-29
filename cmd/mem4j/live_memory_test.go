@@ -28,12 +28,12 @@ func TestLiveMemoryCommands(t *testing.T) {
 		}
 	}
 	prefix := fmt.Sprintf("_livetest-cli-%d-", time.Now().UnixNano())
-	scope, e1, e2 := prefix+"scope", prefix+"tool", prefix+"db"
+	scope, e1, e2, written := prefix+"scope", prefix+"tool", prefix+"db", prefix+"write"
 	inst, rem, stmt, event := prefix+"inst", prefix+"rem", prefix+"stmt", prefix+"event"
 	cleanup := [][]string{
 		{"instruction", "delete", "-key", inst}, {"reminder", "delete", "-key", rem},
 		{"statement", "delete", "-key", stmt}, {"event", "delete", "-key", event},
-		{"entity", "delete", "-name", e1}, {"entity", "delete", "-name", e2}, {"scope", "delete", "-name", scope},
+		{"entity", "delete", "-name", e1}, {"entity", "delete", "-name", e2}, {"entity", "delete", "-name", written}, {"scope", "delete", "-name", scope},
 	}
 	t.Cleanup(func() {
 		for _, args := range cleanup {
@@ -67,7 +67,8 @@ func TestLiveMemoryCommands(t *testing.T) {
 	if _, _, err := command("scope", "delete", "-name", scope); err == nil || !strings.Contains(err.Error(), "linked") {
 		t.Errorf("deleting a used scope: err = %v", err)
 	}
-	if _, _, err := command("graph", "query", "-cypher", "CREATE (:Entity {name: '"+prefix+"write'})"); err == nil {
+	if _, _, err := command("graph", "query", "-cypher", fmt.Sprintf("CREATE (:Entity {name: %q})", written)); err == nil {
 		t.Error("graph query accepted a write")
 	}
+	ok(`{"c":0}`, "graph", "query", "-cypher", fmt.Sprintf("MATCH (e:Entity {name: %q}) RETURN count(e) AS c", written))
 }
