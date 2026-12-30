@@ -22,8 +22,10 @@ func itemDone(index, item string) string {
 
 func TestFunctionCallRoundTrip(t *testing.T) {
 	var sent map[string]any
+	var sessionIDs [][]string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sent = nil
+		sessionIDs = append(sessionIDs, r.Header.Values("session-id"))
 		if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
 			t.Error(err)
 		}
@@ -66,11 +68,18 @@ func TestFunctionCallRoundTrip(t *testing.T) {
 		req.Input = append(req.Input, item)
 	}
 	req.Input = append(req.Input, FunctionCallOutput{CallID: calls[0].CallID, Output: "found"})
+	req.SessionID = "run-1"
 	if _, err := c.StreamResponses(context.Background(), "token", req); err != nil {
 		t.Fatal(err)
 	}
 	assertJSON(t, sent["input"], `[{"role":"developer","content":"rules"},`+reasoningItem+`,`+callItem+`,
 		{"type":"function_call_output","call_id":"call_1","output":"found"}]`)
+	if want := [][]string{nil, {"run-1"}}; !reflect.DeepEqual(sessionIDs, want) {
+		t.Errorf("session-id headers = %q, want %q", sessionIDs, want)
+	}
+	if _, ok := sent["SessionID"]; ok {
+		t.Error("the request body contains SessionID")
+	}
 }
 
 func assertJSON(t *testing.T, got any, want string) {

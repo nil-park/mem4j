@@ -50,9 +50,11 @@ func TestLiveFunctionCalls(t *testing.T) {
 		return json.RawMessage(fmt.Sprintf(`{"type":"object","properties":{%q:{"type":"string"},"note":{"type":"string"}},"required":[%q],"additionalProperties":false}`, name, name))
 	}
 	// Caching needs at least 1,024 tokens, and the first line keeps earlier runs out.
-	rules := fmt.Sprintf("Run %d.\nLook facts up with the tools and never guess them.\n", time.Now().UnixNano()) +
+	runID := fmt.Sprintf("mem4j-live-%d", time.Now().UnixNano())
+	rules := "Run " + runID + ".\nLook facts up with the tools and never guess them.\n" +
 		strings.Repeat("Reference note: every project has exactly one owner, and every owner has exactly one contact.\n", 150)
 	req := siwc.ResponsesRequest{
+		SessionID: runID,
 		Model:     query.SIWCModel,
 		Reasoning: &siwc.ReasoningConfig{Effort: "low"},
 		Input: []siwc.InputItem{
@@ -80,6 +82,9 @@ func TestLiveFunctionCalls(t *testing.T) {
 			req.Input = append(req.Input, item)
 		}
 		t.Logf("%s, items %v, raw usage %s", time.Since(start).Round(time.Millisecond), kinds, rawUsage(stream.String()))
+		if rounds > 0 && res.Usage.CachedTokens == 0 {
+			t.Errorf("request %d did not read the prompt cache", rounds+1)
+		}
 		calls, err := res.FunctionCalls()
 		if err != nil {
 			t.Fatal(err)

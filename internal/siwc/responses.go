@@ -28,6 +28,9 @@ type TextConfig struct {
 }
 
 type ResponsesRequest struct {
+	// Requests with the same SessionID reuse the prompt cache. OpenAI does not
+	// document the header, but Codex sends it and caching rarely works without it.
+	SessionID    string           `json:"-"`
 	Model        string           `json:"model"`
 	Instructions string           `json:"instructions,omitempty"`
 	Input        []InputItem      `json:"input"`
@@ -135,6 +138,9 @@ func (c *Client) StreamResponses(ctx context.Context, accessToken string, reqBod
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
+	if reqBody.SessionID != "" {
+		req.Header.Set("session-id", reqBody.SessionID)
+	}
 
 	resp, err := c.HTTPClient.Do(req)
 	if err != nil {
