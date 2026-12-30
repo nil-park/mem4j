@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nil-park/mem4j/internal/cloudlog"
 	"github.com/nil-park/mem4j/internal/siwc"
 )
 
@@ -72,7 +73,7 @@ func newTestSecretStore(t *testing.T, f *fakeSecretManager) *secretStore {
 	t.Helper()
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
-	s := newSecretStore(srv.Client(), "p", newLogger(io.Discard))
+	s := newSecretStore(srv.Client(), "p", cloudlog.New(io.Discard))
 	s.secretURL = srv.URL + "/projects/p/secrets/s"
 	s.versionURL = srv.URL + "/"
 	s.retryDelay = time.Millisecond

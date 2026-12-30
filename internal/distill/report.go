@@ -46,15 +46,25 @@ func (r Run) Markdown(items []conversation.Item) string {
 		if node == nil {
 			node = change.Before
 		}
-		name := node.Name
-		if node.Key != "" {
+		name := "새 기억"
+		switch {
+		case node != nil && node.Key != "":
 			name = fmt.Sprintf("%s `%s`", node.Title, node.Key)
+		case node != nil:
+			name = node.Name
 		}
 		fmt.Fprintf(&b, "\n### %d. `%s`: %s\n\n- 이유: %s\n", i+1, change.Tool, name, change.Reason)
 		for _, prompt := range change.EvidencePrompts {
 			fmt.Fprintf(&b, "- 근거: 프롬프트 %d \"%s\"\n", prompt, promptExcerpt(items, prompt))
 		}
-		writeDifferences(&b, change.Before, change.After)
+		switch {
+		case change.Status == ChangePending || change.Status == ChangeUnconfirmed:
+			b.WriteString("- **확인 필요**: 저장됐는지 알 수 없으므로 직접 조회해 확인해야 한다.\n")
+		case change.AfterError != "":
+			fmt.Fprintf(&b, "- 저장했지만 변경 후 내용을 조회하지 못했다: %s\n", change.AfterError)
+		default:
+			writeDifferences(&b, change.Before, change.After)
+		}
 	}
 	return b.String()
 }

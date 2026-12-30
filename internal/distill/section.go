@@ -1,7 +1,6 @@
 package distill
 
 import (
-	"fmt"
 	"slices"
 
 	"github.com/nil-park/mem4j/internal/conversation"
@@ -20,26 +19,18 @@ type Section struct {
 	LastPrompt  int `json:"lastPrompt"`
 }
 
-// SplitSections divides the prompts from first to last into sections of at
-// most maxBytes of model input. A larger prompt gets a section of its own.
-func SplitSections(items []conversation.Item, first, last, maxBytes int) ([]Section, error) {
-	if len(items) == 0 {
-		return nil, fmt.Errorf("the conversation is empty")
-	}
-	if first < 1 || last < first || last > items[len(items)-1].Prompt {
-		return nil, fmt.Errorf("prompts %d to %d are not in the conversation, which has %d", first, last, items[len(items)-1].Prompt)
-	}
+// splitItems divides the items from first to last into sections of at most
+// maxBytes of model input. It only cuts between prompts, so a larger prompt
+// gets a section of its own.
+func splitItems(items []conversation.Item, first, last, maxBytes int) []Section {
 	var sections []Section
 	size := 0
-	for i := 0; i < len(items); {
+	for i := first - 1; i < last; {
 		prompt, start, turnSize := items[i].Prompt, i, 0
-		for ; i < len(items) && items[i].Prompt == prompt; i++ {
+		for ; i < last && items[i].Prompt == prompt; i++ {
 			turnSize += len(renderItem(i+1, items[i], maxToolRunes))
 		}
-		// Items before the first prompt belong to it.
-		if prompt = max(prompt, 1); prompt < first || prompt > last {
-			continue
-		}
+		prompt = max(prompt, 1) // Items before the first prompt belong to it.
 		if n := len(sections); n > 0 && (sections[n-1].LastPrompt == prompt || size+turnSize <= maxBytes) {
 			sections[n-1].LastItem, sections[n-1].LastPrompt = i, prompt
 			size += turnSize
@@ -48,7 +39,7 @@ func SplitSections(items []conversation.Item, first, last, maxBytes int) ([]Sect
 		sections = append(sections, Section{FirstItem: start + 1, LastItem: i, FirstPrompt: prompt, LastPrompt: prompt})
 		size = turnSize
 	}
-	return sections, nil
+	return sections
 }
 
 // evidencePrompts returns the prompts that a change in the section can cite.

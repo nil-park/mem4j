@@ -13,6 +13,9 @@ import (
 
 var errRequestTooLarge = fmt.Errorf("the request is larger than the server limit of %d MiB", MaxRequestBytes>>20)
 
+// ErrOutcomeUnknown marks a failed change that the server may have saved.
+var ErrOutcomeUnknown = errors.New("the change may have been saved; look it up before trying again")
+
 type MemoryResult struct {
 	Text string
 	// IsNotice means that Text only says nothing was found.
@@ -63,7 +66,7 @@ func (c *Client) CallMemoryTool(ctx context.Context, tool string, input any) (Me
 	if err != nil {
 		err = fmt.Errorf("call mem4j server: %w", err)
 		if !readsMemory(tool) && !isRejected(err) {
-			err = fmt.Errorf("%w (the change may have been saved; look it up before trying again)", err)
+			err = fmt.Errorf("%w (%w)", err, ErrOutcomeUnknown)
 		}
 		return MemoryResult{}, err
 	}
@@ -74,6 +77,9 @@ func (c *Client) CallMemoryTool(ctx context.Context, tool string, input any) (Me
 		}
 	}
 	if res.IsError {
+		if res.Meta[OutcomeUnknownMetaKey] == true && !readsMemory(tool) {
+			return MemoryResult{}, fmt.Errorf("%s (%w)", text.String(), ErrOutcomeUnknown)
+		}
 		return MemoryResult{}, errors.New(text.String())
 	}
 	return MemoryResult{Text: text.String(), IsNotice: res.Meta[NoticeMetaKey] == true}, nil

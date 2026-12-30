@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nil-park/mem4j/internal/cloudlog"
 	"github.com/nil-park/mem4j/internal/conversation"
 	"github.com/nil-park/mem4j/internal/remote"
 )
@@ -88,9 +89,9 @@ func newConversationClient(t *testing.T, storage *fakeStorage, log io.Writer) *r
 	t.Cleanup(srv.Close)
 	embeds := 0
 	s := newTestServer(t, &fakeSecretManager{}, &embeds)
-	s.logger = newLogger(log)
+	s.logger = cloudlog.New(log)
 	s.conversations = newConversationStore(srv.Client(), "bucket-a")
-	s.conversations.baseURL = srv.URL
+	s.conversations.bucket.BaseURL = srv.URL
 	return connect(t, s, testKey)
 }
 

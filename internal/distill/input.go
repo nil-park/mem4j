@@ -17,9 +17,6 @@ const maxToolRunes = 2000
 //go:embed prompts/distill.md
 var instructions string
 
-//go:embed prompts/trial.md
-var trialInstructions string
-
 func renderItem(number int, item conversation.Item, maxRunes int) string {
 	text, omitted := item.Text, 0
 	switch item.Kind {
@@ -59,9 +56,8 @@ func cutRunes(text string, limit int) (kept string, omitted int) {
 	return text[:end], total - limit
 }
 
-// buildInput describes the section to the model. earlier holds the changes of
-// the sections before it, which lookups do not show in trial mode.
-func buildInput(conv Conversation, section Section, earlier []Change) (string, error) {
+// buildInput describes the section to the model.
+func buildInput(conv Conversation, section Section, earlier []Change, earlierNote string) (string, error) {
 	var b strings.Builder
 	workDirs, err := encodeJSON(conv.WorkDirs)
 	if err != nil {
@@ -69,7 +65,7 @@ func buildInput(conv Conversation, section Section, earlier []Change) (string, e
 	}
 	fmt.Fprintf(&b, "<session harness=%q workDirs=%s items=\"%d\"/>\n\n", conv.Harness, workDirs, section.LastItem)
 	if len(earlier) > 0 {
-		b.WriteString("<earlier_changes>\n")
+		fmt.Fprintf(&b, "<earlier_changes note=%q>\n", earlierNote)
 		for _, change := range earlier {
 			line, err := encodeJSON(change)
 			if err != nil {

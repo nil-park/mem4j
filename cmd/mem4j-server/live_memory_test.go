@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/neo4j/neo4j-go-driver/v5/neo4j"
+	"github.com/nil-park/mem4j/internal/cloudlog"
 	"github.com/nil-park/mem4j/internal/graph"
 	"github.com/nil-park/mem4j/internal/remote"
 	"github.com/nil-park/mem4j/internal/vertex"
@@ -50,7 +51,7 @@ func TestLiveMemoryTools(t *testing.T) {
 		vec[len(text)%2] = 1
 		return vec, nil
 	}
-	session := connectMCP(t, &server{apiKey: testKey, memory: &memoryTools{store: graph.NewStore(driver, cred.Database), embed: embed}, logger: newLogger(os.Stderr)})
+	session := connectMCP(t, &server{apiKey: testKey, memory: &memoryTools{store: graph.NewStore(driver, cred.Database), embed: embed}, logger: cloudlog.New(os.Stderr)})
 	called := map[string]bool{}
 	ok := func(tool string, args map[string]any, want string) {
 		t.Helper()

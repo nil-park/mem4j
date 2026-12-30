@@ -38,9 +38,17 @@ func (s *server) limitAndLogToolCalls(next mcp.MethodHandler) mcp.MethodHandler 
 		start := time.Now()
 		res, err := next(ctx, method, req)
 		callErr := err
+		var embedErr *embedError
 		if toolRes, ok := res.(*mcp.CallToolResult); ok && toolRes != nil && toolRes.IsError {
 			if callErr = toolRes.GetError(); callErr == nil {
 				callErr = errors.New("tool call was rejected")
+			}
+			// Texts are embedded before anything is written.
+			if dependencyFailure(callErr) != "" && !errors.As(callErr, &embedErr) {
+				if toolRes.Meta == nil {
+					toolRes.Meta = mcp.Meta{}
+				}
+				toolRes.Meta[remote.OutcomeUnknownMetaKey] = true
 			}
 		}
 		tool := call.Params.Name
@@ -63,6 +71,7 @@ func dependencyFailure(err error) string {
 	var dbErr *neo4j.Neo4jError
 	var embedErr *embedError
 	var statusErr *vertex.StatusError
+	var retryErr *neo4j.TransactionExecutionLimit
 	switch {
 	case err == nil:
 		return ""
@@ -76,6 +85,8 @@ func dependencyFailure(err error) string {
 		return "canceled"
 	case errors.As(err, &embedErr):
 		return "Vertex AI request failed"
+	case errors.As(err, &retryErr):
+		return "Neo4j retries ran out"
 	case neo4j.IsConnectivityError(err):
 		return "Neo4j connection failed"
 	}

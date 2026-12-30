@@ -3,12 +3,17 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/neo4j/neo4j-go-driver/v5/neo4j"
+	"github.com/neo4j/neo4j-go-driver/v5/neo4j/config"
+	"github.com/nil-park/mem4j/internal/cloudlog"
 	"github.com/nil-park/mem4j/internal/graph"
 	"github.com/nil-park/mem4j/internal/remote"
 	"github.com/nil-park/mem4j/internal/vertex"
@@ -51,7 +56,7 @@ func callTool(t *testing.T, session *mcp.ClientSession, name string, args map[st
 
 // The nil store panics if a rejected call reaches the graph.
 func TestMemoryToolsRejectBadInput(t *testing.T) {
-	session := connectMCP(t, &server{apiKey: testKey, memory: &memoryTools{}, logger: newLogger(&bytes.Buffer{})})
+	session := connectMCP(t, &server{apiKey: testKey, memory: &memoryTools{}, logger: cloudlog.New(&bytes.Buffer{})})
 	cases := map[string]struct {
 		tool string
 		args map[string]any
@@ -87,7 +92,7 @@ func TestMemoryToolsRejectBadInput(t *testing.T) {
 }
 
 func TestMemoryToolList(t *testing.T) {
-	session := connectMCP(t, &server{apiKey: testKey, memory: &memoryTools{}, logger: newLogger(&bytes.Buffer{})})
+	session := connectMCP(t, &server{apiKey: testKey, memory: &memoryTools{}, logger: cloudlog.New(&bytes.Buffer{})})
 	res, err := session.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +127,7 @@ func TestRecallOptionsKeepExplicitZero(t *testing.T) {
 }
 
 func TestMCPRequiresAPIKeyAndLimitsBody(t *testing.T) {
-	h := (&server{apiKey: testKey, memory: &memoryTools{}, logger: newLogger(&bytes.Buffer{})}).handler()
+	h := (&server{apiKey: testKey, memory: &memoryTools{}, logger: cloudlog.New(&bytes.Buffer{})}).handler()
 	send := func(key, body string) int {
 		req := httptest.NewRequest(http.MethodPost, remote.MCPPath, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+key)
@@ -145,12 +150,38 @@ func TestMCPRequiresAPIKeyAndLimitsBody(t *testing.T) {
 	}
 }
 
+// A change may have been saved when Neo4j fails, but not when embedding fails.
+func TestUnknownOutcomeIsReported(t *testing.T) {
+	driver, err := neo4j.NewDriverWithContext("bolt://127.0.0.1:1", neo4j.NoAuth(), func(c *config.Config) { c.MaxTransactionRetryTime = time.Millisecond })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close(t.Context())
+	var embedErr error
+	s := newTestServer(t, &fakeSecretManager{}, new(int))
+	s.memory = &memoryTools{store: graph.NewStore(driver, "neo4j"), embed: func(context.Context, string, string) ([]float64, error) { return []float64{1}, embedErr }}
+	client := connect(t, s, testKey)
+	in := remote.EntityCreateInput{Name: "n", Description: "d"}
+	if _, err := client.CallMemoryTool(t.Context(), "entity_create", in); !errors.Is(err, remote.ErrOutcomeUnknown) {
+		t.Errorf("Neo4j failure: err = %v", err)
+	}
+	if _, err := client.CallMemoryTool(t.Context(), "entity_list", struct{}{}); err == nil || errors.Is(err, remote.ErrOutcomeUnknown) {
+		t.Errorf("failed lookup: err = %v", err)
+	}
+	embedErr = &vertex.StatusError{Code: http.StatusServiceUnavailable}
+	for _, in := range []remote.EntityCreateInput{in, {Name: "n"}} {
+		if _, err := client.CallMemoryTool(t.Context(), "entity_create", in); err == nil || errors.Is(err, remote.ErrOutcomeUnknown) {
+			t.Errorf("%+v: err = %v", in, err)
+		}
+	}
+}
+
 func TestToolLogOmitsMemoryText(t *testing.T) {
 	var log bytes.Buffer
 	embed := func(_ context.Context, text, _ string) ([]float64, error) {
 		return nil, &vertex.StatusError{Code: http.StatusBadRequest, Body: "bad input: " + text}
 	}
-	session := connectMCP(t, &server{apiKey: testKey, memory: &memoryTools{embed: embed}, logger: newLogger(&log)})
+	session := connectMCP(t, &server{apiKey: testKey, memory: &memoryTools{embed: embed}, logger: cloudlog.New(&log)})
 	callTool(t, session, "event_create", map[string]any{"title": "private-title", "body": "private-body", "entities": []string{"e"}, "occurredAt": "private-time"})
 	callTool(t, session, "entity_recall", map[string]any{"query": "private-query"})
 	if _, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "private-tool"}); err == nil {

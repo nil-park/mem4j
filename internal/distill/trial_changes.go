@@ -29,7 +29,7 @@ func (g *trialGraph) apply(ctx context.Context, tool string, arguments json.RawM
 }
 
 func (g *trialGraph) applyToLeaf(ctx context.Context, tool, kind, action string, arguments json.RawMessage) (trialChange, error) {
-	label := map[string]string{"statement": "Statement", "event": "Event", "reminder": "Reminder"}[kind]
+	label := leafLabels[kind]
 	if label == "" {
 		return trialChange{}, fmt.Errorf("trial mode does not know the tool %s", tool)
 	}
@@ -170,7 +170,7 @@ func (g *trialGraph) createLeaf(ctx context.Context, kind, label string, argumen
 			return trialChange{}, fmt.Errorf("%s %q already exists", kind, key)
 		}
 	}
-	hubs := make([]*hub, len(l.hubs))
+	hubs := make([]*trialHub, len(l.hubs))
 	for i, name := range l.hubs {
 		if hubs[i], err = g.requireHub(ctx, label, name); err != nil {
 			return trialChange{}, err
@@ -192,12 +192,12 @@ func (g *trialGraph) createLeaf(ctx context.Context, kind, label string, argumen
 }
 
 // requireHub finds the scope or entity that a leaf of the label can link to.
-func (g *trialGraph) requireHub(ctx context.Context, leafLabel, name string) (*hub, error) {
+func (g *trialGraph) requireHub(ctx context.Context, leafLabel, name string) (*trialHub, error) {
 	label, _ := hubLabel(leafLabel)
 	return g.labeledHub(ctx, strings.ToLower(label), name)
 }
 
-func (g *trialGraph) labeledHub(ctx context.Context, kind, name string) (*hub, error) {
+func (g *trialGraph) labeledHub(ctx context.Context, kind, name string) (*trialHub, error) {
 	h, err := g.hub(ctx, name)
 	if err != nil {
 		return nil, err
@@ -244,7 +244,7 @@ func (g *trialGraph) applyToHub(ctx context.Context, tool, kind, action string, 
 		}
 		before := h.snapshot()
 		if h == nil {
-			h = &hub{name: name}
+			h = &trialHub{hub: hub{name: name}}
 			g.hubs[name] = h
 		}
 		// A scope that becomes an entity, or the reverse, keeps its other data.

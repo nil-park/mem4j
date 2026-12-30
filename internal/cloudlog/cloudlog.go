@@ -1,12 +1,13 @@
-package main
+// Package cloudlog writes structured logs for Cloud Logging.
+package cloudlog
 
 import (
 	"io"
 	"log/slog"
 )
 
-// newLogger writes the field names that Cloud Logging reads.
-func newLogger(w io.Writer) *slog.Logger {
+// New writes the field names that Cloud Logging reads.
+func New(w io.Writer) *slog.Logger {
 	return slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{
 		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
 			if len(groups) > 0 {

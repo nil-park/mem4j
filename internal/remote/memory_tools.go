@@ -4,6 +4,9 @@ const (
 	MCPPath = "/mcp"
 	// NoticeMetaKey marks a tool result that only says nothing was found.
 	NoticeMetaKey = "mem4j/notice"
+	// OutcomeUnknownMetaKey marks a failed call that may still have changed
+	// memories.
+	OutcomeUnknownMetaKey = "mem4j/outcome-unknown"
 )
 
 // The types below are the arguments of the memory tools. A pointer tells an

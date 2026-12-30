@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 )
 
 type Harness string
@@ -21,6 +22,22 @@ const (
 
 func (h Harness) Valid() bool {
 	return h == Claude || h == Codex || h == Agy
+}
+
+var sessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,80}$`)
+
+// ValidSessionID keeps object names from leaving the folder of the harness.
+func ValidSessionID(id string) bool { return sessionIDPattern.MatchString(id) }
+
+// Metadata keys of a saved conversation that the distillation job reads.
+const (
+	WorkDirsMetaKey     = "workDirs" // a JSON array
+	RulesVersionMetaKey = "rulesVersion"
+)
+
+// ObjectName is where a conversation is saved in the bucket.
+func ObjectName(harness Harness, sessionID string) string {
+	return fmt.Sprintf("transcripts/%s/%s.jsonl.gz", harness, sessionID)
 }
 
 type Kind string

@@ -1,7 +1,6 @@
 // Package distill turns a section of a saved conversation into memories.
 //
-// It only has a trial mode: lookups go to the mem4j server, and changes are
-// recorded without being saved.
+// Lookups and changes go to the mem4j server. A trial only records the changes.
 package distill
 
 import (
@@ -18,6 +17,9 @@ type Conversation struct {
 	SessionID string
 	WorkDirs  []string
 	Items     []conversation.Item
+	// Generation and RulesVersion describe the saved copy that was read.
+	Generation   string
+	RulesVersion int
 }
 
 type Status string
@@ -30,21 +32,28 @@ const (
 
 // Run is the record of one section, saved as run.json.
 type Run struct {
-	Mode       string               `json:"mode"`
-	Harness    conversation.Harness `json:"harness"`
-	SessionID  string               `json:"sessionId"`
-	WorkDirs   []string             `json:"workDirs"`
-	Section    Section              `json:"section"`
-	Model      string               `json:"model"`
-	Effort     string               `json:"effort"`
-	StartedAt  time.Time            `json:"startedAt"`
-	FinishedAt *time.Time           `json:"finishedAt,omitempty"`
-	Status     Status               `json:"status"`
-	Error      string               `json:"error,omitempty"`
-	CostUSD    float64              `json:"costUsd"`
-	ModelCalls []ModelCall          `json:"modelCalls"`
-	ToolCalls  []ToolCall           `json:"toolCalls"`
-	Report     string               `json:"report,omitempty"`
+	Mode      string               `json:"mode"`
+	Harness   conversation.Harness `json:"harness"`
+	SessionID string               `json:"sessionId"`
+	WorkDirs  []string             `json:"workDirs"`
+	Section   Section              `json:"section"`
+	// The next run compares these with the conversation to continue from here.
+	LastPromptID string `json:"lastPromptId,omitempty"`
+	ItemsHash    string `json:"itemsHash"` // items from the first one to Section.LastItem
+	Generation   string `json:"generation,omitempty"`
+	RulesVersion int    `json:"rulesVersion,omitempty"`
+
+	Model            string      `json:"model"`
+	Effort           string      `json:"effort"`
+	InstructionsHash string      `json:"instructionsHash"`
+	StartedAt        time.Time   `json:"startedAt"`
+	FinishedAt       *time.Time  `json:"finishedAt,omitempty"`
+	Status           Status      `json:"status"`
+	Error            string      `json:"error,omitempty"`
+	CostUSD          float64     `json:"costUsd"`
+	ModelCalls       []ModelCall `json:"modelCalls"`
+	ToolCalls        []ToolCall  `json:"toolCalls"`
+	Report           string      `json:"report,omitempty"`
 }
 
 type ModelCall struct {
@@ -75,19 +84,42 @@ type ToolCall struct {
 	Change     *Change         `json:"change,omitempty"`
 }
 
+type ChangeStatus string
+
+const (
+	ChangePending     ChangeStatus = "pending"     // sent, but the run ended before the answer
+	ChangeOK          ChangeStatus = "ok"          // saved, or recorded in a trial
+	ChangeFailed      ChangeStatus = "failed"      // refused, so nothing was saved
+	ChangeUnconfirmed ChangeStatus = "unconfirmed" // may have been saved
+)
+
 // Change has no Before for a new memory and no After for a deleted one.
 type Change struct {
-	Tool            string    `json:"tool"`
-	Reason          string    `json:"reason"`
-	EvidencePrompts []int     `json:"evidencePrompts"`
-	Before          *Snapshot `json:"before"`
-	After           *Snapshot `json:"after"`
+	Status          ChangeStatus `json:"status"`
+	Tool            string       `json:"tool"`
+	Reason          string       `json:"reason"`
+	EvidencePrompts []int        `json:"evidencePrompts"`
+	Before          *Snapshot    `json:"before"`
+	After           *Snapshot    `json:"after"`
+	AfterError      string       `json:"afterError,omitempty"` // why After is missing
 }
 
+// SessionDir is the folder of a session below the folder of all records.
+func SessionDir(harness conversation.Harness, sessionID string) string {
+	return string(harness) + "/" + sessionID
+}
+
+// Dir is the folder of the record. Its name sorts by start time and has no
+// colons, which Windows does not allow.
+func (r Run) Dir() string {
+	return SessionDir(r.Harness, r.SessionID) + "/" + r.StartedAt.Format("20060102T150405.000Z")
+}
+
+// Changes returns every change that was saved or may have been.
 func (r Run) Changes() []Change {
 	var changes []Change
 	for _, call := range r.ToolCalls {
-		if call.Change != nil {
+		if call.Change != nil && call.Change.Status != ChangeFailed {
 			changes = append(changes, *call.Change)
 		}
 	}

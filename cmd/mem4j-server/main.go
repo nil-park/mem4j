@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/neo4j/neo4j-go-driver/v5/neo4j"
+	"github.com/nil-park/mem4j/internal/cloudlog"
 	"github.com/nil-park/mem4j/internal/graph"
 	"github.com/nil-park/mem4j/internal/recall"
 	"github.com/nil-park/mem4j/internal/siwc"
@@ -33,7 +34,7 @@ const (
 )
 
 func main() {
-	logger := newLogger(os.Stdout)
+	logger := cloudlog.New(os.Stdout)
 	if err := run(logger); err != nil {
 		logger.Error("server stopped", "error", err)
 		os.Exit(1)

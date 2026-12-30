@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nil-park/mem4j/internal/cloudlog"
 	"github.com/nil-park/mem4j/internal/graph"
 	"github.com/nil-park/mem4j/internal/recall"
 	"github.com/nil-park/mem4j/internal/remote"
@@ -55,7 +56,7 @@ func newTestServer(t *testing.T, secrets *fakeSecretManager, embeds *int) *serve
 	}))
 	t.Cleanup(chatGPT.Close)
 	client.ResponsesURL = chatGPT.URL
-	return &server{apiKey: testKey, recall: testDeps(embeds), siwc: client, memory: &memoryTools{}, logger: newLogger(io.Discard)}
+	return &server{apiKey: testKey, recall: testDeps(embeds), siwc: client, memory: &memoryTools{}, logger: cloudlog.New(io.Discard)}
 }
 
 func connect(t *testing.T, s *server, key string) *remote.Client {
@@ -203,7 +204,7 @@ func TestAccessTokenLeavesOutTheRefreshToken(t *testing.T) {
 	creds.AccessToken, creds.RefreshToken = "access-1", "refresh-1"
 	var log bytes.Buffer
 	s := newTestServer(t, &fakeSecretManager{versions: []string{encodeSignIn(t, creds)}}, &embeds)
-	s.logger = newLogger(&log)
+	s.logger = cloudlog.New(&log)
 	got, err := connect(t, s, testKey).AccessToken(t.Context())
 	if err != nil || got.AccessToken != "access-1" || !got.ExpiresAt.Equal(creds.AccessTokenExpiresAt) {
 		t.Errorf("token = %+v, err = %v", got, err)
@@ -253,7 +254,7 @@ func TestRequestErrors(t *testing.T) {
 	embeds := 0
 	var log bytes.Buffer
 	s := newTestServer(t, &fakeSecretManager{}, &embeds)
-	s.logger = newLogger(&log)
+	s.logger = cloudlog.New(&log)
 	post := func(ctx context.Context, path, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequestWithContext(ctx, http.MethodPost, path, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+testKey)

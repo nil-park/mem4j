@@ -5,9 +5,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"regexp"
 	"time"
 
+	"github.com/nil-park/mem4j/internal/conversation"
 	"github.com/nil-park/mem4j/internal/remote"
 )
 
@@ -18,10 +18,7 @@ const (
 	conversationSaveTimeout = 45 * time.Second
 )
 
-var (
-	sessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,80}$`)
-	gzipMagic        = []byte{0x1f, 0x8b}
-)
+var gzipMagic = []byte{0x1f, 0x8b}
 
 func (s *server) handleSaveConversation(w http.ResponseWriter, r *http.Request) {
 	control := http.NewResponseController(w)
@@ -34,7 +31,7 @@ func (s *server) handleSaveConversation(w http.ResponseWriter, r *http.Request) 
 	if !s.decodeRequestWithin(w, r, remote.MaxConversationBytes, &in) {
 		return
 	}
-	if !in.Harness.Valid() || !sessionIDPattern.MatchString(in.SessionID) || in.ReadAt.IsZero() ||
+	if !in.Harness.Valid() || !conversation.ValidSessionID(in.SessionID) || in.ReadAt.IsZero() ||
 		in.Prompts < 1 || in.RulesVersion < 1 || !bytes.HasPrefix(in.Data, gzipMagic) {
 		s.writeJSON(w, http.StatusBadRequest, remote.Failure{Error: "conversation request is incomplete"})
 		return

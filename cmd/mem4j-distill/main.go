@@ -22,9 +22,8 @@ import (
 )
 
 const (
-	serverURLEnv   = "MEM4J_SERVER_URL"
-	fileSuffix     = ".jsonl.gz"
-	runDirTimeForm = "20060102T150405.000Z" // Windows does not allow colons in names.
+	serverURLEnv = "MEM4J_SERVER_URL"
+	fileSuffix   = ".jsonl.gz"
 )
 
 type options struct {
@@ -102,7 +101,7 @@ func readConversation(path string) (distill.Conversation, error) {
 
 // save writes the report only at the end, because it is made from the record.
 func save(out string, r distill.Run, items []conversation.Item) error {
-	dir := filepath.Join(out, string(r.Harness), r.SessionID, r.StartedAt.Format(runDirTimeForm))
+	dir := filepath.Join(out, filepath.FromSlash(r.Dir()))
 	if err := localfile.WriteJSONAtomic(filepath.Join(dir, "run.json"), "run-*.tmp", r); err != nil {
 		return fmt.Errorf("save run.json: %w", err)
 	}
