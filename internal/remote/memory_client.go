@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -18,18 +19,43 @@ type MemoryResult struct {
 	IsNotice bool
 }
 
+type MemoryTool struct {
+	Name        string
+	Description string
+	InputSchema json.RawMessage
+	ReadOnly    bool
+}
+
+func (c *Client) ListMemoryTools(ctx context.Context) ([]MemoryTool, error) {
+	session, err := c.connectMCP(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer session.Close()
+
+	var tools []MemoryTool
+	for tool, err := range session.Tools(ctx, nil) {
+		if err != nil {
+			return nil, fmt.Errorf("list mem4j server tools: %w", err)
+		}
+		schema, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			return nil, fmt.Errorf("encode the input schema of %s: %w", tool.Name, err)
+		}
+		tools = append(tools, MemoryTool{
+			Name: tool.Name, Description: tool.Description, InputSchema: schema,
+			ReadOnly: tool.Annotations != nil && tool.Annotations.ReadOnlyHint,
+		})
+	}
+	return tools, nil
+}
+
 // CallMemoryTool never sends a call again, because a repeated creation would
 // store the same memory twice.
 func (c *Client) CallMemoryTool(ctx context.Context, tool string, input any) (MemoryResult, error) {
-	client := mcp.NewClient(&mcp.Implementation{Name: "mem4j", Version: "1.0.0"}, nil)
-	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{
-		Endpoint:             c.baseURL + MCPPath,
-		HTTPClient:           &http.Client{Transport: apiKeyTransport{c.apiKey}, CheckRedirect: c.http.CheckRedirect},
-		DisableStandaloneSSE: true,
-		MaxRetries:           -1,
-	}, nil)
+	session, err := c.connectMCP(ctx)
 	if err != nil {
-		return MemoryResult{}, fmt.Errorf("connect to mem4j server: %w", err)
+		return MemoryResult{}, err
 	}
 	defer session.Close()
 
@@ -51,6 +77,20 @@ func (c *Client) CallMemoryTool(ctx context.Context, tool string, input any) (Me
 		return MemoryResult{}, errors.New(text.String())
 	}
 	return MemoryResult{Text: text.String(), IsNotice: res.Meta[NoticeMetaKey] == true}, nil
+}
+
+func (c *Client) connectMCP(ctx context.Context) (*mcp.ClientSession, error) {
+	client := mcp.NewClient(&mcp.Implementation{Name: "mem4j", Version: "1.0.0"}, nil)
+	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{
+		Endpoint:             c.baseURL + MCPPath,
+		HTTPClient:           &http.Client{Transport: apiKeyTransport{c.apiKey}, CheckRedirect: c.http.CheckRedirect},
+		DisableStandaloneSSE: true,
+		MaxRetries:           -1,
+	}, nil)
+	if err != nil {
+		return nil, fmt.Errorf("connect to mem4j server: %w", err)
+	}
+	return session, nil
 }
 
 func readsMemory(tool string) bool {

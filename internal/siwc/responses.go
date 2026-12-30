@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -79,6 +80,27 @@ func (e *responsesError) Error() string {
 		parts = append(parts, "request_id="+e.requestID)
 	}
 	return strings.Join(parts, ": ")
+}
+
+// IsTemporary reports whether the same request can succeed later. A used-up
+// plan limit is not temporary, because it lasts much longer than a retry, and
+// neither is a request that ran out of time.
+func IsTemporary(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var apiErr *responsesError
+	if !errors.As(err, &apiErr) {
+		var netErr net.Error // *url.Error also implements it.
+		return errors.As(err, &netErr) || errors.Is(err, io.ErrUnexpectedEOF)
+	}
+	switch apiErr.code {
+	case "subscription_sharing_usage_limit_exceeded":
+		return false
+	case "missing_response_completed", "server_error", "rate_limit_exceeded":
+		return true
+	}
+	return apiErr.status == http.StatusTooManyRequests || apiErr.status >= http.StatusInternalServerError
 }
 
 type PingResult struct {

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nil-park/mem4j/internal/openaiprice"
 	"github.com/nil-park/mem4j/internal/recall"
 )
 
@@ -62,36 +63,7 @@ var (
 	priceGeminiDecision2 = modelPrice{InputPerM: recall.DecisionInputPerM}
 )
 
-// openaiTieredPrices holds the short and long context rates of an OpenAI
-// model. A request above openaiLongContextThreshold is billed entirely at the
-// long rate.
-type openaiTieredPrices struct {
-	short, long modelPrice
-}
-
-var openaiModelPrices = map[string]openaiTieredPrices{
-	"gpt-6.2-sol": {
-		short: modelPrice{InputPerM: 2, CacheReadPerM: 0.10, OutputPerM: 10},
-		long:  modelPrice{InputPerM: 4, CacheReadPerM: 0.20, OutputPerM: 15},
-	},
-	"gpt-6.3-astra": {
-		short: modelPrice{InputPerM: 8, CacheReadPerM: 0.40, OutputPerM: 40},
-		long:  modelPrice{InputPerM: 16, CacheReadPerM: 0.80, OutputPerM: 60},
-	},
-	"gpt-6.1-terra": {
-		short: modelPrice{InputPerM: 1, CacheReadPerM: 0.05, OutputPerM: 5},
-		long:  modelPrice{InputPerM: 2, CacheReadPerM: 0.10, OutputPerM: 7.50},
-	},
-	"gpt-6-luna": {
-		short: modelPrice{InputPerM: 0.10, CacheReadPerM: 0.01, OutputPerM: 0.50},
-		long:  modelPrice{InputPerM: 0.20, CacheReadPerM: 0.02, OutputPerM: 0.75},
-	},
-}
-
-const (
-	haikuLargePromptThreshold  = 100_000
-	openaiLongContextThreshold = 272_000
-)
+const haikuLargePromptThreshold = 100_000
 
 func lookupModelPrice(model string, promptTokens int, forceOver100K bool) (modelPrice, bool) {
 	m := strings.ToLower(strings.TrimSpace(model))
@@ -116,13 +88,8 @@ func lookupModelPrice(model string, promptTokens int, forceOver100K bool) (model
 	case m == recall.DecisionModel:
 		return priceGeminiDecision2, true
 	}
-	if tiers, ok := openaiModelPrices[m]; ok {
-		if promptTokens > openaiLongContextThreshold {
-			return tiers.long, true
-		}
-		return tiers.short, true
-	}
-	return modelPrice{}, false
+	price, ok := openaiprice.Lookup(m, promptTokens)
+	return modelPrice{InputPerM: price.InputPerM, CacheReadPerM: price.CacheReadPerM, OutputPerM: price.OutputPerM}, ok
 }
 
 func estimateCostUSD(model string, tokens viewTokens, forceOver100K bool) (float64, bool) {

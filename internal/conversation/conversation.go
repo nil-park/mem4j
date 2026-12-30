@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 )
 
 type Harness string
@@ -81,4 +83,25 @@ func (c *Conversation) Encode() ([]byte, error) {
 		return nil, fmt.Errorf("compress conversation: %w", err)
 	}
 	return buf.Bytes(), nil
+}
+
+// Decode reads the items that Encode wrote.
+func Decode(r io.Reader) ([]Item, error) {
+	zr, err := gzip.NewReader(r)
+	if err != nil {
+		return nil, fmt.Errorf("decompress conversation: %w", err)
+	}
+	defer zr.Close()
+	var items []Item
+	for dec := json.NewDecoder(zr); ; {
+		var item Item
+		err := dec.Decode(&item)
+		if errors.Is(err, io.EOF) {
+			return items, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("decode conversation item %d: %w", len(items)+1, err)
+		}
+		items = append(items, item)
+	}
 }

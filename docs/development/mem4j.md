@@ -251,6 +251,25 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
 MEM4J_LIVE=1 go test -count=1 -v -run TestLiveFunctionCalls ./cmd/mem4j
 ```
 
+## 정제 시험
+
+- `cmd/mem4j-distill`은 GCS에 저장된 대화를 `gpt-6.2-sol`로 정제하고, 기억을 어떻게 바꾸려 했는지 기록만 한다.
+  - 기억 조회와 액세스 토큰 발급에는 배포된 서버를 쓰고, ChatGPT 구독 한도를 쓴다.
+  - 저장하지 않은 변경은 조회 결과에 나타나지 않으므로, 새 기억이 `recall`로 검색되는지는 확인할 수 없다.
+- 서버의 수정 규칙을 고치면 `internal/distill`의 시험용 규칙도 함께 고친다.
+- 대화 파일은 버킷의 `transcripts/<하네스>/<세션 ID>.jsonl.gz`를 디렉터리 구조 그대로 내려받는다.
+  - 작업 디렉터리는 객체 메타데이터의 `workDirs`에서 확인한다.
+- `-from`과 `-to`로 프롬프트 범위를, `-model`과 `-effort`로 모델과 추론 강도를 바꾼다.
+
+```bash
+MEM4J_SERVER_URL="<서버 주소>" go run ./cmd/mem4j-distill \
+  -conversation "transcripts/claude/<세션 ID>.jsonl.gz" -work-dir "<작업 디렉터리>" -out .refs/distill-trial
+```
+
+- 결과는 `-out` 아래의 `<하네스>/<세션 ID>/<시작 시각>/`에 저장한다.
+  - `report.md`에는 모델의 보고와 실제 변경 목록이, `run.json`에는 모든 모델 호출과 도구 호출이 들어 있다.
+  - 대화와 기억의 내용이 그대로 들어 있으므로 커밋하지 않는다.
+
 ## 기억 MCP 도구
 
 - 서버의 `POST /mcp`는 MCP 세션을 유지하지 않으며, 다른 경로와 같은 API Key를 요구한다.

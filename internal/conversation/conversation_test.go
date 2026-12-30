@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
+	"slices"
 	"testing"
 )
 
@@ -32,5 +33,12 @@ func TestEncodeNumbersPromptsAndWritesJSONLines(t *testing.T) {
 `
 	if string(got) != want || conv.Prompts != 2 {
 		t.Errorf("prompts = %d, lines:\n%s", conv.Prompts, got)
+	}
+	items, err := Decode(bytes.NewReader(data))
+	if err != nil || !slices.Equal(items, conv.Items) {
+		t.Errorf("decoded %+v, %v", items, err)
+	}
+	if _, err := Decode(bytes.NewReader(data[:len(data)-12])); err == nil {
+		t.Error("a truncated file was accepted")
 	}
 }

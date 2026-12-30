@@ -3,9 +3,12 @@ package siwc
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -126,5 +129,26 @@ func TestInvalidOutputItems(t *testing.T) {
 	}
 	if _, err := res.FunctionCalls(); err == nil {
 		t.Error("a call without call_id was accepted")
+	}
+}
+
+func TestIsTemporary(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want bool
+	}{
+		{&responsesError{status: 429, code: "rate_limit_exceeded"}, true},
+		{&responsesError{status: 429, code: "subscription_sharing_usage_limit_exceeded"}, false},
+		{&responsesError{status: 503}, true},
+		{&responsesError{status: 400, code: "invalid_request"}, false},
+		{&responsesError{eventType: "response.failed", code: "server_error"}, true},
+		{&responsesError{eventType: "response.incomplete", code: "max_output_tokens"}, false},
+		{fmt.Errorf("send: %w", &url.Error{Op: "Post", Err: errors.New("connection reset")}), true},
+		{&url.Error{Op: "Post", Err: context.DeadlineExceeded}, false},
+		{ErrSignedOut, false},
+	} {
+		if got := IsTemporary(c.err); got != c.want {
+			t.Errorf("IsTemporary(%v) = %v", c.err, got)
+		}
 	}
 }
