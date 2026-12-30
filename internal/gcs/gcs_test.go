@@ -22,6 +22,9 @@ func TestListFollowsPages(t *testing.T) {
 		if got := r.URL.Query().Get("prefix"); got != "distill/a b/" {
 			t.Errorf("prefix = %q", got)
 		}
+		if got := r.URL.Query().Get("fields"); got != "items(name,generation,updated,metadata),nextPageToken" {
+			t.Errorf("fields = %q", got)
+		}
 		if r.URL.Query().Get("pageToken") == "" {
 			fmt.Fprint(w, `{"items":[{"name":"1"},{"name":"2"}],"nextPageToken":"next&page"}`)
 			return
@@ -29,11 +32,18 @@ func TestListFollowsPages(t *testing.T) {
 		if got := r.URL.Query().Get("pageToken"); got != "next&page" {
 			t.Errorf("page token = %q", got)
 		}
-		fmt.Fprint(w, `{"items":[{"name":"3"}]}`)
+		fmt.Fprint(w, `{"items":[{"name":"3","generation":"17","updated":"2026-12-31T01:02:03Z","metadata":{"k":"v"}}]}`)
 	})
-	names, err := b.List(t.Context(), "distill/a b/")
+	objects, err := b.List(t.Context(), "distill/a b/")
+	var names []string
+	for _, object := range objects {
+		names = append(names, object.Name)
+	}
 	if err != nil || !slices.Equal(names, []string{"1", "2", "3"}) {
-		t.Errorf("names = %v, err = %v", names, err)
+		t.Fatalf("names = %v, err = %v", names, err)
+	}
+	if last := objects[2]; last.Generation != "17" || last.Metadata["k"] != "v" || last.Updated.Unix() != 1798678923 {
+		t.Errorf("last = %+v", last)
 	}
 }
 

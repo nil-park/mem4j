@@ -1,6 +1,7 @@
 package distill
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/nil-park/mem4j/internal/conversation"
@@ -55,5 +56,30 @@ func TestResume(t *testing.T) {
 				t.Errorf("%s: earlier[%d] = %s, want %s", name, i, earlier[i].Tool, want)
 			}
 		}
+	}
+}
+
+func TestResumeAfterRecordsWithoutTheModel(t *testing.T) {
+	conv := Conversation{Items: []conversation.Item{
+		{Prompt: 1, Kind: conversation.KindPrompt, ID: "p1", Text: "a"},
+		{Prompt: 1, Kind: conversation.KindAssistant, Text: "b"},
+	}}
+	skipped, err := Skipped(conv, "이유")
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed, err := Failed(conv, errRewritten)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := append(conv.Items, conversation.Item{Prompt: 2, Kind: conversation.KindPrompt, ID: "p2", Text: "c"})
+	if first, earlier, err := Resume(items, []Run{failed, skipped}); err != nil || first != 3 || len(earlier) != 0 {
+		t.Errorf("first = %d, earlier = %v, err = %v", first, earlier, err)
+	}
+	if md := skipped.Markdown(conv.Items); !strings.Contains(md, "다음 정제를 시작할 항목: 3") {
+		t.Errorf("report = %s", md)
+	}
+	if md := failed.Markdown(conv.Items); !strings.Contains(md, errRewritten.Error()) {
+		t.Errorf("report = %s", md)
 	}
 }

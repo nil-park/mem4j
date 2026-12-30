@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/textproto"
 	"net/url"
+	"time"
 )
 
 const (
@@ -53,13 +54,17 @@ type Bucket struct {
 }
 
 type Object struct {
-	Generation string
+	Name       string
+	Generation string // changes whenever the object is replaced
+	Updated    time.Time
 	Metadata   map[string]string
 }
 
+const objectFields = "name,generation,updated,metadata"
+
 func (b *Bucket) Stat(ctx context.Context, name string) (Object, error) {
 	var object Object
-	err := b.getJSON(ctx, b.objectURL(name)+"?fields=generation,metadata", &object)
+	err := b.getJSON(ctx, b.objectURL(name)+"?fields="+objectFields, &object)
 	return object, err
 }
 
@@ -68,23 +73,21 @@ func (b *Bucket) Read(ctx context.Context, name, generation string) ([]byte, err
 	return b.get(ctx, b.objectURL(name)+"?alt=media&generation="+url.QueryEscape(generation), maxObjectBytes)
 }
 
-// List returns the names of all objects with the prefix in ascending order.
-func (b *Bucket) List(ctx context.Context, prefix string) ([]string, error) {
-	var names []string
-	query := url.Values{"prefix": {prefix}, "fields": {"items/name,nextPageToken"}}
+// List returns all objects with the prefix in ascending order of their names.
+func (b *Bucket) List(ctx context.Context, prefix string) ([]Object, error) {
+	var objects []Object
+	query := url.Values{"prefix": {prefix}, "fields": {"items(" + objectFields + "),nextPageToken"}}
 	for {
 		var page struct {
-			Items         []struct{ Name string }
+			Items         []Object
 			NextPageToken string
 		}
 		if err := b.getJSON(ctx, fmt.Sprintf("%s/storage/v1/b/%s/o?%s", b.BaseURL, url.PathEscape(b.Name), query.Encode()), &page); err != nil {
 			return nil, err
 		}
-		for _, item := range page.Items {
-			names = append(names, item.Name)
-		}
+		objects = append(objects, page.Items...)
 		if page.NextPageToken == "" {
-			return names, nil
+			return objects, nil
 		}
 		query.Set("pageToken", page.NextPageToken)
 	}

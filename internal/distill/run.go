@@ -50,6 +50,7 @@ type Run struct {
 	FinishedAt       *time.Time  `json:"finishedAt,omitempty"`
 	Status           Status      `json:"status"`
 	Error            string      `json:"error,omitempty"`
+	Note             string      `json:"note,omitempty"` // why the model was not called
 	CostUSD          float64     `json:"costUsd"`
 	ModelCalls       []ModelCall `json:"modelCalls"`
 	ToolCalls        []ToolCall  `json:"toolCalls"`
@@ -102,6 +103,45 @@ type Change struct {
 	Before          *Snapshot    `json:"before"`
 	After           *Snapshot    `json:"after"`
 	AfterError      string       `json:"afterError,omitempty"` // why After is missing
+}
+
+// newRun starts the record of a section.
+func newRun(conv Conversation, section Section) (Run, error) {
+	done := conv.Items[:section.LastItem]
+	hash, err := itemsHash(done)
+	if err != nil {
+		return Run{}, err
+	}
+	return Run{
+		Mode: liveMode, Harness: conv.Harness, SessionID: conv.SessionID, WorkDirs: conv.WorkDirs, Section: section,
+		LastPromptID: lastPromptID(done), ItemsHash: hash, Generation: conv.Generation, RulesVersion: conv.RulesVersion,
+		StartedAt: time.Now().UTC(), Status: StatusRunning, ModelCalls: []ModelCall{}, ToolCalls: []ToolCall{},
+	}, nil
+}
+
+// Skipped records that everything up to the last item counts as distilled,
+// although the model was not called.
+func Skipped(conv Conversation, note string) (Run, error) {
+	section := Section{LastItem: len(conv.Items)}
+	if section.LastItem > 0 {
+		section.LastPrompt = conv.Items[section.LastItem-1].Prompt
+	}
+	run, err := newRun(conv, section)
+	if err != nil {
+		return Run{}, err
+	}
+	run.Status, run.Note, run.FinishedAt = StatusOK, note, &run.StartedAt
+	return run, nil
+}
+
+// Failed records an error that happened before the model could be called.
+func Failed(conv Conversation, cause error) (Run, error) {
+	run, err := newRun(conv, Section{})
+	if err != nil {
+		return Run{}, err
+	}
+	run.Status, run.Error, run.FinishedAt = StatusError, cause.Error(), &run.StartedAt
+	return run, nil
 }
 
 // SessionDir is the folder of a session below the folder of all records.

@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/nil-park/mem4j/internal/conversation"
@@ -62,26 +62,22 @@ func (s store) loadConversation(ctx context.Context, harness conversation.Harnes
 // succeeded.
 func (s store) loadRuns(ctx context.Context, harness conversation.Harness, sessionID string) ([]distill.Run, error) {
 	prefix := recordPrefix + distill.SessionDir(harness, sessionID) + "/"
-	names, err := retry(ctx, func() ([]string, error) { return s.bucket.List(ctx, prefix) })
+	records, err := s.listFolder(ctx, prefix)
 	if err != nil {
-		return nil, fmt.Errorf("list the records in %s: %w", prefix, err)
+		return nil, err
 	}
 	var runs []distill.Run
-	for _, name := range slices.Backward(names) { // Folder names are start times.
-		if !strings.HasSuffix(name, "/"+recordFile) {
+	for _, record := range slices.Backward(records) { // Folder names are start times.
+		if path.Base(record.Name) != recordFile {
 			continue
 		}
-		object, err := retry(ctx, func() (gcs.Object, error) { return s.bucket.Stat(ctx, name) })
-		if err != nil {
-			return nil, fmt.Errorf("find %s: %w", name, err)
-		}
-		data, err := s.read(ctx, name, object.Generation)
+		data, err := s.read(ctx, record.Name, record.Generation)
 		if err != nil {
 			return nil, err
 		}
 		var run distill.Run
 		if err := json.Unmarshal(data, &run); err != nil {
-			return nil, fmt.Errorf("decode %s: %w", name, err)
+			return nil, fmt.Errorf("decode %s: %w", record.Name, err)
 		}
 		runs = append(runs, run)
 		if run.Status == distill.StatusOK {
@@ -89,6 +85,25 @@ func (s store) loadRuns(ctx context.Context, harness conversation.Harness, sessi
 		}
 	}
 	return runs, nil
+}
+
+// list returns every conversation and every file of the records.
+func (s store) list(ctx context.Context) (conversations, records []gcs.Object, err error) {
+	ctx, cancel := context.WithTimeout(ctx, loadTimeout)
+	defer cancel()
+	if conversations, err = s.listFolder(ctx, conversation.ObjectPrefix); err != nil {
+		return nil, nil, err
+	}
+	records, err = s.listFolder(ctx, recordPrefix)
+	return conversations, records, err
+}
+
+func (s store) listFolder(ctx context.Context, prefix string) ([]gcs.Object, error) {
+	objects, err := retry(ctx, func() ([]gcs.Object, error) { return s.bucket.List(ctx, prefix) })
+	if err != nil {
+		return nil, fmt.Errorf("list %s: %w", prefix, err)
+	}
+	return objects, nil
 }
 
 const (
@@ -105,13 +120,18 @@ func (s store) saveRun(run distill.Run, items []conversation.Item) error {
 		return fmt.Errorf("encode %s: %w", recordFile, err)
 	}
 	dir := recordPrefix + run.Dir() + "/"
-	if err := s.write(ctx, dir+recordFile, "application/json; charset=utf-8", raw); err != nil {
+	metadata := map[string]string{
+		statusMetaKey:     string(run.Status),
+		generationMetaKey: run.Generation,
+		completeMetaKey:   strconv.FormatBool(run.Section.LastItem == len(items)),
+	}
+	if err := s.write(ctx, dir+recordFile, raw, gcs.WriteOptions{ContentType: "application/json; charset=utf-8", Metadata: metadata}); err != nil {
 		return err
 	}
 	if run.Status == distill.StatusRunning {
 		return nil
 	}
-	return s.write(ctx, dir+"report.md", "text/markdown; charset=utf-8", []byte(run.Markdown(items)))
+	return s.write(ctx, dir+"report.md", []byte(run.Markdown(items)), gcs.WriteOptions{ContentType: "text/markdown; charset=utf-8"})
 }
 
 func (s store) read(ctx context.Context, name, generation string) ([]byte, error) {
@@ -122,9 +142,9 @@ func (s store) read(ctx context.Context, name, generation string) ([]byte, error
 	return data, nil
 }
 
-func (s store) write(ctx context.Context, name, contentType string, data []byte) error {
+func (s store) write(ctx context.Context, name string, data []byte, opts gcs.WriteOptions) error {
 	_, err := retry(ctx, func() (struct{}, error) {
-		return struct{}{}, s.bucket.Write(ctx, name, data, gcs.WriteOptions{ContentType: contentType})
+		return struct{}{}, s.bucket.Write(ctx, name, data, opts)
 	})
 	if err != nil {
 		return fmt.Errorf("write %s: %w", name, err)

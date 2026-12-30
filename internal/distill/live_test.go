@@ -114,7 +114,7 @@ func TestDistillChangeFailures(t *testing.T) {
 		c.memory.titles = map[string]string{"s1": "old"}
 		var run Run
 		var requests []siwc.ResponsesRequest
-		d := &Distiller{Memory: &c.memory, Save: func(r Run) error { run = r; return nil },
+		d := &Distiller{Memory: &c.memory, Model: "gpt-6.2-sol", Save: func(r Run) error { run = r; return nil },
 			Respond: respondWith(t, &requests, reply{memoryNamespace, "statement_edit", editS1, ""}, reply{text: "보고"})}
 		if err := d.Distill(t.Context(), Conversation{Items: testItems()}, 6, nil); err != nil {
 			t.Errorf("%s: %v", name, err)

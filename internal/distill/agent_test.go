@@ -158,7 +158,7 @@ func TestFailedModelCallIsRecorded(t *testing.T) {
 }
 
 func TestReportShowsOnlyChangedFields(t *testing.T) {
-	run := Run{ToolCalls: []ToolCall{{Change: &Change{Tool: "statement_edit",
+	run := Run{Model: "gpt-6.2-sol", ToolCalls: []ToolCall{{Change: &Change{Tool: "statement_edit",
 		Before: &Snapshot{Title: "same title", Body: "kept\nold ~~~ body\nkept too"}, After: &Snapshot{Title: "same title", Body: "kept\nnew body\nkept too\nadded"}}}}}
 	_, details, _ := strings.Cut(run.Markdown(nil), "- 이유")
 	if strings.Contains(details, "same title") || !strings.Contains(details, "~~~~diff\n-old ~~~ body\n+new body\n+added\n~~~~") {

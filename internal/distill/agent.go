@@ -65,20 +65,12 @@ func (d *Distiller) run(ctx context.Context, conv Conversation, sections []Secti
 		if err != nil {
 			return err
 		}
-		done := conv.Items[:section.LastItem]
-		hash, err := itemsHash(done)
+		record, err := newRun(conv, section)
 		if err != nil {
 			return err
 		}
-		a := &agent{
-			Distiller: d, conv: conv, writes: writes, mode: m,
-			run: Run{
-				Mode: m.name, Harness: conv.Harness, SessionID: conv.SessionID, WorkDirs: conv.WorkDirs, Section: section,
-				LastPromptID: lastPromptID(done), ItemsHash: hash, Generation: conv.Generation, RulesVersion: conv.RulesVersion,
-				Model: d.Model, Effort: d.Effort, InstructionsHash: textHash(m.instructions),
-				StartedAt: time.Now().UTC(), Status: StatusRunning, ModelCalls: []ModelCall{}, ToolCalls: []ToolCall{},
-			},
-		}
+		record.Mode, record.Model, record.Effort, record.InstructionsHash = m.name, d.Model, d.Effort, textHash(m.instructions)
+		a := &agent{Distiller: d, conv: conv, writes: writes, mode: m, run: record}
 		err = a.distill(ctx, siwc.ResponsesRequest{
 			SessionID: fmt.Sprintf("mem4j-distill-%s-%d", conv.SessionID, a.run.StartedAt.UnixMilli()),
 			Model:     d.Model,

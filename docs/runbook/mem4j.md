@@ -130,22 +130,58 @@ gcloud run deploy mem4j --region=<리전> --image="<이미지 저장소>/server:
 
 ## 정제 Job 배포와 실행
 
-- 정제 Job은 저장된 대화 하나에서 새로 추가된 내용을 정제해 기억을 실제로 고친다.
-- Cloud Run Job도 별도 비공개 리포지토리의 Terraform으로 관리하고, 이미지는 서버와 같은 커밋에서 빌드한다.
-  - Terraform에서 `MEM4J_SERVER_URL`과 `MEM4J_BUCKET`을 설정하고, 서버와 같은 경로에 API Key를 마운트한다.
-  - 같은 구간을 자동으로 다시 정제하지 않도록 Cloud Run의 재시도 횟수는 0으로 설정한다.
+- 저장된 대화는 이미지 하나를 함께 쓰는 Cloud Run Job 두 개로 정제한다.
+  - `mem4j-distill`: 대화 하나에서 새로 추가된 내용을 정제해 기억을 실제로 고친다.
+  - `mem4j-orchestrate`: 새 내용이 있는 대화를 찾아 `mem4j-distill`을 하나씩 실행한다.
+    - Cloud Scheduler가 30분마다 실행한다.
+- 두 Job도 별도 비공개 리포지토리의 Terraform으로 관리하고, 이미지는 서버와 같은 커밋에서 빌드한다.
+  - 두 Job에 `MEM4J_SERVER_URL`과 `MEM4J_BUCKET`을 설정하고, 서버와 같은 경로에 API Key를 마운트한다.
+  - `mem4j-orchestrate`의 `MEM4J_DISTILL_JOB`에는 `projects/<프로젝트>/locations/<리전>/jobs/mem4j-distill`을 설정한다.
+  - 두 Job 모두 Cloud Run의 재시도 횟수를 0으로 설정한다.
 
 ```bash
 docker build --platform linux/amd64 --provenance=false -f cmd/mem4j-distill-job/Dockerfile -t "<이미지 저장소>/distill-job:$(git rev-parse --short HEAD)" .
 docker push "<이미지 저장소>/distill-job:$(git rev-parse --short HEAD)"
 gcloud run jobs update mem4j-distill --region=<리전> --image="<이미지 저장소>/distill-job:$(git rev-parse --short HEAD)"
-gcloud run jobs execute mem4j-distill --region=<리전> --args="-harness=codex,-session=<세션 ID>"
+gcloud run jobs update mem4j-orchestrate --region=<리전> --image="<이미지 저장소>/distill-job:$(git rev-parse --short HEAD)"
 ```
 
-- 같은 세션의 Job을 동시에 둘 이상 실행하지 않는다.
-- PC의 정제 워커가 처리하는 Claude Code 대화에는 실행하지 않는다.
-- 마지막으로 성공한 지점의 다음부터 처리하며, 새 내용이 없으면 기록을 남기지 않고 끝난다.
+### 자동 정제 시작
+
+- 자동 정제를 처음 켜기 전에 기준점을 기록한다.
+  - 한 번도 정제에 성공하지 않은 대화는 지금까지의 내용을 건너뛰고, 그 뒤에 추가된 내용부터 정제한다.
+
+```bash
+gcloud run jobs execute mem4j-orchestrate --region=<리전> --args=baseline --wait
+gcloud run jobs execute mem4j-orchestrate --region=<리전> --wait
+gcloud scheduler jobs resume mem4j-orchestrate --location=<리전>
+```
+
+### 자동 정제 중지
+
+- 새 실행을 멈춘 뒤, 실행 중인 `mem4j-orchestrate`와 `mem4j-distill`을 차례로 취소한다.
+
+```bash
+gcloud scheduler jobs pause mem4j-orchestrate --location=<리전>
+gcloud run jobs executions list --job=<Job 이름> --region=<리전>
+gcloud run jobs executions cancel <실행 이름> --region=<리전>
+```
+
+### 정제에 계속 실패하는 대화
+
+- 같은 대화가 연속 3번 실패하면 자동으로 다시 정제하지 않는다.
+- 원인을 고친 뒤 `mem4j-distill`을 직접 실행해 성공하면 자동 정제가 다시 시작된다.
+  - 다른 `mem4j-distill`이 실행 중일 때에는 끝난 뒤에 실행한다.
+
+```bash
+gcloud run jobs execute mem4j-distill --region=<리전> --args="distill,-harness=codex,-session=<세션 ID>"
+```
+
+- 마지막으로 성공한 지점의 다음부터 처리하며, 새 내용이 없으면 모델을 호출하지 않는다.
   - 이미 정제한 내용이 바뀌어 시작 지점을 찾지 못하면, 오류를 확인하고 `-from-item=<항목 번호>`로 지정한다.
+
+### 정제 결과 확인
+
 - 결과는 버킷의 `distill/<하네스>/<세션 ID>/<시작 시각>/`에 있는 `report.md`와 `run.json`에서 확인한다.
   - `report.md`에 "확인 필요"로 표시된 변경은 실제로 저장됐는지 직접 조회한다.
   - 잘못된 변경은 `run.json`의 변경 전 내용(`before`)을 보고 되돌린다.

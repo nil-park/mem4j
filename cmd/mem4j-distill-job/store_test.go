@@ -3,9 +3,15 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"log/slog"
+	"maps"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,11 +28,18 @@ type object struct {
 
 func testStore(t *testing.T, objects map[string]*object, afterStat func(name string)) store {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			saveUpload(t, r, objects)
+			_, _ = w.Write([]byte("{}"))
+			return
+		}
 		escaped, isObject := strings.CutPrefix(r.URL.EscapedPath(), "/storage/v1/b/b/o/")
 		if !isObject {
-			var items []map[string]string
-			for _, name := range []string{"distill/codex/s/1/report.md", "distill/codex/s/1/run.json", "distill/codex/s/2/run.json", "distill/codex/s/3/run.json"} {
-				items = append(items, map[string]string{"name": name})
+			items := []map[string]any{}
+			for _, name := range slices.Sorted(maps.Keys(objects)) {
+				if strings.HasPrefix(name, r.URL.Query().Get("prefix")) {
+					items = append(items, map[string]any{"name": name, "generation": fmt.Sprint(objects[name].generation), "metadata": objects[name].metadata})
+				}
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
 			return
@@ -47,6 +60,74 @@ func testStore(t *testing.T, objects map[string]*object, afterStat func(name str
 	}))
 	t.Cleanup(srv.Close)
 	return store{&gcs.Bucket{Client: srv.Client(), BaseURL: srv.URL, Name: "b"}}
+}
+
+func saveUpload(t *testing.T, r *http.Request, objects map[string]*object) {
+	_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	parts := multipart.NewReader(r.Body, params["boundary"])
+	var resource struct {
+		Name     string
+		Metadata map[string]string
+	}
+	part, err := parts.NextPart()
+	if err == nil {
+		err = json.NewDecoder(part).Decode(&resource)
+	}
+	if err == nil {
+		part, err = parts.NextPart()
+	}
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	data, err := io.ReadAll(part)
+	if err != nil {
+		t.Error(err)
+	}
+	objects[resource.Name] = &object{generation: 1, data: data, metadata: resource.Metadata}
+}
+
+func TestBaselinesCoverOnlyConversationsWithoutASuccess(t *testing.T) {
+	var conv conversation.Conversation
+	conv.Add(conversation.Item{Kind: conversation.KindPrompt, ID: "p1", Text: "안녕"})
+	data, err := conv.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := func() *object {
+		return &object{5, data, map[string]string{"workDirs": `[]`, "rulesVersion": "1"}}
+	}
+	objects := map[string]*object{
+		"transcripts/agy/new.jsonl.gz":    saved(),
+		"transcripts/agy/failed.jsonl.gz": saved(),
+		"transcripts/codex/done.jsonl.gz": saved(),
+		"distill/agy/failed/1/run.json":   {generation: 1, metadata: map[string]string{"status": "error"}},
+		"distill/codex/done/1/run.json":   {generation: 1, metadata: map[string]string{"status": "ok", "generation": "4", "complete": "true"}},
+	}
+	s := testStore(t, objects, func(string) {})
+	if err := s.saveBaselines(t.Context(), slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatal(err)
+	}
+	conversations, records, err := s.list(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range listProgress(conversations, records) {
+		if p.isDue() != (p.id == "done") {
+			t.Errorf("%+v", p)
+		}
+	}
+	runs, err := s.loadRuns(t.Context(), conversation.Agy, "new")
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v, %v", runs, err)
+	}
+	if first, _, err := distill.Resume(conv.Items, runs); err != nil || first != 2 {
+		t.Errorf("first = %d, %v", first, err)
+	}
 }
 
 func TestLoadConversationWhileItIsReplaced(t *testing.T) {
@@ -82,9 +163,10 @@ func TestLoadRunsStopsAtTheLatestSuccess(t *testing.T) {
 		return &object{generation: 1, data: []byte(`{"status":"` + string(status) + `"}`)}
 	}
 	s := testStore(t, map[string]*object{
-		"distill/codex/s/1/run.json": record(distill.StatusOK),
-		"distill/codex/s/2/run.json": record(distill.StatusOK),
-		"distill/codex/s/3/run.json": record(distill.StatusError),
+		"distill/codex/s/3/report.md": record("not a record"),
+		"distill/codex/s/1/run.json":  record(distill.StatusOK),
+		"distill/codex/s/2/run.json":  record(distill.StatusOK),
+		"distill/codex/s/3/run.json":  record(distill.StatusError),
 	}, func(string) {})
 	runs, err := s.loadRuns(t.Context(), conversation.Codex, "s")
 	if err != nil || len(runs) != 2 || runs[0].Status != distill.StatusError || runs[1].Status != distill.StatusOK {

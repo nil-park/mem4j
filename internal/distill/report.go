@@ -14,6 +14,9 @@ const maxPromptExcerptRunes = 60
 // Markdown is the report for the user: what the model says it did, followed by
 // what the record shows it did.
 func (r Run) Markdown(items []conversation.Item) string {
+	if r.Model == "" {
+		return r.markdownWithoutModel()
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "# 정제 보고: 프롬프트 %d~%d\n\n", r.Section.FirstPrompt, r.Section.LastPrompt)
 	if r.Mode == "trial" {
@@ -65,6 +68,17 @@ func (r Run) Markdown(items []conversation.Item) string {
 		default:
 			writeDifferences(&b, change.Before, change.After)
 		}
+	}
+	return b.String()
+}
+
+func (r Run) markdownWithoutModel() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# 정제 보고: 모델을 호출하지 않음\n\n- 세션: %s `%s`\n", r.Harness, r.SessionID)
+	if r.Error != "" {
+		fmt.Fprintf(&b, "- 결과: 실패. %s\n", r.Error)
+	} else {
+		fmt.Fprintf(&b, "- 이유: %s\n- 다음 정제를 시작할 항목: %d\n", r.Note, r.Section.LastItem+1)
 	}
 	return b.String()
 }

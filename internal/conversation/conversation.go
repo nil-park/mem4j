@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"strings"
 )
 
 type Harness string
@@ -35,9 +36,23 @@ const (
 	RulesVersionMetaKey = "rulesVersion"
 )
 
+// ObjectPrefix is the folder of all conversations in the bucket.
+const ObjectPrefix = "transcripts/"
+
+const objectSuffix = ".jsonl.gz"
+
 // ObjectName is where a conversation is saved in the bucket.
 func ObjectName(harness Harness, sessionID string) string {
-	return fmt.Sprintf("transcripts/%s/%s.jsonl.gz", harness, sessionID)
+	return ObjectPrefix + string(harness) + "/" + sessionID + objectSuffix
+}
+
+// ParseObjectName reverses ObjectName.
+func ParseObjectName(name string) (harness Harness, sessionID string, ok bool) {
+	rest, inFolder := strings.CutPrefix(name, ObjectPrefix)
+	rest, hasSuffix := strings.CutSuffix(rest, objectSuffix)
+	folder, sessionID, _ := strings.Cut(rest, "/")
+	harness = Harness(folder)
+	return harness, sessionID, inFolder && hasSuffix && harness.Valid() && ValidSessionID(sessionID)
 }
 
 type Kind string

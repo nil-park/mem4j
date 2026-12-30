@@ -1,24 +1,20 @@
-// Command mem4j-distill-job distills the new part of one saved conversation
-// into memories. It runs as a Cloud Run job.
+// Command mem4j-distill-job distills saved conversations into memories. Its
+// subcommands run as Cloud Run jobs.
 package main
 
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 
 	"github.com/nil-park/mem4j/internal/cloudlog"
-	"github.com/nil-park/mem4j/internal/conversation"
-	"github.com/nil-park/mem4j/internal/distill"
 	"github.com/nil-park/mem4j/internal/gcs"
-	"github.com/nil-park/mem4j/internal/query"
 	"github.com/nil-park/mem4j/internal/remote"
-	"github.com/nil-park/mem4j/internal/siwc"
 	"golang.org/x/oauth2/google"
 )
 
@@ -27,81 +23,55 @@ const (
 	bucketEnv    = "MEM4J_BUCKET"
 	apiKeyPath   = "/secrets/api-key/api-key.txt"
 	storageScope = "https://www.googleapis.com/auth/devstorage.read_write"
-	effort       = "high"
 )
 
 func main() {
-	harness := flag.String("harness", "", "claude, codex, or agy")
-	sessionID := flag.String("session", "", "session ID")
-	fromItem := flag.Int("from-item", 0, "first item to distill, instead of the one after the last successful run")
-	flag.Parse()
-
-	logger := cloudlog.New(os.Stdout).With("harness", *harness, "session", *sessionID)
+	logger := cloudlog.New(os.Stdout)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, logger, conversation.Harness(*harness), *sessionID, *fromItem); err != nil {
-		logger.Error("distillation failed", "error", err)
+	if err := run(ctx, logger, os.Args[1:]); err != nil {
+		logger.Error("job failed", "args", os.Args[1:], "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, logger *slog.Logger, harness conversation.Harness, sessionID string, fromItem int) error {
-	if !harness.Valid() || !conversation.ValidSessionID(sessionID) || fromItem < 0 || flag.NArg() > 0 {
-		return errors.New("-harness and -session are required, and no other arguments than -from-item are allowed")
+func run(ctx context.Context, logger *slog.Logger, args []string) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "distill":
+			return runDistill(ctx, logger, args[1:])
+		case "orchestrate":
+			return runOrchestrate(ctx, logger, args[1:])
+		case "baseline":
+			return runBaseline(ctx, logger, args[1:])
+		}
 	}
+	return errors.New("usage: mem4j-distill-job <distill|orchestrate|baseline>")
+}
+
+func openStore() (store, error) {
 	bucket := os.Getenv(bucketEnv)
 	if bucket == "" {
-		return fmt.Errorf("%s is not set", bucketEnv)
+		return store{}, fmt.Errorf("%s is not set", bucketEnv)
 	}
+	client, err := googleClient(storageScope)
+	return store{&gcs.Bucket{Client: client, BaseURL: gcs.DefaultBaseURL, Name: bucket}}, err
+}
+
+func openServer() (*remote.Client, error) {
 	server, err := remote.NewClient(os.Getenv(serverURLEnv), apiKeyPath)
 	if err != nil {
-		return fmt.Errorf("%w (set %s)", err, serverURLEnv)
+		return nil, fmt.Errorf("%w (set %s)", err, serverURLEnv)
 	}
-	// The client must outlive ctx to save the record after SIGTERM.
-	storageClient, err := google.DefaultClient(context.Background(), storageScope)
-	if err != nil {
-		return fmt.Errorf("find Google credentials: %w", err)
-	}
-	records := store{&gcs.Bucket{Client: storageClient, BaseURL: gcs.DefaultBaseURL, Name: bucket}}
+	return server, nil
+}
 
-	loadCtx, cancel := context.WithTimeout(ctx, loadTimeout)
-	defer cancel()
-	conv, err := records.loadConversation(loadCtx, harness, sessionID)
+// googleClient takes no context, because the client must still work after
+// SIGTERM to save the record.
+func googleClient(scope string) (*http.Client, error) {
+	client, err := google.DefaultClient(context.Background(), scope)
 	if err != nil {
-		return err
+		return nil, fmt.Errorf("find Google credentials: %w", err)
 	}
-	runs, err := records.loadRuns(loadCtx, harness, sessionID)
-	if err != nil {
-		return err
-	}
-	firstItem, earlier, err := distill.Resume(conv.Items, runs)
-	if fromItem > len(conv.Items) {
-		return fmt.Errorf("-from-item %d is after the last item %d", fromItem, len(conv.Items))
-	}
-	if fromItem > 0 {
-		firstItem, earlier, err = fromItem, distill.UnfinishedChanges(runs), nil
-	}
-	if err != nil {
-		return fmt.Errorf("%w; choose the start with -from-item", err)
-	}
-	if firstItem > len(conv.Items) {
-		logger.Info("nothing new to distill", "items", len(conv.Items))
-		return nil
-	}
-	d := &distill.Distiller{
-		Memory:  server,
-		Respond: distill.NewChatGPTResponder(siwc.NewClientWithStore(nil), server.AccessToken),
-		Model:   query.SIWCModel,
-		Effort:  effort,
-		Save: func(r distill.Run) error {
-			if err := records.saveRun(r, conv.Items); err != nil {
-				return err
-			}
-			if r.Status != distill.StatusRunning {
-				logger.Info("section finished", "record", r.Dir(), "status", r.Status, "changes", len(r.Changes()), "costUsd", r.CostUSD)
-			}
-			return nil
-		},
-	}
-	return d.Distill(ctx, conv, firstItem, earlier)
+	return client, nil
 }

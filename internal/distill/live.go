@@ -12,12 +12,14 @@ import (
 	"github.com/nil-park/mem4j/internal/remote"
 )
 
+const liveMode = "live"
+
 // Distill saves memories from firstItem to the end of the conversation.
 // earlier holds changes of runs that failed after they changed memories. The
 // first failure stops it, and the finished sections keep their records.
 func (d *Distiller) Distill(ctx context.Context, conv Conversation, firstItem int, earlier []Change) error {
 	return d.run(ctx, conv, splitItems(conv.Items, firstItem, len(conv.Items), maxSectionBytes), mode{
-		name:         "live",
+		name:         liveMode,
 		instructions: instructions,
 		earlierNote:  "changes of earlier runs for this part, which may already be saved; look them up before you create or edit anything",
 		change:       d.saveChange,

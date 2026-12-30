@@ -1,0 +1,63 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+
+	"github.com/nil-park/mem4j/internal/distill"
+)
+
+// runBaseline marks the conversations that never had a successful run as
+// distilled up to now.
+func runBaseline(ctx context.Context, logger *slog.Logger, args []string) error {
+	if len(args) > 0 {
+		return errors.New("baseline takes no arguments")
+	}
+	records, err := openStore()
+	if err != nil {
+		return err
+	}
+	return records.saveBaselines(ctx, logger)
+}
+
+// saveBaselines goes on after a failure, so that a second run only has to
+// cover the rest.
+func (s store) saveBaselines(ctx context.Context, logger *slog.Logger) error {
+	conversations, records, err := s.list(ctx)
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, p := range listProgress(conversations, records) {
+		if ctx.Err() != nil {
+			failures = append(failures, ctx.Err())
+			break
+		}
+		if p.succeeded {
+			continue
+		}
+		lastItem, err := s.saveBaseline(ctx, p.session)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", distill.SessionDir(p.harness, p.id), err))
+			continue
+		}
+		logger.Info("baseline saved", "harness", p.harness, "session", p.id, "lastItem", lastItem)
+	}
+	return errors.Join(failures...)
+}
+
+func (s store) saveBaseline(ctx context.Context, of session) (lastItem int, err error) {
+	ctx, cancel := context.WithTimeout(ctx, loadTimeout)
+	defer cancel()
+	conv, err := s.loadConversation(ctx, of.harness, of.id)
+	if err != nil {
+		return 0, err
+	}
+	run, err := distill.Skipped(conv, "자동 정제를 시작하는 기준점이다. 여기까지의 내용은 정제하지 않는다.")
+	if err != nil {
+		return 0, err
+	}
+	return run.Section.LastItem, s.saveRun(run, conv.Items)
+}

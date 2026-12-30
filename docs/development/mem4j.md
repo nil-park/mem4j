@@ -156,7 +156,7 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
 - `agy` `SessionStart` 경고 제약
   - `agy` 훅의 `errorMessage`는 비대화형 `-p` 모드를 비정상 종료로 처리하므로 경고와 설정 오류 전달에 사용하지 않는다.
 - Claude Code 정제 워커
-  - `claude-stop`은 정제 워커를 시작하지 않고, `claude-pre-compact`와 `claude-session-end`는 턴을 기록하지 않고 정제 워커를 시작한다.
+  - 저장된 대화를 Cloud Run Job에서 정제하므로 훅은 정제 워커를 더 이상 시작하지 않으며, 아래는 남아 있는 코드의 동작이다.
   - 메인 모델 계열이 `opus` 또는 `fable`일 때에만 작업 파일(`mem4j-gather-job-<트리거>-*.json`)을 생성한다.
     - 메인 모델 ID는 트랜스크립트의 마지막 비-사이드체인 `assistant` 항목에서 우선 읽고, 없으면 상태 파일의 `model`로 폴백한다.
     - 정제 워커의 `claude -p` 분기 호출에는 버전이 붙은 ID 대신 계열 별칭(`opus` 또는 `fable`)을 넘긴다.
@@ -181,7 +181,7 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
   - `claude-user-prompt`는 알림 파일과 같은 방식으로 보류 파일을 소비해 알림 블록에 함께 넣으며, 짧은 프롬프트에서도 전달한다.
   - 세션별 로그에 정제 실행 내역을 기록한다.
     - `claude-stop`: `turn`
-    - `claude-pre-compact`, `claude-session-end`: `turn`, `workerStarted`
+    - `claude-pre-compact`, `claude-session-end`: `turn`
     - `claude-distill-worker`: `turn`, `trigger`, `queued`, `turnRange`, `changeCount`, `proposalCount`, `distillMs`, `distillModel`, `distillTokens`
     - `claude-distill-rerun`: `turn`, `status`(`set` 또는 `consumed`), `trigger`
 
@@ -250,6 +250,18 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
 ```bash
 MEM4J_LIVE=1 go test -count=1 -v -run TestLiveFunctionCalls ./cmd/mem4j
 ```
+
+## 원격 정제
+
+- `cmd/mem4j-distill-job`은 다음 전제에 따라 동작한다.
+  - 정제 Job은 한 번에 하나만 실행한다.
+    - 수정 도구는 기억의 본문 전체를 바꾸므로, 동시에 실행하면 한쪽의 수정이 사라질 수 있다.
+    - 오케스트레이터는 실행 중인 정제 Job이 없을 때만 기록을 읽으므로, `running`으로 남은 기록을 실패로 센다.
+  - 새 내용이 있는지는 시각이 아니라 대화 객체의 `generation`으로 판단한다.
+    - Claude Code 세션이 끝나면 새 내용이 없어도 대화를 다시 저장하므로, 정제 Job이 모델을 호출하지 않은 성공 기록을 남긴다.
+  - 오케스트레이터는 `run.json`의 본문 대신 객체 메타데이터의 `status`, `generation`, `complete`를 읽는다.
+    - 메타데이터가 없는 기록은 이 값을 적기 전에 성공한 첫 실행뿐이다.
+- 대화를 읽지 못한 실패는 기록하지 않으므로 연속 실패 횟수에 들어가지 않는다.
 
 ## 정제 시험
 

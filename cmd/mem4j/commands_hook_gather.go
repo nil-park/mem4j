@@ -76,6 +76,8 @@ func shouldStartGatherWorker(cfg hookConfig, job gatherJob) bool {
 	return cfg.autoMemoryEnabledFor(job.WorkDirs) && isHighTierAlias(job.ModelAlias) && job.SessionID != "" && job.StatePath != ""
 }
 
+// launchGatherWorker is no longer called, because Cloud Run jobs distill the
+// saved conversations.
 func launchGatherWorker(cfg hookConfig, job gatherJob, entry *hookLogEntry, stderr io.Writer) {
 	if !shouldStartGatherWorker(cfg, job) {
 		return
@@ -109,20 +111,20 @@ func parseLifecycleGatherHook(trigger, event string, args []string, stdin io.Rea
 	cfgPath := fs.String("config", "", "hook config file (default ~/.config/mem4j/config.json)")
 	logPath := fs.String("log", "", "hook JSONL log file (default ~/.config/mem4j/hook.log)")
 	stateDir := fs.String("state-dir", "", "override directory for session state files")
-	turnsDir := fs.String("turns-dir", "", "override directory for turn record JSONL files")
+	fs.String("turns-dir", "", "no longer used")
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	cfgFile, logFile, sDir, tDir := *cfgPath, *logPath, *stateDir, *turnsDir
+	cfgFile, logFile, sDir := *cfgPath, *logPath, *stateDir
 	return parsedCommand{
 		exec: func(_, stderr io.Writer) error {
-			runLifecycleGatherHook(trigger, event, cfgFile, logFile, sDir, tDir, stdin, stderr)
+			runLifecycleGatherHook(trigger, event, cfgFile, logFile, sDir, stdin, stderr)
 			return nil
 		},
 	}, nil
 }
 
-func runLifecycleGatherHook(trigger, event, configPath, logPath, stateDir, turnsDir string, stdin io.Reader, stderr io.Writer) {
+func runLifecycleGatherHook(trigger, event, configPath, logPath, stateDir string, stdin io.Reader, stderr io.Writer) {
 	start := time.Now()
 	entry := hookLogEntry{Event: event, Status: "ok", Trigger: trigger}
 	sessionID := ""
@@ -172,8 +174,6 @@ func runLifecycleGatherHook(trigger, event, configPath, logPath, stateDir, turns
 			workDirs: workDirs, turn: st.Turn.Index, configPath: configPath, logPath: logPath,
 		}, &entry, stderr)
 	}
-	alias := resolveMainModelAlias(in.TranscriptPath, st.Model)
-	launchGatherWorker(cfg, buildGatherJob(trigger, in, workDirs, statePath, st.Turn.Index, alias, configPath, logPath, stateDir, turnsDir), &entry, stderr)
 }
 
 func buildGatherJob(trigger string, in claudeLifecycleInput, workDirs []string, statePath string, turnIndex int, modelAlias, configPath, logPath, stateDir, turnsDir string) gatherJob {
