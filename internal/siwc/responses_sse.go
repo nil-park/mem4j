@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -14,6 +16,7 @@ func parseResponsesSSE(r io.Reader, requestID string) (ResponsesResult, error) {
 	var eventName string
 	var dataLines []string
 	var textBuf strings.Builder
+	items := map[int]OutputItem{} // by position in the response
 	var result ResponsesResult
 	completed := false
 
@@ -29,7 +32,7 @@ func parseResponsesSSE(r io.Reader, requestID string) (ResponsesResult, error) {
 		if data == "[DONE]" {
 			return nil
 		}
-		done, err := handleResponsesEvent(curEvent, []byte(data), requestID, &textBuf, &result)
+		done, err := handleResponsesEvent(curEvent, []byte(data), requestID, &textBuf, items, &result)
 		if err != nil {
 			return err
 		}
@@ -87,27 +90,27 @@ func parseResponsesSSE(r io.Reader, requestID string) (ResponsesResult, error) {
 	}
 }
 
+const outputItemDone = "response.output_item.done"
+
 type sseEventPayload struct {
-	Type  string `json:"type"`
-	Delta string `json:"delta"`
-	Code  string `json:"code"`
-	Param string `json:"param"`
-	Error *struct {
+	Type        string      `json:"type"`
+	Delta       string      `json:"delta"`
+	OutputIndex int         `json:"output_index"`
+	Item        *OutputItem `json:"item"`
+	Code        string      `json:"code"`
+	Param       string      `json:"param"`
+	Error       *struct {
 		Code  string `json:"code"`
 		Param string `json:"param"`
 	} `json:"error"`
 	Response *struct {
-		Model  string `json:"model"`
-		Output []struct {
-			Content []struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
-			} `json:"content"`
-		} `json:"output"`
-		Usage *struct {
+		Model  string       `json:"model"`
+		Output []OutputItem `json:"output"`
+		Usage  *struct {
 			InputTokens        int `json:"input_tokens"`
 			InputTokensDetails *struct {
-				CachedTokens int `json:"cached_tokens"`
+				CachedTokens     int `json:"cached_tokens"`
+				CacheWriteTokens int `json:"cache_write_tokens"`
 			} `json:"input_tokens_details"`
 			OutputTokens int `json:"output_tokens"`
 		} `json:"usage"`
@@ -121,9 +124,13 @@ type sseEventPayload struct {
 	} `json:"response"`
 }
 
-func handleResponsesEvent(sseEvent string, data []byte, requestID string, textBuf *strings.Builder, result *ResponsesResult) (bool, error) {
+func handleResponsesEvent(sseEvent string, data []byte, requestID string, textBuf *strings.Builder, items map[int]OutputItem, result *ResponsesResult) (bool, error) {
 	var ev sseEventPayload
 	if err := json.Unmarshal(data, &ev); err != nil {
+		// Fields before the invalid one are still decoded.
+		if sseEvent == outputItemDone || ev.Type == outputItemDone {
+			return false, &responsesError{eventType: outputItemDone, code: "invalid_item", requestID: requestID}
+		}
 		return false, nil
 	}
 	evType := ev.Type
@@ -133,6 +140,11 @@ func handleResponsesEvent(sseEvent string, data []byte, requestID string, textBu
 	switch evType {
 	case "response.output_text.delta":
 		textBuf.WriteString(ev.Delta)
+	case outputItemDone:
+		if ev.Item == nil || ev.Item.Type == "" {
+			return false, &responsesError{eventType: evType, code: "invalid_item", requestID: requestID}
+		}
+		items[ev.OutputIndex] = *ev.Item
 	case "response.completed":
 		if ev.Response != nil {
 			result.Model = ev.Response.Model
@@ -144,16 +156,20 @@ func handleResponsesEvent(sseEvent string, data []byte, requestID string, textBu
 				}
 				if u.InputTokensDetails != nil {
 					result.Usage.CachedTokens = u.InputTokensDetails.CachedTokens
+					result.Usage.CacheWriteTokens = u.InputTokensDetails.CacheWriteTokens
 				}
 			}
+			result.Output = ev.Response.Output
 			if textBuf.Len() == 0 {
 				for _, item := range ev.Response.Output {
-					for _, part := range item.Content {
-						if part.Type == "output_text" {
-							textBuf.WriteString(part.Text)
-						}
-					}
+					textBuf.WriteString(item.text())
 				}
+			}
+		}
+		if len(items) >= len(result.Output) {
+			result.Output = nil
+			for _, index := range slices.Sorted(maps.Keys(items)) {
+				result.Output = append(result.Output, items[index])
 			}
 		}
 		return true, nil

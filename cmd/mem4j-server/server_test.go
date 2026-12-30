@@ -85,7 +85,7 @@ func TestRejectsRequestsWithoutTheAPIKey(t *testing.T) {
 	for _, apiKey := range []string{testKey, ""} {
 		s.apiKey = apiKey
 		for _, authorization := range []string{"", "Bearer", "Bearer ", "Bearer wrong", "Bearer test", "Basic test-key", "test-key"} {
-			for _, path := range []string{remote.PromptRecallPath, remote.LoginFinishPath, "/unknown"} {
+			for _, path := range []string{remote.PromptRecallPath, remote.LoginFinishPath, remote.AccessTokenPath, "/unknown"} {
 				req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"Prompt":"p","Limit":5}`))
 				req.Header.Set("Authorization", authorization)
 				rec := httptest.NewRecorder()
@@ -194,6 +194,35 @@ func TestRemoteSignInKeepsTokensOnTheServer(t *testing.T) {
 	login.Subject = "user-2"
 	if _, err := client.FinishLogin(ctx, login); err == nil || !strings.Contains(err.Error(), "does not match") {
 		t.Errorf("another account: err = %v", err)
+	}
+}
+
+func TestAccessTokenLeavesOutTheRefreshToken(t *testing.T) {
+	embeds := 0
+	creds := validSignIn()
+	creds.AccessToken, creds.RefreshToken = "access-1", "refresh-1"
+	var log bytes.Buffer
+	s := newTestServer(t, &fakeSecretManager{versions: []string{encodeSignIn(t, creds)}}, &embeds)
+	s.logger = newLogger(&log)
+	got, err := connect(t, s, testKey).AccessToken(t.Context())
+	if err != nil || got.AccessToken != "access-1" || !got.ExpiresAt.Equal(creds.AccessTokenExpiresAt) {
+		t.Errorf("token = %+v, err = %v", got, err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, remote.AccessTokenPath, strings.NewReader("{}"))
+	req.Header.Set("Authorization", "Bearer "+testKey)
+	rec := httptest.NewRecorder()
+	s.handler().ServeHTTP(rec, req)
+	if rec.Header().Get("Cache-Control") != "no-store" || strings.Contains(rec.Body.String(), "refresh-1") {
+		t.Errorf("headers = %v, body = %s", rec.Header(), rec.Body.String())
+	}
+	if strings.Contains(log.String(), "access-1") {
+		t.Errorf("log = %s", log.String())
+	}
+
+	signedOut := newTestServer(t, &fakeSecretManager{}, &embeds)
+	if _, err := connect(t, signedOut, testKey).AccessToken(t.Context()); !errors.Is(err, siwc.ErrSignedOut) {
+		t.Errorf("signed out: err = %v", err)
 	}
 }
 

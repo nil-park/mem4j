@@ -12,11 +12,6 @@ import (
 	"time"
 )
 
-type InputMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
-}
-
 type ReasoningConfig struct {
 	Effort string `json:"effort"`
 }
@@ -35,21 +30,25 @@ type TextConfig struct {
 type ResponsesRequest struct {
 	Model        string           `json:"model"`
 	Instructions string           `json:"instructions,omitempty"`
-	Input        []InputMessage   `json:"input"`
+	Input        []InputItem      `json:"input"`
+	Tools        []ToolNamespace  `json:"tools,omitempty"`
 	Reasoning    *ReasoningConfig `json:"reasoning,omitempty"`
 	Text         *TextConfig      `json:"text,omitempty"`
 }
 
+// ResponsesUsage counts cache reads and writes as part of InputTokens.
 type ResponsesUsage struct {
-	InputTokens  int
-	CachedTokens int
-	OutputTokens int
+	InputTokens      int
+	CachedTokens     int
+	CacheWriteTokens int
+	OutputTokens     int
 }
 
 type ResponsesResult struct {
-	Text  string
-	Model string
-	Usage ResponsesUsage
+	Text   string
+	Output []OutputItem
+	Model  string
+	Usage  ResponsesUsage
 }
 
 type responsesError struct {
@@ -101,7 +100,7 @@ func (c *Client) Ping(ctx context.Context) (PingResult, error) {
 	start := time.Now()
 	resp, err := c.StreamResponses(pingCtx, tok.AccessToken, ResponsesRequest{
 		Model: pingModel,
-		Input: []InputMessage{{Role: "user", Content: "Reply with ok."}},
+		Input: []InputItem{InputMessage{Role: "user", Content: "Reply with ok."}},
 	})
 	res.Elapsed = time.Since(start)
 	if err != nil {

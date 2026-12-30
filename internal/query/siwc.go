@@ -15,7 +15,7 @@ func CallSIWC(ctx context.Context, client *siwc.Client, accessToken string, in I
 	resp, err := client.StreamResponses(ctx, accessToken, siwc.ResponsesRequest{
 		Model:        SIWCModel,
 		Instructions: strings.TrimSpace(SystemPrompt),
-		Input:        []siwc.InputMessage{{Role: "user", Content: BuildInput(in)}},
+		Input:        []siwc.InputItem{siwc.InputMessage{Role: "user", Content: BuildInput(in)}},
 		Reasoning:    &siwc.ReasoningConfig{Effort: Effort},
 		Text: &siwc.TextConfig{
 			Format: siwc.TextFormat{

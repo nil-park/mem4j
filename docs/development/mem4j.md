@@ -217,7 +217,11 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
     - 넘으면 훅은 확인을 포기하고 진행하며, 서버는 진행 중인 토큰 갱신을 끝까지 마친다.
     - 이 요청이 인스턴스가 0개인 서버를 미리 띄운다.
   - 훅 로그에는 토큰과 이메일을 기록하지 않는다.
-- 로그인 정보는 서버가 메모리와 Secret Manager 시크릿 `mem4j-siwc`에 보관하며, 응답에 토큰을 넣지 않는다.
+- 로그인 정보는 서버가 메모리와 Secret Manager 시크릿 `mem4j-siwc`에 보관하며, 리프레시 토큰은 응답에 넣지 않는다.
+  - `POST /v1/siwc/access-token`만 액세스 토큰과 만료 시각을 반환한다.
+    - 서버와 따로 실행되는 정제 Job이 ChatGPT를 직접 호출할 때 쓴다.
+    - 만료까지 5분 이하로 남은 토큰은 갱신한 뒤 반환한다.
+    - 다른 경로와 같은 API Key를 요구한다.
   - 브라우저 승인과 코드 교환은 PC의 CLI가 하고, 서버가 단계마다 결과를 저장한다.
   - 서버 인스턴스가 최대 1개라고 전제하므로 프로세스 안의 잠금만 쓴다.
   - 시크릿을 직접 바꾸면 실행 중인 서버가 알지 못하므로, 로그인은 항상 `mem4j siwc`로 한다.
@@ -238,6 +242,12 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
   - 갱신 요청이 시작된 뒤 호출자 컨텍스트가 끝나도 서버가 새로 발급한 리프레시 토큰을 잃지 않도록 요청을 취소하지 않고 저장한 뒤 반환한다.
   - 서버가 리프레시 토큰을 사용 불가로 거부하면 로그아웃 상태로 판정해 토큰을 지우고 `client_id`와 호스트 ID는 남긴다.
   - 네트워크 오류, 타임아웃, `5xx`, `invalid_client`는 로그인 정보를 바꾸지 않고 오류만 반환한다.
+- 함수 호출과 프롬프트 캐시는 다음 명령으로 실제 ChatGPT에서 확인한다.
+  - `config.json`에 적힌 서버에서 액세스 토큰을 받아 PC에서 호출하며, 기억은 읽거나 바꾸지 않는다.
+
+```bash
+MEM4J_LIVE=1 go test -count=1 -v -run TestLiveFunctionCalls ./cmd/mem4j
+```
 
 ## 기억 MCP 도구
 

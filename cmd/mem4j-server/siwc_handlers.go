@@ -43,6 +43,18 @@ func (s *server) handleSIWCPing(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, remote.PingResponse(res))
 }
 
+func (s *server) handleAccessToken(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := withTimeout(r)
+	defer cancel()
+	token, err := s.ensureAccessToken(ctx)
+	if err != nil {
+		s.writeFailure(w, r, "issue ChatGPT access token", err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	s.writeJSON(w, http.StatusOK, remote.AccessTokenResponse{AccessToken: token.AccessToken, ExpiresAt: token.ExpiresAt})
+}
+
 func (s *server) handleSIWCLogout(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := withTimeout(r)
 	defer cancel()

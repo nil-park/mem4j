@@ -40,6 +40,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST "+remote.SIWCStatusPath, s.handleSIWCStatus)
 	mux.HandleFunc("POST "+remote.SIWCPingPath, s.handleSIWCPing)
 	mux.HandleFunc("POST "+remote.SIWCLogoutPath, s.handleSIWCLogout)
+	mux.HandleFunc("POST "+remote.AccessTokenPath, s.handleAccessToken)
 	mux.HandleFunc("POST "+remote.LoginBeginPath, s.handleLoginBegin)
 	mux.HandleFunc("POST "+remote.LoginClientPath, s.handleLoginClient)
 	mux.HandleFunc("POST "+remote.LoginFinishPath, s.handleLoginFinish)

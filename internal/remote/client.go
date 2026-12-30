@@ -27,6 +27,7 @@ const (
 	SIWCStatusPath   = "/v1/siwc/status"
 	SIWCPingPath     = "/v1/siwc/ping"
 	SIWCLogoutPath   = "/v1/siwc/logout"
+	AccessTokenPath  = "/v1/siwc/access-token"
 	LoginBeginPath   = "/v1/siwc/login/begin"
 	LoginClientPath  = "/v1/siwc/login/client"
 	LoginFinishPath  = "/v1/siwc/login/finish"
@@ -85,6 +86,13 @@ type PingResponse struct {
 	Elapsed         time.Duration
 	Refreshed       bool
 	RefreshDuration time.Duration
+}
+
+// AccessTokenResponse lets a job call ChatGPT itself. The server keeps the
+// refresh token, so the job has to ask again before ExpiresAt.
+type AccessTokenResponse struct {
+	AccessToken string
+	ExpiresAt   time.Time
 }
 
 type LogoutResponse struct {
@@ -172,6 +180,12 @@ func (c *Client) SIWCStatus(ctx context.Context) (siwc.Status, error) {
 func (c *Client) SIWCPing(ctx context.Context) (PingResponse, error) {
 	var out PingResponse
 	err := c.post(ctx, SIWCPingPath, nil, &out)
+	return out, err
+}
+
+func (c *Client) AccessToken(ctx context.Context) (AccessTokenResponse, error) {
+	var out AccessTokenResponse
+	err := c.post(ctx, AccessTokenPath, nil, &out)
 	return out, err
 }
 

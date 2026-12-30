@@ -11,6 +11,7 @@ import (
 
 type AccessTokenResult struct {
 	AccessToken     string
+	ExpiresAt       time.Time // zero when the token endpoint gave no lifetime
 	Refreshed       bool
 	RefreshDuration time.Duration
 }
@@ -41,7 +42,7 @@ func (c *Client) EnsureAccessToken(ctx context.Context) (AccessTokenResult, erro
 		return AccessTokenResult{}, ErrPlanUsageDisabled
 	}
 	if !creds.needsRefresh(c.Now()) {
-		return AccessTokenResult{AccessToken: creds.AccessToken}, nil
+		return AccessTokenResult{AccessToken: creds.AccessToken, ExpiresAt: creds.AccessTokenExpiresAt}, nil
 	}
 
 	unlock, err := c.store.Lock(ctx)
@@ -61,7 +62,7 @@ func (c *Client) EnsureAccessToken(ctx context.Context) (AccessTokenResult, erro
 		return AccessTokenResult{}, ErrPlanUsageDisabled
 	}
 	if !creds.needsRefresh(c.Now()) {
-		return AccessTokenResult{AccessToken: creds.AccessToken}, nil
+		return AccessTokenResult{AccessToken: creds.AccessToken, ExpiresAt: creds.AccessTokenExpiresAt}, nil
 	}
 	if creds.RefreshToken == "" {
 		creds.clearTokens()
@@ -119,6 +120,7 @@ func (c *Client) EnsureAccessToken(ctx context.Context) (AccessTokenResult, erro
 	}
 	return AccessTokenResult{
 		AccessToken:     creds.AccessToken,
+		ExpiresAt:       creds.AccessTokenExpiresAt,
 		Refreshed:       true,
 		RefreshDuration: refreshDur,
 	}, nil

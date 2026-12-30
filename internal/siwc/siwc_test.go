@@ -371,6 +371,9 @@ func TestConcurrentRefreshSingleRequest(t *testing.T) {
 		if results[i].AccessToken != "new-at-1" {
 			t.Fatalf("caller %d token = %q, want new-at-1", i, results[i].AccessToken)
 		}
+		if want := now.Add(time.Hour); !results[i].ExpiresAt.Equal(want) {
+			t.Errorf("caller %d expires at %v, want %v", i, results[i].ExpiresAt, want)
+		}
 		if results[i].Refreshed {
 			refreshedCount++
 		}
@@ -764,7 +767,7 @@ func TestStreamResponsesHTTPErrorRedactsBody(t *testing.T) {
 	c.ResponsesURL = srv.URL
 	_, err := c.StreamResponses(context.Background(), "secret-token-echo", ResponsesRequest{
 		Model: pingModel,
-		Input: []InputMessage{{Role: "user", Content: "hi"}},
+		Input: []InputItem{InputMessage{Role: "user", Content: "hi"}},
 	})
 	if err == nil || !strings.Contains(err.Error(), "subscription_sharing_usage_limit_exceeded") || !strings.Contains(err.Error(), "req_abc") {
 		t.Fatalf("unexpected error: %v", err)
