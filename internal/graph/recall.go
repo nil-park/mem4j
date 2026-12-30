@@ -53,7 +53,7 @@ func (r Reader) RecallReminders(ctx context.Context, scopes []string, queryVec [
 	}
 	out := make([]Reminder, 0, len(res.Records))
 	for _, rec := range res.Records {
-		reminder, err := toReminder(rec.AsMap())
+		reminder, err := toReminder(rec.AsMap(), true)
 		if err != nil {
 			return nil, err
 		}
@@ -73,7 +73,8 @@ func (r Reader) RecallStatements(ctx context.Context, entities []string, queryVe
 	q += `
 		WITH n, vector.similarity.cosine(n.embedding, $queryVec) AS score
 		WHERE score >= $threshold
-		RETURN n.key AS key, coalesce(n.title, '') AS title, coalesce(n.body, '') AS body,
+		RETURN n.key AS key, coalesce(n.title, '') AS title, coalesce(n.description, '') AS description,
+		       coalesce(n.body, '') AS body,
 		       [(n)-[:ABOUT]->(t:Entity) | t.name] AS entities, score
 		ORDER BY score DESC, n.key ASC LIMIT $limit`
 	res, err := neo4j.ExecuteQuery(ctx, r.Driver, q,
@@ -103,7 +104,7 @@ func (r Reader) RecallEvents(ctx context.Context, entities []string, queryVec []
 	q += `
 		WITH n, vector.similarity.cosine(n.embedding, $queryVec) AS score
 		WHERE score >= $threshold
-		RETURN n.key AS key, coalesce(n.title, '') AS title,
+		RETURN n.key AS key, coalesce(n.title, '') AS title, coalesce(n.description, '') AS description,
 		       coalesce(n.occurredAt, '') AS occurredAt, coalesce(n.body, '') AS body,
 		       [(n)-[:ABOUT]->(t:Entity) | t.name] AS entities, score
 		ORDER BY score DESC, n.occurredAt DESC, n.key ASC LIMIT $limit`

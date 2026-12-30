@@ -13,7 +13,8 @@ func (r Reader) ListStatements(ctx context.Context, entity string) ([]Statement,
 		MATCH (n:Statement)-[:ABOUT]->(:Entity {name: $entity})
 		WHERE n.key IS NOT NULL
 		WITH DISTINCT n LIMIT $limit
-		RETURN n.key AS key, coalesce(n.title, '') AS title, coalesce(n.body, '') AS body,
+		RETURN n.key AS key, coalesce(n.title, '') AS title, coalesce(n.description, '') AS description,
+		       coalesce(n.body, '') AS body,
 		       [(n)-[:ABOUT]->(e:Entity) | e.name] AS entities
 		ORDER BY n.key`,
 		map[string]any{"entity": entity, "limit": CandidateLimit},
@@ -30,7 +31,7 @@ func (r Reader) ListEvents(ctx context.Context, entity string) ([]Event, error) 
 		MATCH (n:Event)-[:ABOUT]->(:Entity {name: $entity})
 		WHERE n.key IS NOT NULL
 		WITH DISTINCT n LIMIT $limit
-		RETURN n.key AS key, coalesce(n.title, '') AS title,
+		RETURN n.key AS key, coalesce(n.title, '') AS title, coalesce(n.description, '') AS description,
 		       coalesce(n.occurredAt, '') AS occurredAt, coalesce(n.body, '') AS body,
 		       [(n)-[:ABOUT]->(e:Entity) | e.name] AS entities
 		ORDER BY n.occurredAt DESC, n.key ASC`,

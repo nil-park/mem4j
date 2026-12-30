@@ -2,14 +2,19 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/nil-park/mem4j/internal/remote"
 )
 
@@ -32,6 +37,7 @@ func TestUsageErrorsBeforeContactingServer(t *testing.T) {
 		"query and file":         {[]string{"event", "recall", "-query", "q", "-file", "-"}, "only one of -query or -file"},
 		"cypher and file":        {[]string{"graph", "query", "-cypher", "RETURN 1", "-file", "-"}, "only one of -cypher or -file"},
 		"no body":                {[]string{"reminder", "create", "-title", "t"}, "requires -body or -file"},
+		"empty output file":      {[]string{"statement", "get", "-key", "k", "-file", ""}, "-file cannot be empty"},
 		"file not UTF-8":         {[]string{"statement", "create", "-file", "-"}, "not UTF-8"},
 		"recall without scope":   {[]string{"instruction", "recall"}, "at least one -scope or -state"},
 		"recall blank scope":     {[]string{"instruction", "recall", "-state", "s.json", "-scope", " "}, "-scope cannot be empty"},
@@ -61,6 +67,7 @@ func TestMemoryCommandsBecomeToolCalls(t *testing.T) {
 		{"scope delete -name n", "scope_delete", `{"name":"n"}`},
 
 		{"instruction recall -scope a -scope b", "instruction_recall", `{"scopes":["a","b"]}`},
+		{"instruction get -key k", "instruction_get", `{"key":"k"}`},
 		{"instruction create -key k -title t -scope a -scope b -body x", "instruction_create", `{"key":"k","title":"t","body":"x","scopes":["a","b"]}`},
 		{"instruction edit -key k -title t", "instruction_edit", `{"key":"k","title":"t"}`},
 		{"instruction edit -key k -file " + bodyPath, "instruction_edit", `{"key":"k","body":"line1\n가"}`},
@@ -69,6 +76,7 @@ func TestMemoryCommandsBecomeToolCalls(t *testing.T) {
 		{"instruction delete -key k", "instruction_delete", `{"key":"k"}`},
 
 		{"reminder recall -scope a -query q -threshold 0", "reminder_recall", `{"query":"q","threshold":0,"limit":5,"scopes":["a"]}`},
+		{"reminder get -key k", "reminder_get", `{"key":"k"}`},
 		{"reminder create -title t -description d -scope a -body x", "reminder_create", `{"title":"t","description":"d","body":"x","scopes":["a"]}`},
 		{"reminder create -key k -title t -description d -scope a -file -", "reminder_create", `{"key":"k","title":"t","description":"d","body":"stdin","scopes":["a"]}`},
 		{"reminder edit -key k -title t -description d -body x", "reminder_edit", `{"key":"k","title":"t","description":"d","body":"x"}`},
@@ -88,6 +96,8 @@ func TestMemoryCommandsBecomeToolCalls(t *testing.T) {
 		{"entity delete -name n", "entity_delete", `{"name":"n"}`},
 
 		{"statement list -entity e", "statement_list", `{"entity":"e"}`},
+		{"statement get -key k", "statement_get", `{"key":"k"}`},
+		{"statement get -key k -file -", "statement_get", `{"key":"k","bodyOnly":true}`},
 		{"statement recall -query q -entity a -entity b -limit 9", "statement_recall", `{"query":"q","threshold":0.75,"limit":9,"entities":["a","b"]}`},
 		{"statement create -title t -entity a -body x", "statement_create", `{"title":"t","body":"x","entities":["a"]}`},
 		{"statement create -key k -title t -description d -entity a -body x", "statement_create", `{"key":"k","title":"t","description":"d","body":"x","entities":["a"]}`},
@@ -97,6 +107,7 @@ func TestMemoryCommandsBecomeToolCalls(t *testing.T) {
 		{"statement delete -key k", "statement_delete", `{"key":"k"}`},
 
 		{"event list -entity e", "event_list", `{"entity":"e"}`},
+		{"event get -key k -file out.md", "event_get", `{"key":"k","bodyOnly":true}`},
 		{"event recall -query q", "event_recall", `{"query":"q","threshold":0.75,"limit":5}`},
 		{"event create -title t -occurred-at 2026-12-29 -entity a -body x", "event_create", `{"title":"t","body":"x","entities":["a"],"occurredAt":"2026-12-29"}`},
 		{"event edit -key k -occurred-at 2026-12-29", "event_edit", `{"key":"k","occurredAt":"2026-12-29"}`},
@@ -119,6 +130,57 @@ func TestMemoryCommandsBecomeToolCalls(t *testing.T) {
 		if cmd.call.tool != tc.tool || !sameJSON(t, string(got), tc.input) {
 			t.Errorf("%s: %s %s, want %s %s", tc.command, cmd.call.tool, got, tc.tool, tc.input)
 		}
+	}
+}
+
+func TestGetWritesExactBodyToFile(t *testing.T) {
+	const body = "- 첫 줄\n\n끝\n"
+	tools := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	tools.AddTool(&mcp.Tool{Name: "statement_get", InputSchema: map[string]any{"type": "object"}}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if !strings.Contains(string(req.Params.Arguments), `"bodyOnly":true`) {
+			return nil, errors.New("the whole memory was requested")
+		}
+		if strings.Contains(string(req.Params.Arguments), "missing") {
+			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "not found"}}}, nil
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: body}}}, nil
+	})
+	ts := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return tools }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}))
+	defer ts.Close()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	configPath, err := defaultConfigPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyPath, err := remote.DefaultAPIKeyPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeViewFixture(t, configPath, `{"default":{"serverUrl":"`+ts.URL+`"}}`)
+	writeViewFixture(t, keyPath, "key")
+
+	path := filepath.Join(home, "body.md")
+	var stdout bytes.Buffer
+	if err := run([]string{"statement", "get", "-key", "k", "-file", path}, nil, &stdout, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != body {
+		t.Errorf("file = %q, err = %v", got, err)
+	}
+	if strings.Contains(stdout.String(), "첫 줄") {
+		t.Errorf("stdout repeats the body: %q", stdout.String())
+	}
+	if err := run([]string{"statement", "get", "-key", "missing", "-file", path}, nil, io.Discard, io.Discard); err == nil {
+		t.Error("a missing key succeeded")
+	}
+	if got, _ := os.ReadFile(path); string(got) != body {
+		t.Errorf("a failed get changed the file to %q", got)
+	}
+	stdout.Reset()
+	if err := run([]string{"statement", "get", "-key", "k", "-file", "-"}, nil, &stdout, io.Discard); err != nil || stdout.String() != body {
+		t.Errorf("stdout = %q, err = %v", stdout.String(), err)
 	}
 }
 

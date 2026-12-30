@@ -106,6 +106,26 @@ func parseScopeLink(resource, action string, args []string) (parsedCommand, erro
 	return callTool(resource+"_"+action, remote.ScopeLinkInput{Key: *key, Scope: *scope})
 }
 
+// parseGet serves every kind of memory that has a key.
+func parseGet(resource string, args []string) (parsedCommand, error) {
+	fs := newFlagSet(resource + " get")
+	key := fs.String("key", "", resource+" key")
+	file := fs.String("file", "", "path to write only the body to, for 'edit -file'; '-' for stdout")
+	if err := parseFlags(fs, args); err != nil {
+		return parsedCommand{}, err
+	}
+	call := &memoryCall{tool: resource + "_get", input: remote.GetInput{Key: *key, BodyOnly: flagProvided(fs, "file")}}
+	if flagProvided(fs, "file") {
+		if *file == "" {
+			return parsedCommand{}, errors.New("-file cannot be empty")
+		}
+		if *file != "-" {
+			call.outFile = *file
+		}
+	}
+	return parsedCommand{call: call}, nil
+}
+
 // parseKeyDelete serves every kind of memory that has a key.
 func parseKeyDelete(resource string, args []string) (parsedCommand, error) {
 	fs := newFlagSet(resource + " delete")

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -54,6 +55,12 @@ func TestLiveMemoryCommands(t *testing.T) {
 	ok("created", "entity", "create", "-name", e2, "-description", "Neo4j AuraDB cloud graph database")
 	ok("linked", "entity", "link", "-from", e1, "-to", e2, "-type", "USES")
 	ok("created", "statement", "create", "-key", stmt, "-title", "query mode", "-entity", e1, "-body", "The CLI runs read-only Cypher queries.")
+	bodyFile := filepath.Join(t.TempDir(), "body.md")
+	ok("wrote", "statement", "get", "-key", stmt, "-file", bodyFile)
+	if body, err := os.ReadFile(bodyFile); err != nil || string(body) != "The CLI runs read-only Cypher queries." {
+		t.Errorf("body file = %q, err = %v", body, err)
+	}
+	ok("updated", "statement", "edit", "-key", stmt, "-file", bodyFile)
 	ok("created", "event", "create", "-key", event, "-title", "Initial launch", "-occurred-at", "2026-11-23", "-entity", e1, "-body", "Launched back-data support.")
 	ok(e1, "entity", "recall", "-query", "shared agent memory CLI", "-threshold", "0", "-limit", "50")
 	ok(stmt, "statement", "recall", "-entity", e1, "-query", "read-only Cypher queries", "-threshold", "0.5")

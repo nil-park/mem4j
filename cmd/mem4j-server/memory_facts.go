@@ -14,6 +14,7 @@ import (
 
 func (m *memoryTools) registerFactTools(s *mcp.Server) {
 	addTool(s, readsMemory, "statement_list", "List the statements of an entity.", m.listStatements)
+	addTool(s, readsMemory, "statement_get", "Get a statement by key.", m.getStatement)
 	addTool(s, readsMemory, "statement_recall", "Search statements by meaning.", m.recallStatements)
 	addTool(s, addsMemory, "statement_create", "Create a statement: a fact that is true now.", m.createStatement)
 	addTool(s, overwritesMemory, "statement_edit", "Replace the title, description, or body of a statement.", m.editStatement)
@@ -22,6 +23,7 @@ func (m *memoryTools) registerFactTools(s *mcp.Server) {
 	addTool(s, overwritesMemory, "statement_delete", "Delete a statement.", m.deleteFact("statement", "Statement"))
 
 	addTool(s, readsMemory, "event_list", "List the events of an entity, newest first.", m.listEvents)
+	addTool(s, readsMemory, "event_get", "Get an event by key.", m.getEvent)
 	addTool(s, readsMemory, "event_recall", "Search events by meaning.", m.recallEvents)
 	addTool(s, addsMemory, "event_create", "Create an event: something that happened at a point in time.", m.createEvent)
 	addTool(s, overwritesMemory, "event_edit", "Replace the title, description, body, or time of an event.", m.editEvent)
@@ -40,7 +42,7 @@ func (m *memoryTools) listStatements(ctx context.Context, in remote.EntityInput)
 	if err != nil {
 		return toolOutput{}, err
 	}
-	return written(func(w io.Writer) { memtext.WriteStatements(w, stmts, false) }), nil
+	return written(func(w io.Writer) { memtext.WriteStatements(w, stmts, memtext.Extras{Description: true}) }), nil
 }
 
 func (m *memoryTools) listEvents(ctx context.Context, in remote.EntityInput) (toolOutput, error) {
@@ -53,7 +55,19 @@ func (m *memoryTools) listEvents(ctx context.Context, in remote.EntityInput) (to
 	if err != nil {
 		return toolOutput{}, err
 	}
-	return written(func(w io.Writer) { memtext.WriteEvents(w, events, false) }), nil
+	return written(func(w io.Writer) { memtext.WriteEvents(w, events, memtext.Extras{Description: true}) }), nil
+}
+
+func (m *memoryTools) getStatement(ctx context.Context, in remote.GetInput) (toolOutput, error) {
+	return getByKey(ctx, m.store, in, (*graph.Store).GetStatement, func(w io.Writer, s graph.Statement) {
+		memtext.WriteStatements(w, []graph.Statement{s}, memtext.Extras{Description: true})
+	}, func(s graph.Statement) string { return s.Body })
+}
+
+func (m *memoryTools) getEvent(ctx context.Context, in remote.GetInput) (toolOutput, error) {
+	return getByKey(ctx, m.store, in, (*graph.Store).GetEvent, func(w io.Writer, e graph.Event) {
+		memtext.WriteEvents(w, []graph.Event{e}, memtext.Extras{Description: true})
+	}, func(e graph.Event) string { return e.Body })
 }
 
 func (m *memoryTools) recallStatements(ctx context.Context, in remote.FactRecallInput) (toolOutput, error) {
@@ -73,7 +87,7 @@ func (m *memoryTools) recallStatements(ctx context.Context, in remote.FactRecall
 	if len(stmts) == 0 {
 		return notice(func(w io.Writer) { fmt.Fprintln(w, "mem4j: no statements match the query") }), nil
 	}
-	return written(func(w io.Writer) { memtext.WriteStatements(w, stmts, true) }), nil
+	return written(func(w io.Writer) { memtext.WriteStatements(w, stmts, memtext.Extras{Description: true, Score: true}) }), nil
 }
 
 func (m *memoryTools) recallEvents(ctx context.Context, in remote.FactRecallInput) (toolOutput, error) {
@@ -93,7 +107,7 @@ func (m *memoryTools) recallEvents(ctx context.Context, in remote.FactRecallInpu
 	if len(events) == 0 {
 		return notice(func(w io.Writer) { fmt.Fprintln(w, "mem4j: no events match the query") }), nil
 	}
-	return written(func(w io.Writer) { memtext.WriteEvents(w, events, true) }), nil
+	return written(func(w io.Writer) { memtext.WriteEvents(w, events, memtext.Extras{Description: true, Score: true}) }), nil
 }
 
 func (m *memoryTools) createStatement(ctx context.Context, in remote.StatementCreateInput) (toolOutput, error) {

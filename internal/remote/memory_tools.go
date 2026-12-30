@@ -28,6 +28,11 @@ type KeyInput struct {
 	Key string `json:"key"`
 }
 
+type GetInput struct {
+	Key      string `json:"key"`
+	BodyOnly bool   `json:"bodyOnly,omitempty" jsonschema:"return the exact body and nothing else"`
+}
+
 type HubLinkInput struct {
 	From string `json:"from"`
 	To   string `json:"to"`

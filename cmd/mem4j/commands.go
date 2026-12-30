@@ -96,7 +96,7 @@ func parseScopeCommand(args []string, stdin io.Reader) (parsedCommand, error) {
 
 func parseInstructionCommand(args []string, stdin io.Reader) (parsedCommand, error) {
 	if len(args) == 0 {
-		return parsedCommand{}, errors.New("usage: mem4j instruction <recall|create|edit|link|unlink|delete> [flags]")
+		return parsedCommand{}, errors.New("usage: mem4j instruction <recall|get|create|edit|link|unlink|delete> [flags]")
 	}
 	if cmd, ok, err := handleResourceHelp("instruction", args, stdin); ok {
 		return cmd, err
@@ -104,6 +104,8 @@ func parseInstructionCommand(args []string, stdin io.Reader) (parsedCommand, err
 	switch args[0] {
 	case "recall":
 		return parseInstructionRecall(args[1:])
+	case "get":
+		return parseGet("instruction", args[1:])
 	case "create":
 		return parseInstructionCreate(args[1:], stdin)
 	case "edit":

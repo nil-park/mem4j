@@ -60,6 +60,7 @@ func TestMemoryToolsRejectBadInput(t *testing.T) {
 		"missing field":            {"statement_create", map[string]any{"title": "t", "body": "b"}, "entities"},
 		"unknown field":            {"scope_delete", map[string]any{"name": "a", "file": "x"}, "file"},
 		"blank name":               {"scope_delete", map[string]any{"name": " "}, "name cannot be empty"},
+		"blank get key":            {"statement_get", map[string]any{"key": " "}, "key cannot be empty"},
 		"no scopes":                {"instruction_recall", map[string]any{"scopes": []string{}}, "scopes needs at least one"},
 		"excluded scope":           {"instruction_recall", map[string]any{"scopes": []string{"-a"}}, "must not start with '-'"},
 		"excluded scope creation":  {"scope_create", map[string]any{"name": "-a", "description": "d"}, "must not start with '-'"},
@@ -91,12 +92,12 @@ func TestMemoryToolList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Tools) != 42 {
-		t.Errorf("got %d tools, want 42", len(res.Tools))
+	if len(res.Tools) != 46 {
+		t.Errorf("got %d tools, want 46", len(res.Tools))
 	}
 	for _, tool := range res.Tools {
 		action := tool.Name[strings.LastIndex(tool.Name, "_")+1:]
-		reads := action == "list" || action == "recall" || action == "neighbors" || action == "query"
+		reads := action == "list" || action == "get" || action == "recall" || action == "neighbors" || action == "query"
 		if tool.Annotations.ReadOnlyHint != reads {
 			t.Errorf("%s: readOnlyHint = %v, want %v", tool.Name, tool.Annotations.ReadOnlyHint, reads)
 		}

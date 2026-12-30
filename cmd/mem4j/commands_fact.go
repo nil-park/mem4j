@@ -11,7 +11,7 @@ import (
 // parseFactCommand serves statements and events, which differ only in the time of an event.
 func parseFactCommand(resource string, args []string, stdin io.Reader) (parsedCommand, error) {
 	if len(args) == 0 {
-		return parsedCommand{}, fmt.Errorf("usage: mem4j %s <list|recall|create|edit|link|unlink|delete> [flags]", resource)
+		return parsedCommand{}, fmt.Errorf("usage: mem4j %s <list|get|recall|create|edit|link|unlink|delete> [flags]", resource)
 	}
 	if cmd, ok, err := handleResourceHelp(resource, args, stdin); ok {
 		return cmd, err
@@ -19,6 +19,8 @@ func parseFactCommand(resource string, args []string, stdin io.Reader) (parsedCo
 	switch args[0] {
 	case "list":
 		return parseFactList(resource, args[1:])
+	case "get":
+		return parseGet(resource, args[1:])
 	case "recall":
 		return parseFactRecall(resource, args[1:], stdin)
 	case "create":

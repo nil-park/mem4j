@@ -75,6 +75,7 @@ func TestCallMemoryToolFailures(t *testing.T) {
 	}{
 		"lost answer to a change": {"scope_create", drop, true},
 		"lost answer to a lookup": {"scope_list", drop, false},
+		"lost answer to a get":    {"scope_get", drop, false},
 		"server failure":          {"scope_create", status(http.StatusBadGateway), true},
 		"too large":               {"scope_create", status(http.StatusRequestEntityTooLarge), false},
 		"key rejected later":      {"scope_create", status(http.StatusUnauthorized), false},

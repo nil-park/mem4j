@@ -111,15 +111,15 @@ func formatPromptBody(header string, activeScopes []string, reminders []graph.Re
 	}
 	if len(reminders) > 0 {
 		b.WriteString("\n### 조건부 리마인더\n\n")
-		memtext.WriteReminders(&b, reminders)
+		memtext.WriteReminders(&b, reminders, memtext.Extras{Score: true})
 	}
 	if len(statements) > 0 {
 		b.WriteString("\n### 관련 사실\n\n")
-		memtext.WriteStatements(&b, statements, true)
+		memtext.WriteStatements(&b, statements, memtext.Extras{Score: true})
 	}
 	if len(events) > 0 {
 		b.WriteString("\n### 관련 이력\n\n")
-		memtext.WriteEvents(&b, events, true)
+		memtext.WriteEvents(&b, events, memtext.Extras{Score: true})
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

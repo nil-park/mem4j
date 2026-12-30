@@ -83,6 +83,7 @@ func TestLiveMemoryTools(t *testing.T) {
 	ok("instruction_create", a{"key": inst, "title": "t", "body": "b", "scopes": []string{s1}}, inst)
 	ok("instruction_edit", a{"key": inst, "body": "edited instruction"}, inst)
 	ok("instruction_recall", a{"scopes": []string{s1}}, "edited instruction")
+	ok("instruction_get", a{"key": inst}, "edited instruction")
 	ok("instruction_link", a{"key": inst, "scope": s2}, "linked")
 	notice("instruction_recall", a{"scopes": []string{s1}})
 	ok("instruction_unlink", a{"key": inst, "scope": s2}, "unlinked")
@@ -91,6 +92,7 @@ func TestLiveMemoryTools(t *testing.T) {
 	ok("reminder_edit", a{"key": rem, "body": "edited reminder"}, rem)
 	ok("reminder_recall", a{"query": "qq", "scopes": []string{s1}}, "edited reminder")
 	notice("reminder_recall", a{"query": "q", "scopes": []string{s1}})
+	ok("reminder_get", a{"key": rem}, `description="dd"`)
 	ok("reminder_link", a{"key": rem, "scope": s2}, "linked")
 	ok("reminder_unlink", a{"key": rem, "scope": s2}, "unlinked")
 
@@ -107,14 +109,22 @@ func TestLiveMemoryTools(t *testing.T) {
 	ok("statement_list", a{"entity": e1}, "edited statement")
 	ok("statement_recall", a{"query": "qq", "entities": []string{e1}}, "edited statement")
 	notice("statement_recall", a{"query": "q", "entities": []string{e1}})
+	ok("statement_get", a{"key": stmt}, `description="bb"`)
+	if text, res := callTool(t, session, "statement_get", a{"key": stmt, "bodyOnly": true}); res.IsError || text != "edited statement" {
+		t.Errorf("statement body = %q", text)
+	}
+	if text, res := callTool(t, session, "statement_get", a{"key": prefix + "missing"}); !res.IsError || !strings.Contains(text, "not found") {
+		t.Errorf("missing statement: isError = %v, text = %q", res.IsError, text)
+	}
 	ok("statement_link", a{"key": stmt, "entity": e2}, "linked")
 	ok("statement_unlink", a{"key": stmt, "entity": e2}, "unlinked")
 
 	ok("event_create", a{"key": event, "title": "t", "body": "bb", "entities": []string{e1}, "occurredAt": "2026-12-29T09:00:00+09:00"}, event)
-	ok("event_list", a{"entity": e1}, `occurredAt="2026-12-29T00:00:00Z"`)
+	ok("event_list", a{"entity": e1}, `occurredAt="2026-12-29T00:00:00Z" entities="`+e1+`" description="bb"`)
 	ok("event_edit", a{"key": event, "occurredAt": "2026-12-28"}, event)
 	ok("event_recall", a{"query": "qq", "entities": []string{e1}}, `occurredAt="2026-12-28"`)
 	notice("event_recall", a{"query": "q", "entities": []string{e1}})
+	ok("event_get", a{"key": event}, `occurredAt="2026-12-28"`)
 	ok("event_link", a{"key": event, "entity": e2}, "linked")
 	ok("event_unlink", a{"key": event, "entity": e2}, "unlinked")
 	ok("entity_neighbors", a{"name": e1}, "edited statement")

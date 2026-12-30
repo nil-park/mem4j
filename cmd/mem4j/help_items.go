@@ -30,6 +30,7 @@ var actionHelpItems = map[string][]helpItem{
 	},
 	"instruction": {
 		{"recall", "Merge instructions matching the intersection of active scopes"},
+		{"get", "Show an instruction by key"},
 		{"create", "Create an instruction linked to one or more scopes"},
 		{"edit", "Update an instruction title or body"},
 		{"link", "Link an instruction to an additional scope"},
@@ -38,6 +39,7 @@ var actionHelpItems = map[string][]helpItem{
 	},
 	"reminder": {
 		{"recall", "Find reminders matching active scopes and prompt embedding similarity"},
+		{"get", "Show a reminder with its description by key"},
 		{"create", "Create a reminder and embed its trigger description"},
 		{"edit", "Update a reminder title, description (re-embedded), or body"},
 		{"link", "Link a reminder to an additional scope"},
@@ -56,6 +58,7 @@ var actionHelpItems = map[string][]helpItem{
 	},
 	"statement": {
 		{"list", "List 1-hop statements linked to an entity"},
+		{"get", "Show a statement with its description by key"},
 		{"recall", "Find statements by embedding similarity (optionally filtered by entity)"},
 		{"create", "Create a statement linked to one or more entities with embedding"},
 		{"edit", "Update a statement title, description (re-embedded), or body"},
@@ -65,6 +68,7 @@ var actionHelpItems = map[string][]helpItem{
 	},
 	"event": {
 		{"list", "List 1-hop events linked to an entity (newest first)"},
+		{"get", "Show an event with its description by key"},
 		{"recall", "Find events by embedding similarity (optionally filtered by entity)"},
 		{"create", "Create a timestamped event linked to one or more entities with embedding"},
 		{"edit", "Update an event title, description (re-embedded), timestamp, or body"},

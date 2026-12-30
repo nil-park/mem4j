@@ -17,6 +17,8 @@ type memoryCall struct {
 	input any
 	// prepare runs after the server settings are read and before the call.
 	prepare func(stderr io.Writer) error
+	// outFile receives the result instead of stdout.
+	outFile string
 }
 
 func callTool(tool string, input any) (parsedCommand, error) {
@@ -41,6 +43,13 @@ func (c *memoryCall) run(stdout, stderr io.Writer) error {
 	defer cancel()
 	res, err := server.CallMemoryTool(ctx, c.tool, c.input)
 	if err != nil {
+		return err
+	}
+	if c.outFile != "" {
+		if err := os.WriteFile(c.outFile, []byte(res.Text), 0o600); err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(stdout, "wrote %s\n", c.outFile)
 		return err
 	}
 	out := stdout

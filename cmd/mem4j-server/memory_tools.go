@@ -82,6 +82,22 @@ func (m *memoryTools) queryGraph(ctx context.Context, in remote.GraphQueryInput)
 	return toolOutput{text: b.String()}, nil
 }
 
+func getByKey[T any](ctx context.Context, store *graph.Store, in remote.GetInput, get func(*graph.Store, context.Context, string) (T, error), write func(io.Writer, T), body func(T) string) (toolOutput, error) {
+	var c inputCheck
+	key := c.text("key", in.Key)
+	if c.err != nil {
+		return toolOutput{}, c.err
+	}
+	memory, err := get(store, ctx, key)
+	if err != nil {
+		return toolOutput{}, err
+	}
+	if in.BodyOnly {
+		return toolOutput{text: body(memory)}, nil
+	}
+	return written(func(w io.Writer) { write(w, memory) }), nil
+}
+
 // embedNewDescription returns nil when an edit keeps the description.
 func (m *memoryTools) embedNewDescription(ctx context.Context, description *string) ([]float64, error) {
 	if description == nil {

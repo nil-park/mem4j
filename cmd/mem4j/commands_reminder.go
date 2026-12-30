@@ -11,7 +11,7 @@ import (
 
 func parseReminderCommand(args []string, stdin io.Reader) (parsedCommand, error) {
 	if len(args) == 0 {
-		return parsedCommand{}, errors.New("usage: mem4j reminder <recall|create|edit|link|unlink|delete> [flags]")
+		return parsedCommand{}, errors.New("usage: mem4j reminder <recall|get|create|edit|link|unlink|delete> [flags]")
 	}
 	if cmd, ok, err := handleResourceHelp("reminder", args, stdin); ok {
 		return cmd, err
@@ -19,6 +19,8 @@ func parseReminderCommand(args []string, stdin io.Reader) (parsedCommand, error)
 	switch args[0] {
 	case "recall":
 		return parseReminderRecall(args[1:], stdin)
+	case "get":
+		return parseGet("reminder", args[1:])
 	case "create":
 		return parseReminderCreate(args[1:], stdin)
 	case "edit":

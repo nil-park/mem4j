@@ -13,6 +13,7 @@ import (
 
 func (m *memoryTools) registerInstructionTools(s *mcp.Server) {
 	addTool(s, readsMemory, "instruction_recall", "Get the merged instructions for the active scopes.", m.recallInstructions)
+	addTool(s, readsMemory, "instruction_get", "Get an instruction by key.", m.getInstruction)
 	addTool(s, addsMemory, "instruction_create", "Create an instruction that applies when all its scopes are active.", m.createInstruction)
 	addTool(s, overwritesMemory, "instruction_edit", "Replace the title or body of an instruction.", m.editInstruction)
 	addTool(s, addsMemory, "instruction_link", "Add a scope that an instruction requires.", m.linkToScope((*graph.Store).LinkInstruction, "linked %q to %q\n"))
@@ -22,6 +23,7 @@ func (m *memoryTools) registerInstructionTools(s *mcp.Server) {
 
 func (m *memoryTools) registerReminderTools(s *mcp.Server) {
 	addTool(s, readsMemory, "reminder_recall", "Search reminders of the active scopes by meaning.", m.recallReminders)
+	addTool(s, readsMemory, "reminder_get", "Get a reminder by key.", m.getReminder)
 	addTool(s, addsMemory, "reminder_create", "Create a reminder that is shown when a prompt matches its description.", m.createReminder)
 	addTool(s, overwritesMemory, "reminder_edit", "Replace the title, description, or body of a reminder.", m.editReminder)
 	addTool(s, addsMemory, "reminder_link", "Add a scope that a reminder requires.", m.linkToScope((*graph.Store).LinkReminder, "linked %q to %q\n"))
@@ -50,6 +52,18 @@ func (m *memoryTools) recallInstructions(ctx context.Context, in remote.Instruct
 		return toolOutput{}, err
 	}
 	return notice(func(w io.Writer) { memtext.WriteEmptyMergeNotice(w, missing) }), nil
+}
+
+func (m *memoryTools) getInstruction(ctx context.Context, in remote.GetInput) (toolOutput, error) {
+	return getByKey(ctx, m.store, in, (*graph.Store).GetInstruction, func(w io.Writer, i graph.Instruction) {
+		memtext.WriteMerged(w, []graph.Instruction{i})
+	}, func(i graph.Instruction) string { return i.Body })
+}
+
+func (m *memoryTools) getReminder(ctx context.Context, in remote.GetInput) (toolOutput, error) {
+	return getByKey(ctx, m.store, in, (*graph.Store).GetReminder, func(w io.Writer, r graph.Reminder) {
+		memtext.WriteReminders(w, []graph.Reminder{r}, memtext.Extras{Description: true})
+	}, func(r graph.Reminder) string { return r.Body })
 }
 
 func (m *memoryTools) createInstruction(ctx context.Context, in remote.InstructionCreateInput) (toolOutput, error) {
@@ -93,7 +107,9 @@ func (m *memoryTools) recallReminders(ctx context.Context, in remote.ReminderRec
 		return toolOutput{}, err
 	}
 	if len(reminders) > 0 {
-		return written(func(w io.Writer) { memtext.WriteReminders(w, reminders) }), nil
+		return written(func(w io.Writer) {
+			memtext.WriteReminders(w, reminders, memtext.Extras{Description: true, Score: true})
+		}), nil
 	}
 	missing, err := m.store.MissingScopes(ctx, scopes)
 	if err != nil {

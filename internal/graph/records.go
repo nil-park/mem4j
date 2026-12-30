@@ -17,20 +17,22 @@ type Reminder struct {
 }
 
 type Statement struct {
-	Key      string   `json:"key"`
-	Title    string   `json:"title"`
-	Body     string   `json:"body"`
-	Entities []string `json:"entities,omitempty"`
-	Score    float64  `json:"score,omitempty"`
+	Key         string   `json:"key"`
+	Title       string   `json:"title"`
+	Description string   `json:"description,omitempty"`
+	Body        string   `json:"body"`
+	Entities    []string `json:"entities,omitempty"`
+	Score       float64  `json:"score,omitempty"`
 }
 
 type Event struct {
-	Key        string   `json:"key"`
-	Title      string   `json:"title"`
-	OccurredAt string   `json:"occurredAt"`
-	Body       string   `json:"body"`
-	Entities   []string `json:"entities,omitempty"`
-	Score      float64  `json:"score,omitempty"`
+	Key         string   `json:"key"`
+	Title       string   `json:"title"`
+	Description string   `json:"description,omitempty"`
+	OccurredAt  string   `json:"occurredAt"`
+	Body        string   `json:"body"`
+	Entities    []string `json:"entities,omitempty"`
+	Score       float64  `json:"score,omitempty"`
 }
 
 func CollectStatements(records []*neo4j.Record, withScore bool) ([]Statement, error) {
@@ -39,9 +41,10 @@ func CollectStatements(records []*neo4j.Record, withScore bool) ([]Statement, er
 		m := rec.AsMap()
 		key, ok := m["key"].(string)
 		title, okTitle := m["title"].(string)
+		desc, okDesc := m["description"].(string)
 		body, okBody := m["body"].(string)
 		entities, err := Strings(m["entities"])
-		if !ok || !okTitle || !okBody || err != nil {
+		if !ok || !okTitle || !okDesc || !okBody || err != nil {
 			return nil, fmt.Errorf("statement record has unexpected field types")
 		}
 		slices.Sort(entities)
@@ -52,7 +55,7 @@ func CollectStatements(records []*neo4j.Record, withScore bool) ([]Statement, er
 				return nil, fmt.Errorf("statement score has unexpected type %T", m["score"])
 			}
 		}
-		out = append(out, Statement{Key: key, Title: title, Body: body, Entities: entities, Score: score})
+		out = append(out, Statement{Key: key, Title: title, Description: desc, Body: body, Entities: entities, Score: score})
 	}
 	return out, nil
 }
@@ -63,10 +66,11 @@ func CollectEvents(records []*neo4j.Record, withScore bool) ([]Event, error) {
 		m := rec.AsMap()
 		key, ok := m["key"].(string)
 		title, okTitle := m["title"].(string)
+		desc, okDesc := m["description"].(string)
 		occ, okOcc := m["occurredAt"].(string)
 		body, okBody := m["body"].(string)
 		entities, err := Strings(m["entities"])
-		if !ok || !okTitle || !okOcc || !okBody || err != nil {
+		if !ok || !okTitle || !okDesc || !okOcc || !okBody || err != nil {
 			return nil, fmt.Errorf("event record has unexpected field types")
 		}
 		slices.Sort(entities)
@@ -77,12 +81,12 @@ func CollectEvents(records []*neo4j.Record, withScore bool) ([]Event, error) {
 				return nil, fmt.Errorf("event score has unexpected type %T", m["score"])
 			}
 		}
-		out = append(out, Event{Key: key, Title: title, OccurredAt: occ, Body: body, Entities: entities, Score: score})
+		out = append(out, Event{Key: key, Title: title, Description: desc, OccurredAt: occ, Body: body, Entities: entities, Score: score})
 	}
 	return out, nil
 }
 
-func toReminder(m map[string]any) (Reminder, error) {
+func toReminder(m map[string]any, withScore bool) (Reminder, error) {
 	key, ok := m["key"].(string)
 	if !ok {
 		return Reminder{}, fmt.Errorf("reminder key has unexpected type %T", m["key"])
@@ -99,9 +103,12 @@ func toReminder(m map[string]any) (Reminder, error) {
 	if !ok {
 		return Reminder{}, fmt.Errorf("reminder body has unexpected type %T", m["body"])
 	}
-	score, ok := m["score"].(float64)
-	if !ok {
-		return Reminder{}, fmt.Errorf("reminder score has unexpected type %T", m["score"])
+	var score float64
+	if withScore {
+		score, ok = m["score"].(float64)
+		if !ok {
+			return Reminder{}, fmt.Errorf("reminder score has unexpected type %T", m["score"])
+		}
 	}
 	rawScopes, ok := m["scopes"].([]any)
 	if !ok {

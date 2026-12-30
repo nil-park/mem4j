@@ -31,7 +31,7 @@ func TestWriteRemindersAndEmptyNotice(t *testing.T) {
 		Body:   "Write commit messages in English.",
 		Scopes: []string{"git", "user"},
 		Score:  0.875,
-	}})
+	}}, Extras{Score: true})
 	got := buf.String()
 	if !strings.Contains(got, `key="abc2345678"`) || !strings.Contains(got, `score="0.875"`) || !strings.Contains(got, "Write commit messages in English.") {
 		t.Errorf("writeReminders output = %q", got)
@@ -59,8 +59,8 @@ func TestWriteEmptyMergeNotice(t *testing.T) {
 func TestWriteBackDataFormats(t *testing.T) {
 	var buf bytes.Buffer
 	WriteEntities(&buf, []graph.Entity{{Name: "mem4j", Description: "CLI", IsScope: false, Score: 0.912}}, true)
-	WriteStatements(&buf, []graph.Statement{{Key: "k1", Title: "T1", Body: "B1", Entities: []string{"mem4j"}}}, false)
-	WriteEvents(&buf, []graph.Event{{Key: "e1", Title: "ET1", OccurredAt: "2026-11-23", Body: "EB1", Entities: []string{"mem4j"}}}, false)
+	WriteStatements(&buf, []graph.Statement{{Key: "k1", Title: "T1", Body: "B1", Entities: []string{"mem4j"}}}, Extras{})
+	WriteEvents(&buf, []graph.Event{{Key: "e1", Title: "ET1", OccurredAt: "2026-11-23", Body: "EB1", Entities: []string{"mem4j"}}}, Extras{})
 	WriteNeighbors(&buf, graph.NeighborView{
 		Root:  "mem4j",
 		Edges: []graph.HubEdge{{From: "mem4j", Type: "USES", To: "Neo4j AuraDB"}},
@@ -69,6 +69,25 @@ func TestWriteBackDataFormats(t *testing.T) {
 	for _, want := range []string{`name="mem4j"`, `score="0.912"`, `title="T1"`, `occurredAt="2026-11-23"`, `type="USES"`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("output missing %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestExtrasSelectAttributes(t *testing.T) {
+	stmts := []graph.Statement{{Key: "k", Title: "t", Description: "a \"b\"", Body: "x", Entities: []string{"e"}, Score: 0.5}}
+	cases := map[string]struct {
+		extras Extras
+		want   string
+	}{
+		"neither":     {Extras{}, `<statement key="k" title="t" entities="e">`},
+		"description": {Extras{Description: true}, `<statement key="k" title="t" entities="e" description="a \"b\"">`},
+		"both":        {Extras{Description: true, Score: true}, `<statement key="k" title="t" entities="e" description="a \"b\"" score="0.500">`},
+	}
+	for name, tc := range cases {
+		var buf bytes.Buffer
+		WriteStatements(&buf, stmts, tc.extras)
+		if want := tc.want + "\nx\n</statement>\n\n"; buf.String() != want {
+			t.Errorf("%s: got %q, want %q", name, buf.String(), want)
 		}
 	}
 }

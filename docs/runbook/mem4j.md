@@ -73,6 +73,18 @@ mem4j event list -entity "Recallar 안드로이드 앱"
 mem4j event recall -query "앱 이름 변경"
 ```
 
+### 기억 하나를 조회하고 본문 고치기
+
+- `Statement`, `Event`, `Reminder`, `Instruction`은 `get`으로 하나씩 조회한다.
+- `get -file`은 본문만 파일에 그대로 저장한다.
+  - 파일을 고친 뒤 `edit -file`로 넘기면 본문 전체를 그 내용으로 바꾼다.
+
+```bash
+mem4j statement get -key abc2345678
+mem4j statement get -key abc2345678 -file body.md
+mem4j statement edit -key abc2345678 -file body.md
+```
+
 ## Sign in with ChatGPT (`mem4j siwc`)
 
 - 토큰은 서버가 Secret Manager에 저장하며 PC에는 남기지 않는다.

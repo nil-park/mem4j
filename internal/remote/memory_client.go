@@ -55,7 +55,7 @@ func (c *Client) CallMemoryTool(ctx context.Context, tool string, input any) (Me
 
 func readsMemory(tool string) bool {
 	switch tool[strings.LastIndex(tool, "_")+1:] {
-	case "list", "recall", "neighbors", "query":
+	case "list", "get", "recall", "neighbors", "query":
 		return true
 	}
 	return false
