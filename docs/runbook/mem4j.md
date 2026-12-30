@@ -154,11 +154,15 @@ gcloud run jobs update mem4j-orchestrate --region=<리전> --image="<이미지 �
 ```bash
 gcloud run jobs execute mem4j-orchestrate --region=<리전> --args=baseline --wait
 gcloud run jobs execute mem4j-orchestrate --region=<리전> --wait
-gcloud scheduler jobs resume mem4j-orchestrate --location=<리전>
 ```
+
+- 수동 실행 결과를 확인한 뒤, Terraform에서 예약 작업의 `paused`를 `false`로 바꾸고 `apply`한다.
 
 ### 자동 정제 중지
 
+- Terraform에서 예약 작업의 `paused`를 `true`로 바꾸고 `apply`한다.
+  - 급하면 아래 명령으로 먼저 멈추고 Terraform을 고친다.
+  - Terraform을 고치지 않으면 다음 `apply`에서 자동 정제가 다시 켜진다.
 - 새 실행을 멈춘 뒤, 실행 중인 `mem4j-orchestrate`와 `mem4j-distill`을 차례로 취소한다.
 
 ```bash
