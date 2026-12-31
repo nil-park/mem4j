@@ -86,7 +86,7 @@ func TestRejectsRequestsWithoutTheAPIKey(t *testing.T) {
 	for _, apiKey := range []string{testKey, ""} {
 		s.apiKey = apiKey
 		for _, authorization := range []string{"", "Bearer", "Bearer ", "Bearer wrong", "Bearer test", "Basic test-key", "test-key"} {
-			for _, path := range []string{remote.PromptRecallPath, remote.LoginFinishPath, remote.AccessTokenPath, "/unknown"} {
+			for _, path := range []string{remote.PromptRecallPath, remote.SessionContextPath, remote.LoginFinishPath, remote.AccessTokenPath, "/unknown"} {
 				req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"Prompt":"p","Limit":5}`))
 				req.Header.Set("Authorization", authorization)
 				rec := httptest.NewRecorder()
@@ -102,6 +102,14 @@ func TestRejectsRequestsWithoutTheAPIKey(t *testing.T) {
 	}
 	if _, err := connect(t, newTestServer(t, &fakeSecretManager{}, &embeds), "wrong").SIWCStatus(t.Context()); !errors.Is(err, remote.ErrSetup) {
 		t.Errorf("wrong key: err = %v, want ErrSetup", err)
+	}
+}
+
+func TestSessionContextRequiresScopes(t *testing.T) {
+	embeds := 0
+	_, err := connect(t, newTestServer(t, &fakeSecretManager{}, &embeds), testKey).SessionContext(t.Context(), nil)
+	if err == nil || !strings.Contains(err.Error(), "at least one scope is required") {
+		t.Errorf("err = %v", err)
 	}
 }
 

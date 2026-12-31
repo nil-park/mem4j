@@ -76,7 +76,7 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
   - 이벤트, 턴 번호, 필터 통과 여부, 활성 스코프, 매칭 키 목록, 최고 유사도 점수, 소요 시간, 오류를 남겨 `threshold` 조정 근거로 사용한다.
     - 프롬프트 길이 필터 기준은 [실행 구조 문서](../architecture/runtime.md#훅-연동과-로컬-설정)를 참고한다.
 - 타임아웃과 장애 허용
-  - `mem4j hook`은 그래프 저장소 연결, 임베딩, 읽기 조회에 10초 타임아웃을 적용한다.
+  - `mem4j hook`은 상시 지침과 스코프 목록을 서버에 요청할 때 10초 타임아웃을 적용한다.
     - Claude Code, `agy`, Codex의 프롬프트 훅은 `agy`의 세션 복원과 서버 회상을 합쳐 25초 상한을 적용한다.
       - 30초 훅 타임아웃 전에 알림과 회상 결과를 출력한다.
       - 훅은 남은 시간을 요청에 담고, 서버는 그보다 2초 일찍 응답한다.
@@ -291,7 +291,8 @@ MEM4J_SERVER_URL="<서버 주소>" go run ./cmd/mem4j-distill \
 - `mem4j` 기억 명령은 플래그, `-file`, 세션 상태 파일만 PC에서 처리하고, 입력값은 서버가 검사한다.
   - 요청이 실패해도 다시 보내지 않는다. 생성 요청이 두 번 처리되면 같은 기억이 두 개 생길 수 있다.
 - 다음 명령으로 실제 환경에서 확인한다. 임시 노드를 만들었다가 지운다.
-  - `TestLiveMemoryTools`는 모든 도구를 테스트 안에서 실행한 서버로 확인한다.
+  - `TestLiveMemoryTools`는 모든 도구와 세션 시작 조회를 테스트 안에서 실행한 서버로 확인한다.
+    - 이 서버는 `~/.config/mem4j/.secrets/neo4j.txt`의 자격 증명으로 Neo4j에 접속한다.
   - `TestLiveMemoryCommands`는 `config.json`에 적힌 서버로 `mem4j` 명령을 실행한다.
 
 ```bash

@@ -27,8 +27,7 @@ make install
 
 설치 뒤에는 `mem4j --help`로 명령과 플래그를 확인한다.
 
-- 프롬프트 회상과 기억 명령은 Cloud Run에서 실행하는 `mem4j` 서버가 처리한다. 서버 주소와 API Key 설정은 [runbook](docs/runbook/mem4j.md#cli-기본-설정과-도움말)을 따른다.
-- 세션을 시작할 때와 `agy`가 컨텍스트를 압축한 뒤에 상시 지침을 조회하는 훅은 Neo4j에 직접 접속하며, 자격 증명을 `~/.config/mem4j/.secrets/neo4j.txt`에서 읽는다.
+- 상시 지침 조회, 프롬프트 회상, 기억 명령은 Cloud Run에서 실행하는 `mem4j` 서버가 처리한다. 서버 주소와 API Key 설정은 [runbook](docs/runbook/mem4j.md#cli-기본-설정과-도움말)을 따른다.
 - 훅 기본 설정과 디렉터리별 매핑은 `~/.config/mem4j/config.json`에서 읽는다.
 
 ### 훅 연동

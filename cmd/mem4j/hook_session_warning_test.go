@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,16 +84,17 @@ func TestSessionStartWarningTimingAndChannels(t *testing.T) {
 	if err := os.WriteFile(cfgPath, []byte(`{"default":{"scopes":["user-a"]},"C:/Git/known":{},"C:/Git/off":{"autoMemory":false}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	noCred := filepath.Join(dir, "no-neo4j.txt")
 	logPath := filepath.Join(dir, "hook.log")
 	stateDir := filepath.Join(dir, "state")
 
 	runStart := func(action, stdin string) (string, string) {
 		t.Helper()
 		var stdout, stderr bytes.Buffer
-		runSessionStartHookWithDeps(action, hookOptions{configPath: cfgPath, stateDir: stateDir, credPath: noCred, logPath: logPath},
+		runSessionStartHookWithDeps(action, hookOptions{configPath: cfgPath, stateDir: stateDir, logPath: logPath},
 			strings.NewReader(stdin), &stdout, &stderr, sessionStartDeps{
-				openStore: openStore,
+				fetchSession: func(context.Context, string, []string) (remote.SessionContext, error) {
+					return remote.SessionContext{}, errors.New("server unavailable")
+				},
 				checkSignIn: func(context.Context, string) (remote.SignInCheck, error) {
 					return remote.SignInCheck{State: recall.SignedIn}, nil
 				},
@@ -100,7 +102,7 @@ func TestSessionStartWarningTimingAndChannels(t *testing.T) {
 		return stdout.String(), stderr.String()
 	}
 
-	t.Run("claude startup warns even when DB fails and uses CLAUDE_PROJECT_DIR", func(t *testing.T) {
+	t.Run("claude startup warns even when the server fails and uses CLAUDE_PROJECT_DIR", func(t *testing.T) {
 		t.Setenv("CLAUDE_PROJECT_DIR", "C:/Git/new-repo")
 		out, _ := runStart("claude-session-start", `{"session_id":"c-warn","cwd":"C:/Git/known","source":"startup"}`)
 		var parsed hookContextOutput

@@ -17,21 +17,23 @@ import (
 	"time"
 
 	"github.com/nil-park/mem4j/internal/conversation"
+	"github.com/nil-park/mem4j/internal/graph"
 	"github.com/nil-park/mem4j/internal/recall"
 	"github.com/nil-park/mem4j/internal/siwc"
 )
 
 const (
-	PromptRecallPath = "/v1/prompt-recall"
-	SignInCheckPath  = "/v1/siwc/check"
-	SIWCStatusPath   = "/v1/siwc/status"
-	SIWCPingPath     = "/v1/siwc/ping"
-	SIWCLogoutPath   = "/v1/siwc/logout"
-	AccessTokenPath  = "/v1/siwc/access-token"
-	LoginBeginPath   = "/v1/siwc/login/begin"
-	LoginClientPath  = "/v1/siwc/login/client"
-	LoginFinishPath  = "/v1/siwc/login/finish"
-	ConversationPath = "/v1/conversation"
+	PromptRecallPath   = "/v1/prompt-recall"
+	SessionContextPath = "/v1/session-context"
+	SignInCheckPath    = "/v1/siwc/check"
+	SIWCStatusPath     = "/v1/siwc/status"
+	SIWCPingPath       = "/v1/siwc/ping"
+	SIWCLogoutPath     = "/v1/siwc/logout"
+	AccessTokenPath    = "/v1/siwc/access-token"
+	LoginBeginPath     = "/v1/siwc/login/begin"
+	LoginClientPath    = "/v1/siwc/login/client"
+	LoginFinishPath    = "/v1/siwc/login/finish"
+	ConversationPath   = "/v1/conversation"
 
 	MaxRequestBytes = 4 << 20
 	// MaxConversationBytes allows about 16 MB of compressed text in base64.
@@ -52,6 +54,17 @@ type RecallRequest struct {
 	recall.Input
 	// TimeoutMs is the time the caller can still wait.
 	TimeoutMs int64
+}
+
+type SessionContextRequest struct {
+	Scopes []string
+}
+
+type SessionContext struct {
+	// Instructions are the merged ones that apply to the requested scopes.
+	Instructions []graph.Instruction
+	AllScopes    []graph.Scope
+	Entities     []graph.Entity
 }
 
 // SaveConversationRequest carries a whole session, which replaces the saved one.
@@ -156,6 +169,12 @@ func (c *Client) PromptRecall(ctx context.Context, in recall.Input) (recall.Outp
 	}
 	var out recall.Output
 	err := c.post(ctx, PromptRecallPath, req, &out)
+	return out, err
+}
+
+func (c *Client) SessionContext(ctx context.Context, scopes []string) (SessionContext, error) {
+	var out SessionContext
+	err := c.post(ctx, SessionContextPath, SessionContextRequest{Scopes: scopes}, &out)
 	return out, err
 }
 

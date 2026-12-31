@@ -237,12 +237,11 @@ func TestHookProjectDirSelection(t *testing.T) {
 	}
 	logPath := filepath.Join(dir, "hook.log")
 	stateDir := filepath.Join(dir, "state")
-	noCred := filepath.Join(dir, "no-neo4j.txt")
 
 	runHook := func(action, sessionID, stdin string) hookLogEntry {
 		t.Helper()
 		var stdout, stderr bytes.Buffer
-		if err := run([]string{"hook", action, "-config", cfgPath, "-state-dir", stateDir, "-credentials", noCred, "-log", logPath}, strings.NewReader(stdin), &stdout, &stderr); err != nil {
+		if err := run([]string{"hook", action, "-config", cfgPath, "-state-dir", stateDir, "-log", logPath}, strings.NewReader(stdin), &stdout, &stderr); err != nil {
 			t.Fatalf("%s: %v", action, err)
 		}
 		return readLastJSONLog(t, filepath.Join(dir, "logs", sessionID+".jsonl"))

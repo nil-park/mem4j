@@ -132,7 +132,7 @@ func TestPromptHookLogsInvalidConfigError(t *testing.T) {
 	logPath := filepath.Join(dir, "hook.log")
 	var stdout, stderr bytes.Buffer
 	err := run(
-		[]string{"hook", "claude-user-prompt", "-config", badCfg, "-credentials", filepath.Join(dir, "missing.txt"), "-state-dir", filepath.Join(dir, "state"), "-log", logPath},
+		[]string{"hook", "claude-user-prompt", "-config", badCfg, "-state-dir", filepath.Join(dir, "state"), "-log", logPath},
 		strings.NewReader(`{"session_id":"s1","prompt":"변경 사항 커밋해줘"}`),
 		&stdout, &stderr,
 	)

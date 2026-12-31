@@ -95,7 +95,7 @@ func (c *siwcSessionCheck) emit(statePath string, entry *hookLogEntry, stderr io
 }
 
 func formatServerSetupWarning(err error) string {
-	return fmt.Sprintf("mem4j 서버를 사용할 수 없어 프롬프트에 맞는 기억을 찾지 못합니다. config.json의 default.serverUrl과 API Key 파일을 확인하세요. (%v)", err)
+	return fmt.Sprintf("mem4j 서버를 사용할 수 없어 상시 지침과 프롬프트에 맞는 기억을 불러오지 못합니다. config.json의 default.serverUrl과 API Key 파일을 확인하세요. (%v)", err)
 }
 
 func formatSIWCWarning(state recall.SignInState) string {

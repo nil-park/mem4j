@@ -256,7 +256,7 @@ func TestClaudePromptLockFallbackAppliesExcludedScopes(t *testing.T) {
 	}
 }
 
-func TestSessionStartMergesAndExcludesScopesBeforeStoreConnect(t *testing.T) {
+func TestSessionStartMergesAndExcludesScopesBeforeFetching(t *testing.T) {
 	t.Setenv("CLAUDE_PROJECT_DIR", "")
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
@@ -270,7 +270,7 @@ func TestSessionStartMergesAndExcludesScopesBeforeStoreConnect(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	in := `{"session_id":"s-merge","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"cwd":"C:/Git/legal","source":"startup"}`
-	if err := run([]string{"hook", "claude-session-start", "-config", cfgPath, "-credentials", filepath.Join(dir, "no-neo4j.txt"), "-log", filepath.Join(dir, "hook.log")}, strings.NewReader(in), &stdout, &stderr); err != nil {
+	if err := run([]string{"hook", "claude-session-start", "-config", cfgPath, "-log", filepath.Join(dir, "hook.log")}, strings.NewReader(in), &stdout, &stderr); err != nil {
 		t.Fatalf("claude-session-start: %v", err)
 	}
 	st, err := loadSessionState(statePath)

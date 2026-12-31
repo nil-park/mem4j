@@ -2,8 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -314,7 +312,7 @@ func TestSessionStartPersistsDefaultEntities(t *testing.T) {
 	}
 	stdout.Reset()
 	stderr.Reset()
-	if err := run([]string{"hook", "codex-session-start", "-config", cfgPath2, "-state-dir", stateDir, "-credentials", filepath.Join(dir, "no-neo4j.txt"), "-log", filepath.Join(dir, "hook.log")}, strings.NewReader(`{"session_id":"x-ent2","cwd":"C:/Git/domain-a","source":"startup"}`), &stdout, &stderr); err != nil {
+	if err := run([]string{"hook", "codex-session-start", "-config", cfgPath2, "-state-dir", stateDir, "-log", filepath.Join(dir, "hook.log")}, strings.NewReader(`{"session_id":"x-ent2","cwd":"C:/Git/domain-a","source":"startup"}`), &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
 	xEntry := readLastJSONLog(t, filepath.Join(dir, "logs", "x-ent2.jsonl"))
@@ -323,23 +321,7 @@ func TestSessionStartPersistsDefaultEntities(t *testing.T) {
 	}
 }
 
-func TestResolveSessionEntitiesCacheFailureAndPersistError(t *testing.T) {
-	boom := errors.New("neo4j timeout")
-	failList := func(context.Context) ([]graph.Entity, error) { return nil, boom }
-
-	// Cache-only lookup failure returns cacheErr instead of fatalErr.
-	entCtx, names, fatalErr, cacheErr := resolveSessionEntities(context.Background(), sessionEntityState{Enabled: false}, failList)
-	if fatalErr != nil || !errors.Is(cacheErr, boom) || names != nil || entCtx.Enabled {
-		t.Fatalf("cache-only failure = (ctx=%+v, names=%v, fatal=%v, cache=%v)", entCtx, names, fatalErr, cacheErr)
-	}
-
-	// Enabled entity filter failure remains fatal.
-	_, _, fatalErr2, cacheErr2 := resolveSessionEntities(context.Background(), sessionEntityState{Enabled: true, Defaults: []string{"repo-a"}}, failList)
-	if !errors.Is(fatalErr2, boom) || cacheErr2 != nil {
-		t.Fatalf("enabled filter failure = (fatal=%v, cache=%v)", fatalErr2, cacheErr2)
-	}
-
-	// Persisting knownEntities logs errors instead of discarding them.
+func TestPersistKnownEntitiesLogsSaveError(t *testing.T) {
 	dir := t.TempDir()
 	badStatePath := filepath.Join(dir, "state-as-dir")
 	if err := os.Mkdir(badStatePath, 0o700); err != nil {

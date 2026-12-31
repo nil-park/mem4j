@@ -3,25 +3,35 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"time"
 
-	"github.com/nil-park/mem4j/internal/graph"
 	"github.com/nil-park/mem4j/internal/recall"
 	"github.com/nil-park/mem4j/internal/remote"
 )
 
+type sessionContextFunc func(ctx context.Context, serverURL string, scopes []string) (remote.SessionContext, error)
+
 type sessionStartDeps struct {
-	openStore   func(ctx context.Context, credPath string) (*graph.Store, func(), error)
-	checkSignIn func(ctx context.Context, serverURL string) (remote.SignInCheck, error)
+	fetchSession sessionContextFunc
+	checkSignIn  func(ctx context.Context, serverURL string) (remote.SignInCheck, error)
 }
 
 func defaultSessionStartDeps() sessionStartDeps {
 	return sessionStartDeps{
-		openStore:   openStore,
-		checkSignIn: checkSignInOnServer,
+		fetchSession: fetchSessionFromServer,
+		checkSignIn:  checkSignInOnServer,
 	}
+}
+
+func fetchSessionFromServer(ctx context.Context, serverURL string, scopes []string) (remote.SessionContext, error) {
+	server, err := openServer(serverURL)
+	if err != nil {
+		return remote.SessionContext{}, err
+	}
+	return server.SessionContext(ctx, scopes)
 }
 
 type sessionStartJSONInput struct {
@@ -48,14 +58,13 @@ type sessionStartInput struct {
 
 func parseSessionStartHook(action string, args []string, stdin io.Reader) (parsedCommand, error) {
 	fs := newFlagSet("hook " + action)
-	cred := fs.String("credentials", "", "Aura credential file (KEY=VALUE; default ~/.config/mem4j/.secrets/neo4j.txt)")
 	cfgPath := fs.String("config", "", "hook config file (default ~/.config/mem4j/config.json)")
 	logPath := fs.String("log", "", "hook JSONL log file (default ~/.config/mem4j/hook.log)")
 	stateDir := fs.String("state-dir", "", "override directory for session state files")
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	opts := hookOptions{configPath: *cfgPath, credPath: *cred, logPath: *logPath, stateDir: *stateDir}
+	opts := hookOptions{configPath: *cfgPath, logPath: *logPath, stateDir: *stateDir}
 	return parsedCommand{
 		exec: func(stdout, stderr io.Writer) error {
 			runSessionStartHook(action, opts, stdin, stdout, stderr)
@@ -171,64 +180,35 @@ func runSessionStartHookWithDeps(action string, opts hookOptions, stdin io.Reade
 
 	ctx, cancel := context.WithTimeout(context.Background(), hookTimeout)
 	defer cancel()
-	s, closeStore, err := deps.openStore(ctx, opts.credPath)
+	sessionContext, err := deps.fetchSession(ctx, cfg.ServerURL, activeScopes)
 	if err != nil {
 		_ = siwcCheck.emit(statePath, &entry, stderr, func(authWarn string) error {
+			if authWarn == "" && errors.Is(err, remote.ErrSetup) {
+				authWarn = formatServerSetupWarning(err)
+			}
 			return emitSessionStartFailure(isAgy, &entry, stdout, stderr, err, joinWarnings(warning, authWarn))
 		})
 		return
 	}
-	defer closeStore()
 
 	maxRunes := 0
 	if action == "claude-session-start" {
 		maxRunes = claudeSessionSoftLimit
 	}
-	text, missingEntities, entityNames, cacheErr, err := fetchSessionContext(ctx, s, activeScopes, excludedScopes, entityState, statePath, maxRunes)
-	if err != nil {
-		_ = siwcCheck.emit(statePath, &entry, stderr, func(authWarn string) error {
-			return emitSessionStartFailure(isAgy, &entry, stdout, stderr, err, joinWarnings(warning, authWarn))
-		})
-		return
-	}
-	if cacheErr != nil {
-		appendEntryError(&entry, fmt.Errorf("cache known entities: %w", cacheErr))
-		fmt.Fprintln(stderr, "mem4j hook:", cacheErr)
-	}
-	if entityNames != nil {
-		persistKnownEntities(statePath, entityNames, &entry, stderr)
-	}
-	recordMissingEntities(&entry, stderr, missingEntities)
+	injection := buildSessionInjection(sessionContext, activeScopes, excludedScopes, entityState, statePath, maxRunes)
+	persistKnownEntities(statePath, injection.entityNames, &entry, stderr)
+	recordMissingEntities(&entry, stderr, injection.missingEntities)
 	if err := siwcCheck.emit(statePath, &entry, stderr, func(authWarn string) error {
 		combinedWarn := joinWarnings(warning, authWarn)
 		if isAgy {
-			return writeAgySessionOutput(stdout, prependAgyUserNotice(combinedWarn, text))
+			return writeAgySessionOutput(stdout, prependAgyUserNotice(combinedWarn, injection.text))
 		}
-		return writeHookSessionOutput(stdout, text, combinedWarn)
+		return writeHookSessionOutput(stdout, injection.text, combinedWarn)
 	}); err != nil {
 		entry.Status = "error"
 		entry.Error = err.Error()
 		fmt.Fprintln(stderr, "mem4j hook:", err)
 	}
-}
-
-func resolveSessionEntities(ctx context.Context, entityState sessionEntityState, listFn func(context.Context) ([]graph.Entity, error)) (sessionEntityContext, []string, error, error) {
-	allEntities, err := listFn(ctx)
-	if err != nil {
-		if entityState.Enabled {
-			return sessionEntityContext{}, nil, err, nil
-		}
-		return sessionEntityContext{}, nil, nil, err
-	}
-	fullCtx := recall.ResolveEntities(entityState, allEntities)
-	names := fullCtx.AllNames
-	if names == nil {
-		names = []string{}
-	}
-	if entityState.Enabled {
-		return fullCtx, names, nil, nil
-	}
-	return sessionEntityContext{}, names, nil, nil
 }
 
 func persistKnownEntities(statePath string, entityNames []string, entry *hookLogEntry, stderr io.Writer) {
@@ -240,22 +220,20 @@ func persistKnownEntities(statePath string, entityNames []string, entry *hookLog
 	}
 }
 
-func fetchSessionContext(ctx context.Context, s *graph.Store, activeScopes, excludedScopes []string, entityState sessionEntityState, statePath string, maxRunes int) (string, []string, []string, error, error) {
-	candidates, err := s.InstructionCandidates(ctx, activeScopes)
-	if err != nil {
-		return "", nil, nil, nil, err
+type sessionInjection struct {
+	text            string
+	entityNames     []string
+	missingEntities []string
+}
+
+func buildSessionInjection(sc remote.SessionContext, activeScopes, excludedScopes []string, entityState sessionEntityState, statePath string, maxRunes int) sessionInjection {
+	entityCtx := recall.ResolveEntities(entityState, sc.Entities)
+	allScopes := filterExcludedScopes(sc.AllScopes, excludedScopes)
+	return sessionInjection{
+		text:            formatSessionContext(activeScopes, statePath, sc.Instructions, allScopes, entityCtx, maxRunes),
+		entityNames:     entityCtx.AllNames,
+		missingEntities: entityCtx.Missing,
 	}
-	allScopes, err := s.ListScopes(ctx)
-	if err != nil {
-		return "", nil, nil, nil, err
-	}
-	allScopes = filterExcludedScopes(allScopes, excludedScopes)
-	entityCtx, entityNames, fatalErr, cacheErr := resolveSessionEntities(ctx, entityState, s.ListEntities)
-	if fatalErr != nil {
-		return "", nil, nil, nil, fatalErr
-	}
-	merged := graph.Merge(candidates, activeScopes)
-	return formatSessionContext(activeScopes, statePath, merged, allScopes, entityCtx, maxRunes), entityCtx.Missing, entityNames, cacheErr, nil
 }
 
 func decodeSessionStartInput(action string, stdin io.Reader) (sessionStartInput, error) {

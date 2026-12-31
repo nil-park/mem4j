@@ -14,7 +14,16 @@ import (
 	"github.com/nil-park/mem4j/internal/graph"
 	"github.com/nil-park/mem4j/internal/query"
 	"github.com/nil-park/mem4j/internal/recall"
+	"github.com/nil-park/mem4j/internal/remote"
 )
+
+func sessionContextWith(instruction string, entities ...string) remote.SessionContext {
+	sc := remote.SessionContext{Instructions: []graph.Instruction{{Key: "i1", Title: "t", Body: instruction, Scopes: []string{"scope-a"}}}}
+	for _, name := range entities {
+		sc.Entities = append(sc.Entities, graph.Entity{Name: name})
+	}
+	return sc
+}
 
 func TestScanAgyTranscriptTurns(t *testing.T) {
 	longUser := strings.Repeat("u", maxTurnUserRunes) + "extra"
@@ -102,9 +111,9 @@ func TestAgyPromptHookRecallDedupCheckpointAndNoRetry(t *testing.T) {
 	var gotInput recall.Input
 	recallCalls := 0
 	deps := agyPromptDeps{
-		fetchSession: func(context.Context, string, []string, []string, sessionEntityState, string) (string, []string, []string, error, error) {
+		fetchSession: func(context.Context, string, []string) (remote.SessionContext, error) {
 			t.Fatal("unexpected session reload when checkpoint count unchanged")
-			return "", nil, nil, nil, nil
+			return remote.SessionContext{}, nil
 		},
 		recall: func(ctx context.Context, serverURL string, rin recall.Input) (recall.Output, error) {
 			recallCalls++
@@ -153,8 +162,11 @@ func TestAgyPromptHookRecallDedupCheckpointAndNoRetry(t *testing.T) {
 		agyUserInput(t, 4, "2026-12-24T00:02:00Z", "after compact"),
 	}, "\n")+"\n")
 	in.prompt = "after compact"
-	deps.fetchSession = func(context.Context, string, []string, []string, sessionEntityState, string) (string, []string, []string, error, error) {
-		return "session restored", nil, []string{"repo-a"}, nil, nil
+	deps.fetchSession = func(_ context.Context, serverURL string, scopes []string) (remote.SessionContext, error) {
+		if serverURL != "https://mem4j.example" || !slices.Equal(scopes, []string{"scope-a"}) {
+			t.Errorf("session request: server=%q scopes=%v", serverURL, scopes)
+		}
+		return sessionContextWith("session restored", "repo-a"), nil
 	}
 	stdout.Reset()
 	entry3 := hookLogEntry{Event: "agy-pre-invocation", Status: "ok"}
@@ -164,7 +176,7 @@ func TestAgyPromptHookRecallDedupCheckpointAndNoRetry(t *testing.T) {
 	}
 	var cpOut agyInjectOutput
 	if err := json.Unmarshal(stdout.Bytes(), &cpOut); err != nil || len(cpOut.InjectSteps) != 2 ||
-		cpOut.InjectSteps[0].SystemMessage.SystemMessage != "session restored" ||
+		!strings.Contains(cpOut.InjectSteps[0].SystemMessage.SystemMessage, "session restored") ||
 		!strings.Contains(cpOut.InjectSteps[1].SystemMessage.SystemMessage, "stmt body") {
 		t.Fatalf("checkpoint output = %s, err=%v", stdout.String(), err)
 	}
@@ -205,8 +217,8 @@ func TestAgyPromptHookPartialFailuresAndUnreadableTranscript(t *testing.T) {
 		statePath := filepath.Join(dir, "s1.json")
 		_ = saveSessionState(statePath, sessionState{Scopes: []string{"scope-a"}, LastCheckpointCount: 0})
 		deps := agyPromptDeps{
-			fetchSession: func(context.Context, string, []string, []string, sessionEntityState, string) (string, []string, []string, error, error) {
-				return "", nil, nil, nil, errors.New("session fetch failed")
+			fetchSession: func(context.Context, string, []string) (remote.SessionContext, error) {
+				return remote.SessionContext{}, errors.New("session fetch failed")
 			},
 			recall: func(context.Context, string, recall.Input) (recall.Output, error) {
 				return recall.Output{Reminders: []graph.Reminder{{Key: "r1", Body: "recall survives"}}}, nil
@@ -234,8 +246,8 @@ func TestAgyPromptHookPartialFailuresAndUnreadableTranscript(t *testing.T) {
 		statePath := filepath.Join(dir, "s2.json")
 		_ = saveSessionState(statePath, sessionState{Scopes: []string{"scope-a"}, LastCheckpointCount: 0})
 		deps := agyPromptDeps{
-			fetchSession: func(context.Context, string, []string, []string, sessionEntityState, string) (string, []string, []string, error, error) {
-				return "session survives", nil, []string{"repo-a"}, nil, nil
+			fetchSession: func(context.Context, string, []string) (remote.SessionContext, error) {
+				return sessionContextWith("session survives", "repo-a"), nil
 			},
 			recall: func(context.Context, string, recall.Input) (recall.Output, error) {
 				return recall.Output{}, errors.New("recall failed")
@@ -294,8 +306,8 @@ func TestAgyPromptHookSubagentSkipAndCheckpointReload(t *testing.T) {
 		rootSessionID: "root-1",
 	}
 	deps := agyPromptDeps{
-		fetchSession: func(context.Context, string, []string, []string, sessionEntityState, string) (string, []string, []string, error, error) {
-			return "subagent session restored", nil, nil, nil, nil
+		fetchSession: func(context.Context, string, []string) (remote.SessionContext, error) {
+			return sessionContextWith("subagent session restored"), nil
 		},
 		recall: func(context.Context, string, recall.Input) (recall.Output, error) {
 			t.Fatal("recall must not run for subagent")
@@ -354,9 +366,9 @@ func TestAgyPromptHookSameTurnCheckpointSkipsRecallAndRetriesReloadOnly(t *testi
 		})
 		reloadCalls := 0
 		deps := agyPromptDeps{
-			fetchSession: func(context.Context, string, []string, []string, sessionEntityState, string) (string, []string, []string, error, error) {
+			fetchSession: func(context.Context, string, []string) (remote.SessionContext, error) {
 				reloadCalls++
-				return "session restored", nil, []string{"repo-a"}, nil, nil
+				return sessionContextWith("session restored", "repo-a"), nil
 			},
 			recall: func(context.Context, string, recall.Input) (recall.Output, error) {
 				t.Fatal("recall must not run on same-turn checkpoint")
@@ -385,12 +397,12 @@ func TestAgyPromptHookSameTurnCheckpointSkipsRecallAndRetriesReloadOnly(t *testi
 		})
 		reloadCalls, recallCalls := 0, 0
 		deps := agyPromptDeps{
-			fetchSession: func(context.Context, string, []string, []string, sessionEntityState, string) (string, []string, []string, error, error) {
+			fetchSession: func(context.Context, string, []string) (remote.SessionContext, error) {
 				reloadCalls++
 				if reloadCalls < 3 {
-					return "", nil, nil, nil, errors.New("reload failed")
+					return remote.SessionContext{}, errors.New("reload failed")
 				}
-				return "session recovered", nil, nil, nil, nil
+				return sessionContextWith("session recovered"), nil
 			},
 			recall: func(context.Context, string, recall.Input) (recall.Output, error) {
 				recallCalls++

@@ -147,7 +147,7 @@ func TestCodexPromptHookRecallStateAndOutput(t *testing.T) {
 	}
 }
 
-func TestCodexPromptHookStoreFailureIsFailOpen(t *testing.T) {
+func TestCodexPromptHookServerFailureIsFailOpen(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
 	writeViewFixture(t, cfgPath, `{"default":{"scopes":["user-a"]}}`)
@@ -156,7 +156,7 @@ func TestCodexPromptHookStoreFailureIsFailOpen(t *testing.T) {
 	transcript := filepath.Join(dir, "rollout.jsonl")
 	writeViewFixture(t, transcript, codexTaskStarted(t, "2026-12-23T00:00:00Z", "user")+"\n")
 	stdin := `{"session_id":"session-a","prompt":"look up memory","transcript_path":` + mustJSON(t, transcript) + `}`
-	args := []string{"hook", "codex-user-prompt", "-config", cfgPath, "-state-dir", stateDir, "-log", logPath, "-credentials", filepath.Join(dir, "missing.txt")}
+	args := []string{"hook", "codex-user-prompt", "-config", cfgPath, "-state-dir", stateDir, "-log", logPath}
 	var stdout, stderr bytes.Buffer
 	if err := run(args, strings.NewReader(stdin), &stdout, &stderr); err != nil || stdout.Len() != 0 {
 		t.Fatalf("run err=%v stdout=%s", err, stdout.String())

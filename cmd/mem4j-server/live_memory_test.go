@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -51,7 +52,8 @@ func TestLiveMemoryTools(t *testing.T) {
 		vec[len(text)%2] = 1
 		return vec, nil
 	}
-	session := connectMCP(t, &server{apiKey: testKey, memory: &memoryTools{store: graph.NewStore(driver, cred.Database), embed: embed}, logger: cloudlog.New(os.Stderr)})
+	srv := &server{apiKey: testKey, memory: &memoryTools{store: graph.NewStore(driver, cred.Database), embed: embed}, logger: cloudlog.New(os.Stderr)}
+	session := connectMCP(t, srv)
 	called := map[string]bool{}
 	ok := func(tool string, args map[string]any, want string) {
 		t.Helper()
@@ -104,6 +106,24 @@ func TestLiveMemoryTools(t *testing.T) {
 	ok("entity_recall", a{"query": "q", "threshold": 0.99}, e1)
 	ok("entity_link", a{"from": e1, "to": e2, "type": "USES"}, "linked")
 	ok("entity_unlink", a{"from": e1, "to": e2, "type": "USES"}, "unlinked")
+
+	ok("instruction_link", a{"key": inst, "scope": s2}, "linked")
+	client := connect(t, srv, testKey)
+	for _, tt := range []struct {
+		scopes []string
+		want   int
+	}{{[]string{s1}, 0}, {[]string{s1, s2}, 1}} {
+		got, err := client.SessionContext(t.Context(), tt.scopes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Instructions) != tt.want ||
+			!slices.ContainsFunc(got.AllScopes, func(s graph.Scope) bool { return s.Name == s1 && s.Description == "edited scope" }) ||
+			!slices.ContainsFunc(got.Entities, func(e graph.Entity) bool { return e.Name == e1 }) {
+			t.Fatalf("session context for %v: %d instructions, %d scopes, %d entities", tt.scopes, len(got.Instructions), len(got.AllScopes), len(got.Entities))
+		}
+	}
+	ok("instruction_unlink", a{"key": inst, "scope": s2}, "unlinked")
 
 	ok("statement_create", a{"key": stmt, "title": "t", "body": "bb", "entities": []string{e1}}, stmt)
 	ok("statement_edit", a{"key": stmt, "body": "edited statement"}, stmt)

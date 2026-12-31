@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nil-park/mem4j/internal/graph"
 	"github.com/nil-park/mem4j/internal/recall"
 	"github.com/nil-park/mem4j/internal/remote"
 )
@@ -75,17 +74,17 @@ func TestSessionStartSIWCCheck(t *testing.T) {
 	writeViewFixture(t, siwcCfg, `{"default":{"scopes":["scope-a"]},"C:/Git/known":{},"C:/Git/off":{"autoMemory":false}}`)
 	noScopesCfg := filepath.Join(dir, "noscope.json")
 	writeViewFixture(t, noScopesCfg, `{"default":{}}`)
-	noCred := filepath.Join(dir, "no-neo4j.txt")
 	logPath := filepath.Join(dir, "hook.log")
 	stateDir := filepath.Join(dir, "state")
 
 	signedOut := remote.SignInCheck{State: recall.SignedOut, Error: "signed out"}
+	fetchErr := errors.New("server unavailable")
 	runCase := func(cfgPath, action, sessionID, stdin string, check remote.SignInCheck, checkErr error) (string, hookLogEntry, sessionState, int) {
 		t.Helper()
 		calls := 0
 		deps := sessionStartDeps{
-			openStore: func(context.Context, string) (*graph.Store, func(), error) {
-				return nil, nil, errors.New("store unavailable")
+			fetchSession: func(context.Context, string, []string) (remote.SessionContext, error) {
+				return remote.SessionContext{}, fetchErr
 			},
 			checkSignIn: func(ctx context.Context, _ string) (remote.SignInCheck, error) {
 				calls++
@@ -98,7 +97,7 @@ func TestSessionStartSIWCCheck(t *testing.T) {
 		}
 		var stdout, stderr bytes.Buffer
 		runSessionStartHookWithDeps(action, hookOptions{
-			configPath: cfgPath, credPath: noCred, logPath: logPath, stateDir: stateDir,
+			configPath: cfgPath, logPath: logPath, stateDir: stateDir,
 		}, strings.NewReader(stdin), &stdout, &stderr, deps)
 		entry := readLastJSONLog(t, filepath.Join(dir, "logs", sessionID+".jsonl"))
 		stPath, _ := resolveSessionStatePath(action == "agy-session-start", "", sessionID, stateDir)
@@ -136,6 +135,17 @@ func TestSessionStartSIWCCheck(t *testing.T) {
 		t.Fatalf("setup error: out=%q st=%+v", out, st)
 	}
 
+	// The same setup problem in both requests warns once, and it still warns
+	// after compaction, when only the instructions are requested.
+	fetchErr = remote.ErrSetup
+	for _, source := range []string{"startup", "compact"} {
+		out, _, _, calls = runCase(siwcCfg, "claude-session-start", "s-setup-"+source, `{"session_id":"s-setup-`+source+`","cwd":"C:/Git/known","source":"`+source+`"}`, remote.SignInCheck{}, remote.ErrSetup)
+		if strings.Count(out, "default.serverUrl") != 1 || (calls == 0) != (source == "compact") {
+			t.Fatalf("setup error in both requests on %s: calls=%d out=%q", source, calls, out)
+		}
+	}
+	fetchErr = errors.New("server unavailable")
+
 	// compact and autoMemory:false skip the check.
 	_, entry, _, calls = runCase(siwcCfg, "claude-session-start", "s-compact", `{"session_id":"s-compact","cwd":"C:/Git/known","source":"compact"}`, signedOut, nil)
 	if calls != 0 || entry.SIWCCheckMs != nil {
@@ -155,9 +165,8 @@ func TestSessionStartSIWCCheck(t *testing.T) {
 	// Write failure must not set SIWCAuthWarned.
 	failStatePath, _ := resolveSessionStatePath(false, "", "s-write-fail", stateDir)
 	runSessionStartHookWithDeps("claude-session-start", hookOptions{
-		configPath: noScopesCfg, credPath: noCred, logPath: logPath, stateDir: stateDir,
+		configPath: noScopesCfg, logPath: logPath, stateDir: stateDir,
 	}, strings.NewReader(`{"session_id":"s-write-fail","cwd":"C:/Git/known","source":"startup"}`), failingWriter{}, &bytes.Buffer{}, sessionStartDeps{
-		openStore:   func(context.Context, string) (*graph.Store, func(), error) { return nil, nil, errors.New("unused") },
 		checkSignIn: func(context.Context, string) (remote.SignInCheck, error) { return signedOut, nil },
 	})
 	stFail, _ := loadSessionState(failStatePath)

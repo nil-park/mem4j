@@ -42,22 +42,12 @@ type promptHookInput struct {
 }
 
 type agyPromptDeps struct {
-	fetchSession func(ctx context.Context, credPath string, activeScopes, excludedScopes []string, entityState sessionEntityState, statePath string) (string, []string, []string, error, error)
+	fetchSession sessionContextFunc
 	recall       promptRecallFunc
 }
 
 func defaultAgyPromptDeps() agyPromptDeps {
-	return agyPromptDeps{
-		fetchSession: func(ctx context.Context, credPath string, activeScopes, excludedScopes []string, entityState sessionEntityState, statePath string) (string, []string, []string, error, error) {
-			s, closeStore, err := openStore(ctx, credPath)
-			if err != nil {
-				return "", nil, nil, nil, err
-			}
-			defer closeStore()
-			return fetchSessionContext(ctx, s, activeScopes, excludedScopes, entityState, statePath, 0)
-		},
-		recall: recallFromServer,
-	}
+	return agyPromptDeps{fetchSession: fetchSessionFromServer, recall: recallFromServer}
 }
 
 func parsePromptHook(action string, args []string, stdin io.Reader) (parsedCommand, error) {
@@ -75,7 +65,6 @@ func parsePromptHook(action string, args []string, stdin io.Reader) (parsedComma
 
 func parsePromptHookFlags(action string, args []string) (hookOptions, error) {
 	fs := newFlagSet("hook " + action)
-	cred := fs.String("credentials", "", "Aura credential file (KEY=VALUE; default ~/.config/mem4j/.secrets/neo4j.txt)")
 	cfgPath := fs.String("config", "", "hook config file (default ~/.config/mem4j/config.json)")
 	logPath := fs.String("log", "", "hook JSONL log file (default ~/.config/mem4j/hook.log)")
 	stateDir := fs.String("state-dir", "", "override directory for session state files")
@@ -91,8 +80,7 @@ func parsePromptHookFlags(action string, args []string) (hookOptions, error) {
 		return hookOptions{}, fmt.Errorf("hook %s: -limit must be at least 1", action)
 	}
 	return hookOptions{
-		configPath: *cfgPath, credPath: *cred,
-		logPath: *logPath, stateDir: *stateDir, threshold: *threshold, limit: *limit,
+		configPath: *cfgPath, logPath: *logPath, stateDir: *stateDir, threshold: *threshold, limit: *limit,
 	}, nil
 }
 
@@ -231,23 +219,18 @@ func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, en
 			advanceAgyCheckpoint(statePath, checkpoints, nil, entry, stderr)
 		} else {
 			sessCtx, sessCancel := context.WithTimeout(hookCtx, hookTimeout)
-			text, missingEntities, entityNames, cacheErr, sessErr := deps.fetchSession(sessCtx, opts.credPath, activeScopes, st.ExcludedScopes, entityState, statePath)
+			sessionContext, sessErr := deps.fetchSession(sessCtx, cfg.serverURL, activeScopes)
 			sessCancel()
 			if sessErr != nil {
 				entry.Status = "error"
 				appendEntryError(entry, sessErr)
 				fmt.Fprintln(stderr, "mem4j hook:", sessErr)
 			} else {
-				sessionMsg = text
-				recordMissingEntities(entry, stderr, missingEntities)
-				if cacheErr != nil {
-					appendEntryError(entry, fmt.Errorf("cache known entities: %w", cacheErr))
-					fmt.Fprintln(stderr, "mem4j hook:", cacheErr)
-				}
-				if entityNames != nil {
-					st.KnownEntities = entityNames
-				}
-				advanceAgyCheckpoint(statePath, checkpoints, entityNames, entry, stderr)
+				injection := buildSessionInjection(sessionContext, activeScopes, st.ExcludedScopes, entityState, statePath, 0)
+				sessionMsg = injection.text
+				recordMissingEntities(entry, stderr, injection.missingEntities)
+				st.KnownEntities = injection.entityNames
+				advanceAgyCheckpoint(statePath, checkpoints, injection.entityNames, entry, stderr)
 			}
 		}
 	}

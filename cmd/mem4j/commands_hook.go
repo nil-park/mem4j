@@ -11,7 +11,6 @@ const hookTimeout = 10 * time.Second
 
 type hookOptions struct {
 	configPath string
-	credPath   string
 	logPath    string
 	stateDir   string
 	threshold  float64

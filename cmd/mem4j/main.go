@@ -23,13 +23,9 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"os"
-
-	"github.com/neo4j/neo4j-go-driver/v5/neo4j"
-	"github.com/nil-park/mem4j/internal/graph"
 )
 
 func main() {
@@ -52,25 +48,4 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return cmd.call.run(stdout, stderr)
 	}
 	return cmd.exec(stdout, stderr)
-}
-
-// openStore connects to the graph directly, which only the hooks that restore
-// instructions still do.
-func openStore(ctx context.Context, credPath string) (*graph.Store, func(), error) {
-	var err error
-	if credPath == "" {
-		credPath, err = defaultCredentialsPath()
-		if err != nil {
-			return nil, nil, err
-		}
-	}
-	cred, err := graph.ReadCredentials(credPath)
-	if err != nil {
-		return nil, nil, err
-	}
-	driver, err := neo4j.NewDriverWithContext(cred.URI, neo4j.BasicAuth(cred.Username, cred.Password, ""))
-	if err != nil {
-		return nil, nil, err
-	}
-	return graph.NewStore(driver, cred.Database), func() { _ = driver.Close(ctx) }, nil
 }

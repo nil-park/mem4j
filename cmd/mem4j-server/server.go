@@ -36,6 +36,7 @@ type server struct {
 func (s *server) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+remote.PromptRecallPath, s.handlePromptRecall)
+	mux.HandleFunc("POST "+remote.SessionContextPath, s.handleSessionContext)
 	mux.HandleFunc("POST "+remote.SignInCheckPath, s.handleSignInCheck)
 	mux.HandleFunc("POST "+remote.SIWCStatusPath, s.handleSIWCStatus)
 	mux.HandleFunc("POST "+remote.SIWCPingPath, s.handleSIWCPing)
