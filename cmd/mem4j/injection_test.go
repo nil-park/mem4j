@@ -42,8 +42,8 @@ func TestFindInjectionsInEachHarness(t *testing.T) {
 		"codex, from user":  {conversation.Codex, []string{codex("user", prompt)}, "", ""},
 		"codex, other file": {conversation.Codex, []string{codex("developer", prompt+"\nhook_outputs/<session_id>/<uuid>.txt")}, prompt + "\nhook_outputs/<session_id>/<uuid>.txt", ""},
 		"agy, both": {conversation.Agy, []string{
-			agySDKMessage(t, 1, "2026-12-31T01:00:00Z", "PreInvocation", session, false),
-			agySDKMessage(t, 2, "2026-12-31T01:00:00Z", "PreInvocation", prompt, false),
+			agySDKMessage(t, 1, "2026-12-31T01:00:00Z", "PreInvocation", session),
+			agySDKMessage(t, 2, "2026-12-31T01:00:00Z", "PreInvocation", prompt),
 		}, session + "\n\n" + prompt, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -113,7 +113,7 @@ func TestSettledInjections(t *testing.T) {
 func TestUploadSendsEachInjectionOnce(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath, logPath := filepath.Join(dir, "config.json"), filepath.Join(dir, "hook.log")
-	writeViewFixture(t, cfgPath, `{"default":{"serverUrl":"https://mem4j.example.com"}}`)
+	writeTestFile(t, cfgPath, `{"default":{"serverUrl":"https://mem4j.example.com"}}`)
 	id := recalllog.NewID()
 	text := addRecallID(mem4jPromptContextHeader+"\n기억", id)
 	transcript := writeTranscript(t, "t.jsonl",

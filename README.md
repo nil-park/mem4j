@@ -9,7 +9,7 @@
 - Claude Code, `agy`, Codex 훅에 연동해 세션 시작과 프롬프트마다 관련 기억을 자동으로 주입한다.
 - Cloud Run Job이 30분마다 저장된 대화에서 새 내용을 찾아 기억을 갱신한다.
 - 턴이 끝날 때마다 대화와 도구 입출력을 서버로 보내 GCS에 보관한다.
-- 로컬 웹 뷰어(`mem4j view`)로 세션 트랜스크립트와 훅·워커 실행 로그를 함께 확인한다.
+- 웹 뷰어로 저장된 세션의 대화, 회상 기록, 정제 기록을 함께 확인한다.
 
 ## 설치
 
@@ -47,7 +47,7 @@ make install
 
 ### 개발·운영·설정
 
-- [docs/development/mem4j.md](docs/development/mem4j.md): 개발 전제, 플랫폼 제약, 로컬 웹 뷰어
+- [docs/development/mem4j.md](docs/development/mem4j.md): 개발 전제와 플랫폼 제약
 - [docs/runbook/mem4j.md](docs/runbook/mem4j.md): CLI와 Aura 콘솔 조회 절차, 훅 등록과 동작 확인
 - [docs/setup/neo4j-aura.md](docs/setup/neo4j-aura.md): Neo4j AuraDB Free 인스턴스와 MCP 연결 설정
 - [docs/setup/agent-docs.md](docs/setup/agent-docs.md): Claude Code, agy, Codex 공식 문서와 원문 조회 방법

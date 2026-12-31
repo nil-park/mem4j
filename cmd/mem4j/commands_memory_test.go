@@ -158,8 +158,8 @@ func TestGetWritesExactBodyToFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeViewFixture(t, configPath, `{"default":{"serverUrl":"`+ts.URL+`"}}`)
-	writeViewFixture(t, keyPath, "key")
+	writeTestFile(t, configPath, `{"default":{"serverUrl":"`+ts.URL+`"}}`)
+	writeTestFile(t, keyPath, "key")
 
 	path := filepath.Join(home, "body.md")
 	var stdout bytes.Buffer

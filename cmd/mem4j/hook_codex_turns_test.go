@@ -56,7 +56,7 @@ func TestExtractCodexPromptTurns(t *testing.T) {
 		if currentRecorded {
 			fixture = append(fixture, codexUserMessage(t, ts, "steering"))
 		}
-		writeViewFixture(t, path, strings.Join(fixture, "\n")+"\n")
+		writeTestFile(t, path, strings.Join(fixture, "\n")+"\n")
 		turns, ordinal, reason, err := extractCodexPromptTurns(path, "steering")
 		if err != nil || reason != "" || ordinal != 5 || !slices.Equal(turns, want) {
 			t.Fatalf("recorded=%t turns=%+v ordinal=%d reason=%q err=%v", currentRecorded, turns, ordinal, reason, err)
@@ -75,14 +75,14 @@ func TestCodexPromptHookSkipsNonUserTurns(t *testing.T) {
 		t.Run(tc.reason+tc.trigger, func(t *testing.T) {
 			dir := t.TempDir()
 			cfgPath, logPath := filepath.Join(dir, "config.json"), filepath.Join(dir, "hook.log")
-			writeViewFixture(t, cfgPath, `{"default":{"scopes":["user-a"]}}`)
+			writeTestFile(t, cfgPath, `{"default":{"scopes":["user-a"]}}`)
 			stateDir := filepath.Join(dir, "state")
 			statePath, _ := resolveSessionStatePath(false, "", "session-a", stateDir)
 			if err := saveSessionState(statePath, sessionState{Turn: turnState{Index: 3, Prompt: "previous prompt"}}); err != nil {
 				t.Fatal(err)
 			}
 			path := filepath.Join(dir, "rollout.jsonl")
-			writeViewFixture(t, path, codexLine(t, "session_meta", ts, map[string]any{"parent_thread_id": tc.parent})+"\n"+codexTaskStarted(t, ts, tc.trigger)+"\n")
+			writeTestFile(t, path, codexLine(t, "session_meta", ts, map[string]any{"parent_thread_id": tc.parent})+"\n"+codexTaskStarted(t, ts, tc.trigger)+"\n")
 			stdin := `{"session_id":"session-a","prompt":"look up memory","transcript_path":` + mustJSON(t, path) + `}`
 			var stdout, stderr bytes.Buffer
 			if err := run([]string{"hook", "codex-user-prompt", "-config", cfgPath, "-state-dir", stateDir, "-log", logPath}, strings.NewReader(stdin), &stdout, &stderr); err != nil {
@@ -103,7 +103,7 @@ func TestCodexPromptHookSkipsNonUserTurns(t *testing.T) {
 func TestCodexPromptHookRecallStateAndOutput(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	writeViewFixture(t, cfgPath, `{"default":{"scopes":["user-a"]},"C:/Git/repo":{"entities":["repo-a"]}}`)
+	writeTestFile(t, cfgPath, `{"default":{"scopes":["user-a"]},"C:/Git/repo":{"entities":["repo-a"]}}`)
 	t.Setenv("CLAUDE_PROJECT_DIR", "C:/Git/other")
 	statePath := filepath.Join(dir, "state", "session-a.json")
 	if err := saveSessionState(statePath, sessionState{KnownEntities: []string{"repo-a"}, InjectedKeys: []string{"reminder:old"}}); err != nil {
@@ -114,7 +114,7 @@ func TestCodexPromptHookRecallStateAndOutput(t *testing.T) {
 		if missingTranscript {
 			path = filepath.Join(dir, "missing.jsonl")
 		} else {
-			writeViewFixture(t, path, codexTaskStarted(t, "2026-12-23T00:00:00Z", "user")+"\n")
+			writeTestFile(t, path, codexTaskStarted(t, "2026-12-23T00:00:00Z", "user")+"\n")
 		}
 		stdin := `{"session_id":"session-a","cwd":"C:/Git/repo","scratchpad_dir":"C:/tmp/ignored","prompt":"look up memory","transcript_path":` + mustJSON(t, path) + `}`
 		in, err := decodePromptInput("codex-user-prompt", strings.NewReader(stdin))
@@ -154,11 +154,11 @@ func TestCodexPromptHookRecallStateAndOutput(t *testing.T) {
 func TestCodexPromptHookServerFailureIsFailOpen(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	writeViewFixture(t, cfgPath, `{"default":{"scopes":["user-a"]}}`)
+	writeTestFile(t, cfgPath, `{"default":{"scopes":["user-a"]}}`)
 	stateDir := filepath.Join(dir, "state")
 	logPath := filepath.Join(dir, "hook.log")
 	transcript := filepath.Join(dir, "rollout.jsonl")
-	writeViewFixture(t, transcript, codexTaskStarted(t, "2026-12-23T00:00:00Z", "user")+"\n")
+	writeTestFile(t, transcript, codexTaskStarted(t, "2026-12-23T00:00:00Z", "user")+"\n")
 	stdin := `{"session_id":"session-a","prompt":"look up memory","transcript_path":` + mustJSON(t, transcript) + `}`
 	args := []string{"hook", "codex-user-prompt", "-config", cfgPath, "-state-dir", stateDir, "-log", logPath}
 	var stdout, stderr bytes.Buffer

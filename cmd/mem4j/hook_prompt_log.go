@@ -1,9 +1,9 @@
 package main
 
 import (
-	"github.com/nil-park/mem4j/internal/recall"
-
 	"github.com/nil-park/mem4j/internal/graph"
+	"github.com/nil-park/mem4j/internal/openaiprice"
+	"github.com/nil-park/mem4j/internal/recall"
 )
 
 func hookTokensFromRecall(u *recall.TokenUsage) *hookTokenUsage {
@@ -19,8 +19,8 @@ func applyPromptRecallLog(entry *hookLogEntry, out recall.Output) {
 	entry.QueryMs = out.QueryMs
 	entry.QueryModel = out.QueryModel
 	entry.QueryTokens = hookTokensFromRecall(out.QueryTokens)
-	if tokens := hookTokensToView(entry.QueryTokens); tokens != nil {
-		entry.QueryCostUSD, _ = estimateCostUSD(out.QueryModel, *tokens, false)
+	if t := out.QueryTokens; t != nil {
+		entry.QueryCostUSD = openaiprice.Cost(out.QueryModel, t.Input, t.CacheRead, t.Output)
 	}
 	entry.QueryEntities = out.QueryEntities
 	entry.QueryTerms = out.QueryTerms

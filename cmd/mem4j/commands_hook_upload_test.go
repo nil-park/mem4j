@@ -137,22 +137,3 @@ func TestRunConversationUpload(t *testing.T) {
 		})
 	}
 }
-
-func TestViewShowsOnlyFailedUploadsInTheirTurn(t *testing.T) {
-	b := newViewStateBuilder()
-	prompts := []viewPrompt{{Turn: 1, Timestamp: "2026-12-29T01:00:00Z"}, {Turn: 2, Timestamp: "2026-12-29T01:10:00Z"}}
-	for _, line := range []string{
-		`{"ts":"2026-12-29T01:01:00Z","event":"codex-stop","status":"ok"}`,
-		`{"ts":"2026-12-29T01:01:02Z","event":"conversation-upload","status":"skipped","reason":"outdated"}`,
-		`{"ts":"2026-12-29T01:11:00Z","event":"agy-stop","status":"error","error":"boom"}`,
-		`{"ts":"2026-12-29T01:11:02Z","event":"conversation-upload","status":"error","error":"boom"}`,
-		`{"ts":"2026-12-29T01:11:02Z","event":"conversation-upload","turn":1,"status":"error","error":"boom"}`,
-	} {
-		b.ingestHookLogLine(line)
-	}
-	items, _ := alignByTimestamp(prompts, b.items, nil)
-	if len(items) != 3 || items[0].Turn != 2 || items[0].Mode != "sync" || items[1].Turn != 2 || items[1].Mode != "async" || items[2].Turn != 1 ||
-		!strings.Contains(items[1].Message, "boom") {
-		t.Errorf("items = %+v", items)
-	}
-}

@@ -82,7 +82,7 @@ func TestScanAgyTranscriptTurns(t *testing.T) {
 func TestAgyPromptHookRecallDedupCheckpointAndNoRetry(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	writeViewFixture(t, cfgPath, `{"default":{"scopes":["scope-a"],"serverUrl":"https://mem4j.example"},"C:/Git/repo":{"entities":["repo-a"]}}`)
+	writeTestFile(t, cfgPath, `{"default":{"scopes":["scope-a"],"serverUrl":"https://mem4j.example"},"C:/Git/repo":{"entities":["repo-a"]}}`)
 	statePath := filepath.Join(dir, "state.json")
 	if err := saveSessionState(statePath, sessionState{
 		Scopes:              []string{"scope-a"},
@@ -93,7 +93,7 @@ func TestAgyPromptHookRecallDedupCheckpointAndNoRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	transcript := filepath.Join(dir, "transcript.jsonl")
-	writeViewFixture(t, transcript, strings.Join([]string{
+	writeTestFile(t, transcript, strings.Join([]string{
 		agyUserInput(t, 0, "2026-12-24T00:00:00Z", "prev prompt"),
 		agyLine(t, map[string]any{"step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "content": "prev answer"}),
 		agyLine(t, map[string]any{"step_index": 2, "source": "SYSTEM", "type": "CHECKPOINT"}),
@@ -154,7 +154,7 @@ func TestAgyPromptHookRecallDedupCheckpointAndNoRetry(t *testing.T) {
 	}
 
 	// New checkpoint clears InjectedKeys before recall and restores session context first.
-	writeViewFixture(t, transcript, strings.Join([]string{
+	writeTestFile(t, transcript, strings.Join([]string{
 		agyUserInput(t, 0, "2026-12-24T00:00:00Z", "prev prompt"),
 		agyLine(t, map[string]any{"step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "content": "prev answer"}),
 		agyLine(t, map[string]any{"step_index": 2, "source": "SYSTEM", "type": "CHECKPOINT"}),
@@ -214,9 +214,9 @@ func TestAgyPromptHookRecallDedupCheckpointAndNoRetry(t *testing.T) {
 func TestAgyPromptHookPartialFailuresAndUnreadableTranscript(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	writeViewFixture(t, cfgPath, `{"default":{"scopes":["scope-a"]}}`)
+	writeTestFile(t, cfgPath, `{"default":{"scopes":["scope-a"]}}`)
 	transcript := filepath.Join(dir, "transcript.jsonl")
-	writeViewFixture(t, transcript, agyLine(t, map[string]any{"step_index": 0, "source": "SYSTEM", "type": "CHECKPOINT"})+"\n")
+	writeTestFile(t, transcript, agyLine(t, map[string]any{"step_index": 0, "source": "SYSTEM", "type": "CHECKPOINT"})+"\n")
 
 	t.Run("session reload failure keeps recall result and does not advance checkpoint", func(t *testing.T) {
 		statePath := filepath.Join(dir, "s1.json")
@@ -301,7 +301,7 @@ func TestAgyPromptHookPartialFailuresAndUnreadableTranscript(t *testing.T) {
 func TestAgyPromptHookSubagentSkipAndCheckpointReload(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	writeViewFixture(t, cfgPath, `{"default":{"scopes":["scope-a"]}}`)
+	writeTestFile(t, cfgPath, `{"default":{"scopes":["scope-a"]}}`)
 	statePath := filepath.Join(dir, "sub.json")
 	_ = saveSessionState(statePath, sessionState{Scopes: []string{"scope-a"}, Turn: turnState{Index: 2}})
 
@@ -328,7 +328,7 @@ func TestAgyPromptHookSubagentSkipAndCheckpointReload(t *testing.T) {
 	}
 
 	transcript := filepath.Join(dir, "sub-transcript.jsonl")
-	writeViewFixture(t, transcript, agyLine(t, map[string]any{"step_index": 0, "source": "SYSTEM", "type": "CHECKPOINT"})+"\n")
+	writeTestFile(t, transcript, agyLine(t, map[string]any{"step_index": 0, "source": "SYSTEM", "type": "CHECKPOINT"})+"\n")
 	in.transcriptPath = transcript
 	stdout.Reset()
 	entry2 := hookLogEntry{Event: "agy-pre-invocation", Status: "ok"}
@@ -345,9 +345,9 @@ func TestAgyPromptHookSubagentSkipAndCheckpointReload(t *testing.T) {
 func TestAgyPromptHookSameTurnCheckpointSkipsRecallAndRetriesReloadOnly(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	writeViewFixture(t, cfgPath, `{"default":{"scopes":["scope-a"]}}`)
+	writeTestFile(t, cfgPath, `{"default":{"scopes":["scope-a"]}}`)
 	transcript := filepath.Join(dir, "transcript.jsonl")
-	writeViewFixture(t, transcript, strings.Join([]string{
+	writeTestFile(t, transcript, strings.Join([]string{
 		agyUserInput(t, 0, "2026-12-24T00:00:00Z", "check mid turn"),
 		agyLine(t, map[string]any{"step_index": 1, "source": "SYSTEM", "type": "CHECKPOINT"}),
 	}, "\n")+"\n")

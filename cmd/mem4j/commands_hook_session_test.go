@@ -17,7 +17,7 @@ func TestSessionStartInjectsServerContext(t *testing.T) {
 	t.Setenv("CLAUDE_PROJECT_DIR", "")
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	writeViewFixture(t, cfgPath, `{"default":{"scopes":["user-a","user-b"],"serverUrl":"https://mem4j.example"},"C:/Git/repo-a":{"scopes":["-user-b"],"entities":["repo-a","gone"]}}`)
+	writeTestFile(t, cfgPath, `{"default":{"scopes":["user-a","user-b"],"serverUrl":"https://mem4j.example"},"C:/Git/repo-a":{"scopes":["-user-b"],"entities":["repo-a","gone"]}}`)
 	stateDir := filepath.Join(dir, "state")
 
 	start := func(action, sessionID, instruction string) (string, hookLogEntry) {

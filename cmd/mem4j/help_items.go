@@ -15,7 +15,6 @@ var resourceHelpItems = []helpItem{
 	{"graph", "Run read-only Cypher queries against the Neo4j graph"},
 	{"hook", "Handle Claude Code, agy, and Codex CLI hook events"},
 	{"siwc", "Manage Sign in with ChatGPT credentials and verify connectivity"},
-	{"view", "List recent Claude Code, agy, and Codex sessions and view Claude Code sessions live"},
 }
 
 var actionHelpItems = map[string][]helpItem{

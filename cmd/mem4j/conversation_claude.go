@@ -40,7 +40,7 @@ func extractClaudeConversation(path string) (*conversation.Conversation, error) 
 		if raw.Message != nil {
 			entry.HasMessage, entry.MessageContent = true, raw.Message.Content
 		}
-		if text, _, ok := classifyTranscriptPrompt(entry); ok {
+		if text, ok := classifyTranscriptPrompt(entry); ok {
 			id := raw.UUID
 			if id == "" {
 				id = raw.Timestamp // Queued prompts have no ID.

@@ -33,7 +33,7 @@ func TestLiveCodexSessionStartCachesEntities(t *testing.T) {
 	}
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	writeViewFixture(t, cfgPath, `{"default":{"scopes":["test-scope"],"serverUrl":`+mustJSON(t, cfg.ServerURL)+`}}`)
+	writeTestFile(t, cfgPath, `{"default":{"scopes":["test-scope"],"serverUrl":`+mustJSON(t, cfg.ServerURL)+`}}`)
 	stateDir := filepath.Join(dir, "state")
 	var stdout, stderr bytes.Buffer
 	if err := run([]string{"hook", "codex-session-start", "-config", cfgPath, "-state-dir", stateDir, "-log", filepath.Join(dir, "hook.log")}, strings.NewReader(`{"session_id":"test-session","source":"startup"}`), &stdout, &stderr); err != nil {

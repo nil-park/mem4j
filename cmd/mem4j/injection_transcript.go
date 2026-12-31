@@ -116,7 +116,7 @@ func addAgyInjections(line []byte, add func(timestamp, text string)) {
 	if json.Unmarshal(line, &raw) != nil || raw.Type != "SYSTEM_MESSAGE" {
 		return
 	}
-	if _, body, ok := agyMem4jSystemMessage(raw.Source, raw.Content); ok {
+	if body, ok := agyMem4jSystemMessage(raw.Source, raw.Content); ok {
 		add(raw.CreatedAt, body)
 	}
 }

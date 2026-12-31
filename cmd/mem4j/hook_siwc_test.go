@@ -53,7 +53,7 @@ func TestPromptHookKeepsNotificationsWhenTheServerIsUnavailable(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("CLAUDE_PROJECT_DIR", "")
 	cfgPath := filepath.Join(dir, "config.json")
-	writeViewFixture(t, cfgPath, `{"default":{"scopes":["scope-a"]}}`)
+	writeTestFile(t, cfgPath, `{"default":{"scopes":["scope-a"]}}`)
 	statePath := filepath.Join(dir, "state.json")
 	_ = saveSessionState(statePath, sessionState{Scopes: []string{"scope-a"}})
 	if err := appendNotification(notificationPathForState(statePath), "saved memory", time.Now()); err != nil {
@@ -72,7 +72,7 @@ func TestPromptHookAcceptsAMissingTranscriptOnlyAtTheFirstPrompt(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CLAUDE_PROJECT_DIR", "")
 	cfgPath := filepath.Join(dir, "config.json")
-	writeViewFixture(t, cfgPath, `{"default":{"scopes":["scope-a"]}}`)
+	writeTestFile(t, cfgPath, `{"default":{"scopes":["scope-a"]}}`)
 	in := promptHookInput{prompt: "check this prompt", sessionID: "s", transcriptPath: filepath.Join(dir, "missing.jsonl")}
 	noMemories := func(context.Context, string, remote.RecallRequest) (recall.Output, error) {
 		return recall.Output{}, nil
@@ -91,9 +91,9 @@ func TestPromptHookAcceptsAMissingTranscriptOnlyAtTheFirstPrompt(t *testing.T) {
 func TestSessionStartSIWCCheck(t *testing.T) {
 	dir := t.TempDir()
 	siwcCfg := filepath.Join(dir, "siwc.json")
-	writeViewFixture(t, siwcCfg, `{"default":{"scopes":["scope-a"]},"C:/Git/known":{},"C:/Git/off":{"autoMemory":false}}`)
+	writeTestFile(t, siwcCfg, `{"default":{"scopes":["scope-a"]},"C:/Git/known":{},"C:/Git/off":{"autoMemory":false}}`)
 	noScopesCfg := filepath.Join(dir, "noscope.json")
-	writeViewFixture(t, noScopesCfg, `{"default":{}}`)
+	writeTestFile(t, noScopesCfg, `{"default":{}}`)
 	logPath := filepath.Join(dir, "hook.log")
 	stateDir := filepath.Join(dir, "state")
 
@@ -198,7 +198,7 @@ func TestSessionStartSIWCCheck(t *testing.T) {
 func TestPromptHookSIWCOncePerSessionAndClearOnSuccess(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	writeViewFixture(t, cfgPath, `{"default":{"scopes":["scope-a"]}}`)
+	writeTestFile(t, cfgPath, `{"default":{"scopes":["scope-a"]}}`)
 	t.Setenv("CLAUDE_PROJECT_DIR", "")
 
 	t.Run("claude and codex emit systemMessage once even with empty context", func(t *testing.T) {

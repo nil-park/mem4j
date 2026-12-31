@@ -75,6 +75,7 @@ func TestExtractCodexConversation(t *testing.T) {
 		`{"type":"response_item","timestamp":"t5","payload":{"type":"custom_tool_call_output","call_id":"c1","output":[{"type":"input_text","text":"ok"},{"type":"input_text","text":"done"}]}}`,
 		`{"type":"response_item","timestamp":"t6","payload":{"type":"function_call","call_id":"c2","name":"wait","arguments":"{}"}}`,
 		`{"type":"response_item","timestamp":"t7","payload":{"type":"function_call_output","call_id":"c2","output":"end"}}`,
+		`{"type":"event_msg","timestamp":"t7","payload":{"type":"item_completed","item":{"type":"UserMessage","id":"p1b","content":[{"type":"text","text":"테스트도"}]}}}`,
 		`{"type":"event_msg","timestamp":"t8","payload":{"type":"task_started","turn_attribution":{"turn_trigger":"queue"}}}`,
 		`{"type":"event_msg","timestamp":"t9","payload":{"type":"item_completed","item":{"type":"UserMessage","id":"p2","content":[{"type":"text","text":"peer review"}]}}}`,
 	)
@@ -85,7 +86,8 @@ func TestExtractCodexConversation(t *testing.T) {
 		{Prompt: 1, Kind: conversation.KindToolResult, Time: "t5", CallID: "c1", Text: "ok\ndone"},
 		{Prompt: 1, Kind: conversation.KindToolCall, Time: "t6", Tool: "wait", CallID: "c2", Text: "{}"},
 		{Prompt: 1, Kind: conversation.KindToolResult, Time: "t7", CallID: "c2", Text: "end"},
-		{Prompt: 1, Kind: conversation.KindMessage, Time: "t9", Text: "peer review"},
+		{Prompt: 2, Kind: conversation.KindPrompt, Time: "t7", ID: "p1b", Text: "테스트도"},
+		{Prompt: 2, Kind: conversation.KindMessage, Time: "t9", Text: "peer review"},
 	})
 
 	for name, line := range map[string]string{

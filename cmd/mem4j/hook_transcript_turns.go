@@ -73,28 +73,63 @@ type transcriptPromptEntry struct {
 	HasMessage       bool
 }
 
-// classifyTranscriptPrompt returns the prompt text and kind ("user" or "queued")
-// when the transcript entry counts as a user-typed turn prompt. Both view_parse.go
-// and the prompt recall turn extractor share this rule so turn counting stays aligned.
-func classifyTranscriptPrompt(e transcriptPromptEntry) (text, kind string, ok bool) {
+// classifyTranscriptPrompt returns the prompt text when the transcript entry
+// counts as a user-typed turn prompt. The conversation upload and the prompt
+// recall turn extractor share this rule so turn counting stays aligned.
+func classifyTranscriptPrompt(e transcriptPromptEntry) (text string, ok bool) {
 	if e.Type == "queue-operation" && e.Operation == "remove" {
 		t := extractJSONString(e.Content)
 		if strings.TrimSpace(t) == "" || isNonUserTranscriptPrompt(t) {
-			return "", "", false
+			return "", false
 		}
-		return t, "queued", true
+		return t, true
 	}
 	if e.Type == "user" && !e.IsCompactSummary && !e.IsSidechain && !e.IsMeta && e.HasMessage {
 		t, isToolOnly := extractUserPromptText(e.MessageContent)
 		if isToolOnly || strings.TrimSpace(t) == "" {
-			return "", "", false
+			return "", false
 		}
 		if isExcludedUserPromptText(t) {
-			return "", "", false
+			return "", false
 		}
-		return t, "user", true
+		return t, true
 	}
-	return "", "", false
+	return "", false
+}
+
+func extractJSONString(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	return ""
+}
+
+func extractUserPromptText(raw json.RawMessage) (string, bool) {
+	if s := extractJSONString(raw); s != "" {
+		return s, false
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(raw, &blocks); err != nil || len(blocks) == 0 {
+		return "", false
+	}
+	allToolResults := true
+	var parts []string
+	for _, blk := range blocks {
+		if blk.Type != "tool_result" {
+			allToolResults = false
+		}
+		if blk.Type == "text" && strings.TrimSpace(blk.Text) != "" {
+			parts = append(parts, blk.Text)
+		}
+	}
+	if allToolResults {
+		return "", true
+	}
+	return strings.Join(parts, " "), false
 }
 
 func extractAssistantTextBlocks(raw json.RawMessage) string {
@@ -167,7 +202,7 @@ func extractRecentTranscriptTurns(path, currentPrompt string) ([]query.Turn, err
 				if raw.Message != nil {
 					msgContent = raw.Message.Content
 				}
-				if text, _, ok := classifyTranscriptPrompt(transcriptPromptEntry{
+				if text, ok := classifyTranscriptPrompt(transcriptPromptEntry{
 					Type:             raw.Type,
 					Operation:        raw.Operation,
 					IsSidechain:      raw.IsSidechain,

@@ -37,15 +37,13 @@ func parseCommand(args []string, stdin io.Reader) (parsedCommand, error) {
 
 func dispatchCommand(args []string, stdin io.Reader) (parsedCommand, error) {
 	if len(args) == 0 {
-		return parsedCommand{}, errors.New("usage: mem4j <scope|instruction|reminder|entity|statement|event|graph|hook|siwc|view> [action] [flags]")
+		return parsedCommand{}, errors.New("usage: mem4j <scope|instruction|reminder|entity|statement|event|graph|hook|siwc> [action] [flags]")
 	}
 	switch args[0] {
 	case "help":
 		return parseHelpCommand(args[1:], stdin)
 	case "-h", "--help", "-help":
 		return parsedCommand{helpText: rootHelp()}, nil
-	case "view":
-		return parseViewCommand(args[1:])
 	case "siwc":
 		return parseSIWCCommand(args[1:], stdin)
 	case "scope":
@@ -65,7 +63,7 @@ func dispatchCommand(args []string, stdin io.Reader) (parsedCommand, error) {
 	case "hook":
 		return parseHookCommand(args[1:], stdin)
 	default:
-		return parsedCommand{}, fmt.Errorf("unknown resource %q (expected scope, instruction, reminder, entity, statement, event, graph, hook, siwc, or view)", args[0])
+		return parsedCommand{}, fmt.Errorf("unknown resource %q (expected scope, instruction, reminder, entity, statement, event, graph, hook, or siwc)", args[0])
 	}
 }
 

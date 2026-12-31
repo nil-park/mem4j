@@ -18,10 +18,9 @@ func TestClassifyTranscriptPrompt(t *testing.T) {
 	}
 
 	cases := []struct {
-		name     string
-		entry    transcriptPromptEntry
-		wantKind string
-		wantOK   bool
+		name   string
+		entry  transcriptPromptEntry
+		wantOK bool
 	}{
 		{
 			name: "user prompt",
@@ -30,8 +29,7 @@ func TestClassifyTranscriptPrompt(t *testing.T) {
 				HasMessage:     true,
 				MessageContent: rawStr("fix the bug"),
 			},
-			wantKind: "user",
-			wantOK:   true,
+			wantOK: true,
 		},
 		{
 			name: "queued user prompt",
@@ -40,8 +38,7 @@ func TestClassifyTranscriptPrompt(t *testing.T) {
 				Operation: "remove",
 				Content:   rawStr("also check tests"),
 			},
-			wantKind: "queued",
-			wantOK:   true,
+			wantOK: true,
 		},
 		{
 			name: "bash mode input excluded",
@@ -132,16 +129,14 @@ func TestClassifyTranscriptPrompt(t *testing.T) {
 				HasMessage:     true,
 				MessageContent: rawStr("check <task-notification>done</task-notification> handling"),
 			},
-			wantKind: "user",
-			wantOK:   true,
+			wantOK: true,
 		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, kind, ok := classifyTranscriptPrompt(tc.entry)
-			if ok != tc.wantOK || kind != tc.wantKind {
-				t.Errorf("classifyTranscriptPrompt = (kind=%q, ok=%v), want (kind=%q, ok=%v)", kind, ok, tc.wantKind, tc.wantOK)
+			if _, ok := classifyTranscriptPrompt(tc.entry); ok != tc.wantOK {
+				t.Errorf("ok = %v, want %v", ok, tc.wantOK)
 			}
 		})
 	}
