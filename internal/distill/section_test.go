@@ -19,29 +19,19 @@ func testItems() []conversation.Item {
 	}
 }
 
-func TestPromptSections(t *testing.T) {
+func TestSplitItems(t *testing.T) {
 	small := len(renderItem(4, testItems()[3], maxToolRunes)) + len(renderItem(5, testItems()[4], maxToolRunes))
 	for name, c := range map[string]struct {
 		first, last, maxBytes int
 		want                  []Section
 	}{
-		"everything fits":        {1, 3, 1 << 20, []Section{{1, 6, 1, 3}}},
-		"a large prompt alone":   {1, 3, small, []Section{{1, 3, 1, 1}, {4, 5, 2, 2}, {6, 6, 3, 3}}},
-		"only the asked prompts": {2, 2, 1 << 20, []Section{{4, 5, 2, 2}}},
+		"everything fits":      {1, 6, 1 << 20, []Section{{1, 6, 1, 3}}},
+		"a large prompt alone": {1, 6, small, []Section{{1, 3, 1, 1}, {4, 5, 2, 2}, {6, 6, 3, 3}}},
+		"only the asked items": {4, 5, 1 << 20, []Section{{4, 5, 2, 2}}},
 	} {
-		firstItem, lastItem, err := promptItems(testItems(), c.first, c.last)
-		got := splitItems(testItems(), firstItem, lastItem, c.maxBytes)
-		if err != nil || !reflect.DeepEqual(got, c.want) {
-			t.Errorf("%s: got %v, %v, want %v", name, got, err, c.want)
+		if got := splitItems(testItems(), c.first, c.last, c.maxBytes); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %v, want %v", name, got, c.want)
 		}
-	}
-	for _, r := range [][2]int{{0, 1}, {2, 1}, {1, 4}} {
-		if _, _, err := promptItems(testItems(), r[0], r[1]); err == nil {
-			t.Errorf("prompts %v were accepted", r)
-		}
-	}
-	if _, _, err := promptItems(nil, 1, 1); err == nil {
-		t.Error("an empty conversation was accepted")
 	}
 	// The section can start with the answer to an earlier prompt.
 	if got := splitItems(testItems(), 5, 6, 1); !reflect.DeepEqual(got, []Section{{5, 5, 2, 2}, {6, 6, 3, 3}}) {
@@ -57,7 +47,7 @@ func TestPromptSections(t *testing.T) {
 
 func TestBuildInputMarksWhatWasAlreadyDistilled(t *testing.T) {
 	conv := Conversation{Harness: conversation.Claude, WorkDirs: []string{`C:\path\<x>`}, Items: testItems()}
-	input, err := buildInput(conv, Section{FirstItem: 4, LastItem: 5}, []Change{{Tool: "statement_create", After: &Snapshot{Key: "trial-1"}}}, "a note")
+	input, err := buildInput(conv, Section{FirstItem: 4, LastItem: 5}, []Change{{Tool: "statement_create", After: &Snapshot{Key: "k1"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +55,7 @@ func TestBuildInputMarksWhatWasAlreadyDistilled(t *testing.T) {
 	if !ok || !strings.Contains(previous, "첫 요청") || strings.Contains(previous, "가가") || strings.Contains(previous, ">\nbefore") {
 		t.Errorf("the previous turn is wrong:\n%.500s", previous)
 	}
-	if !strings.Contains(previous, `note="a note"`) || !strings.Contains(previous, `trial-1`) || !strings.Contains(previous, `C:\\path\\<x>`) {
+	if !strings.Contains(previous, `may already be saved`) || !strings.Contains(previous, `k1`) || !strings.Contains(previous, `C:\\path\\<x>`) {
 		t.Errorf("earlier changes or work directories are missing:\n%.500s", previous)
 	}
 	if !strings.Contains(section, "answer") || strings.Contains(section, "third") {

@@ -260,16 +260,6 @@ gcloud run jobs execute mem4j-distill --region=<리전> --args="distill,-harness
         ]
       }
     ],
-    "PreCompact": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$HOME/.local/bin/mem4j.exe\" hook claude-pre-compact"
-          }
-        ]
-      }
-    ],
     "SessionEnd": [
       {
         "hooks": [
@@ -396,7 +386,7 @@ echo '{"session_id":"codex-smoke","cwd":"C:/Git/mem4j","source":"startup"}' | me
 echo '{"session_id":"codex-smoke","cwd":"C:/Git/mem4j","prompt":"관련 기억을 찾아줘"}' | mem4j hook codex-user-prompt
 ```
 
-- 훅과 워커의 실행 이력은 세션별 파일 `~/.config/mem4j/logs/<세션 ID>.jsonl`에 JSONL 형식으로 누적된다.
+- 훅의 실행 이력은 세션별 파일 `~/.config/mem4j/logs/<세션 ID>.jsonl`에 JSONL 형식으로 누적된다.
   - 세션 ID를 알기 전에 발생한 오류는 공용 `~/.config/mem4j/hook.log`에 남는다.
 
 ```bash

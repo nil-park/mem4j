@@ -46,28 +46,6 @@ func TestPromptRecallLogIncludesQueryCost(t *testing.T) {
 	}
 }
 
-func TestPromptHookKeepsNotificationsWhenTheServerIsUnavailable(t *testing.T) {
-	dir := t.TempDir()
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("CLAUDE_PROJECT_DIR", "")
-	cfgPath := filepath.Join(dir, "config.json")
-	writeTestFile(t, cfgPath, `{"default":{"scopes":["scope-a"]}}`)
-	statePath := filepath.Join(dir, "state.json")
-	_ = saveSessionState(statePath, sessionState{Scopes: []string{"scope-a"}})
-	if err := appendNotification(notificationPathForState(statePath), "saved memory", time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	var stdout, stderr bytes.Buffer
-	entry := hookLogEntry{Status: "ok"}
-	runSynchronousPromptHook("claude-user-prompt", hookOptions{configPath: cfgPath, threshold: 0.75, limit: 5},
-		promptHookInput{prompt: "check this prompt", sessionID: "s"}, statePath, &entry, &stdout, &stderr, recallFromServer)
-	if !strings.Contains(stdout.String(), "saved memory") || entry.Status != "error" || !strings.Contains(entry.Error, "serverUrl") {
-		t.Errorf("stdout = %q, entry = %+v", stdout.String(), entry)
-	}
-}
-
 func TestPromptHookAcceptsAMissingTranscriptOnlyAtTheFirstPrompt(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CLAUDE_PROJECT_DIR", "")

@@ -83,6 +83,12 @@ var startConversationUpload = func(j uploadJob) error {
 	return nil
 }
 
+func logWorkerError(entry *hookLogEntry, stderr io.Writer, err error) {
+	entry.Status = "error"
+	appendEntryError(entry, err)
+	fmt.Fprintln(stderr, "mem4j hook:", err)
+}
+
 func launchConversationUpload(j uploadJob, entry *hookLogEntry, stderr io.Writer) {
 	if j.transcriptPath == "" {
 		return

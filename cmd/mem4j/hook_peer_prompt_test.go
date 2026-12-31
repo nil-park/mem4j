@@ -7,9 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/nil-park/mem4j/internal/claudecli"
 )
 
 func TestNonUserPromptReason(t *testing.T) {
@@ -106,21 +103,6 @@ func TestNonUserPromptsLeaveStateUntouchedAndNextUserPromptAdvancesTurn(t *testi
 		t.Fatal(err)
 	}
 
-	ts := time.Date(2026, 12, 2, 2, 0, 0, 0, time.UTC)
-	notifPath := notificationPathForState(statePath)
-	if err := appendNotification(notifPath, "새 사실 1건을 저장했다.", ts); err != nil {
-		t.Fatal(err)
-	}
-	pendingPath := pendingInstructionPathForState(statePath)
-	if err := appendPendingInstruction(pendingPath, claudecli.InstructionProposal{
-		Scopes: []string{"박광석"},
-		Title:  "제안 지침",
-		Body:   "본문",
-		Reason: "사유",
-	}, ts); err != nil {
-		t.Fatal(err)
-	}
-
 	runPrompt := func(prompt string) string {
 		t.Helper()
 		stdin := `{"session_id":"s-peer","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"prompt":` + mustJSON(t, prompt) + `}`
@@ -153,10 +135,9 @@ func TestNonUserPromptsLeaveStateUntouchedAndNextUserPromptAdvancesTurn(t *testi
 		t.Fatalf("state turn modified by non-user prompts: %+v", st.Turn)
 	}
 
-	// Next user prompt (short prompt to avoid store access) increments turn to 2
-	// and consumes the preserved notifications.
-	if out := runPrompt("ok"); !strings.Contains(out, "새 사실 1건을 저장했다.") {
-		t.Fatalf("expected preserved notification on next user prompt, got %q", out)
+	// The next user prompt is short, so that the server is not called.
+	if out := runPrompt("ok"); out != "" {
+		t.Fatalf("expected empty stdout for a short prompt, got %q", out)
 	}
 
 	st, err = loadSessionState(statePath)

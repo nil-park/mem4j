@@ -15,8 +15,6 @@ Claude Code, Antigravity CLI(`agy`), Codex의 훅, CLI, 지침 파일을 확인�
 ### Claude Code
 
 - `cmd/mem4j/`에서 훅 이벤트와 JSON 입출력 형식을 확인한다. [훅 레퍼런스](https://code.claude.com/docs/en/hooks.md)
-- `internal/claudecli/`에서 `claude -p`에 전달하는 플래그와 옵션을 확인한다. [CLI 레퍼런스](https://code.claude.com/docs/en/cli-reference.md)
-- `claude -p`의 비대화형 실행 방식과 JSON 출력 형식을 확인한다. [프로그래밍 방식으로 실행하기](https://code.claude.com/docs/en/headless.md)
 
 ### Antigravity CLI (`agy`)
 

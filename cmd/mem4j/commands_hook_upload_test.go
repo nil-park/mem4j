@@ -58,7 +58,7 @@ func TestTurnEndHooksStartOneUpload(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			jobs := recordUploads(t)
 			args := []string{"hook", tc.action, "-config", cfgPath, "-log", logPath}
-			if strings.HasPrefix(tc.action, "claude") {
+			if tc.action == "claude-stop" {
 				args = append(args, "-turns-dir", dir)
 			}
 			var stdout, stderr bytes.Buffer

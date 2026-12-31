@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func TestSessionStartCompactResetsInjectedKeysAndSavesModel(t *testing.T) {
+func TestSessionStartCompactResetsInjectedKeys(t *testing.T) {
 	for _, action := range []string{"claude-session-start", "codex-session-start"} {
 		t.Run(action, func(t *testing.T) {
 			testSessionStartCompact(t, action)
@@ -31,7 +31,6 @@ func testSessionStartCompact(t *testing.T, action string) {
 	}
 	if err := saveSessionState(statePath, sessionState{
 		Scopes:       []string{},
-		Model:        "claude-sonnet-4",
 		InjectedKeys: []string{"reminder:r1", "statement:s1"},
 	}); err != nil {
 		t.Fatal(err)
@@ -40,7 +39,7 @@ func testSessionStartCompact(t *testing.T, action string) {
 	var stdout, stderr bytes.Buffer
 	if err := run(
 		[]string{"hook", action, "-config", cfgPath, "-state-dir", stateDir, "-log", filepath.Join(dir, "hook.log")},
-		strings.NewReader(`{"session_id":"s1","source":"compact","model":"claude-opus-5"}`),
+		strings.NewReader(`{"session_id":"s1","source":"compact"}`),
 		&stdout, &stderr,
 	); err != nil {
 		t.Fatalf("%s failed: %v", action, err)
@@ -49,9 +48,6 @@ func testSessionStartCompact(t *testing.T, action string) {
 	got, err := loadSessionState(statePath)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if got.Model != "claude-opus-5" {
-		t.Fatalf("model = %q, want claude-opus-5", got.Model)
 	}
 	if len(got.InjectedKeys) != 0 {
 		t.Fatalf("expected InjectedKeys cleared on compact, got %v", got.InjectedKeys)

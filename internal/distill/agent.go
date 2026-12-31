@@ -37,19 +37,10 @@ type Distiller struct {
 	Save func(Run) error
 }
 
-// mode is what differs between saving changes and only recording them.
-type mode struct {
-	name         string
-	instructions string
-	earlierNote  string // explains <earlier_changes> to the model
-	// changesAreLocal means that later sections have to be told about changes,
-	// because lookups do not show them.
-	changesAreLocal bool
-	// change fills in change, and calls begin when it is worth recording.
-	change func(ctx context.Context, arguments json.RawMessage, change *Change, begin func() error) (string, error)
-}
-
-func (d *Distiller) run(ctx context.Context, conv Conversation, sections []Section, m mode, earlier []Change) error {
+// Distill saves memories from firstItem to the end of the conversation.
+// earlier holds changes of runs that failed after they changed memories. The
+// first failure stops it, and the finished sections keep their records.
+func (d *Distiller) Distill(ctx context.Context, conv Conversation, firstItem int, earlier []Change) error {
 	listCtx, cancel := context.WithTimeout(ctx, toolTimeout)
 	defer cancel()
 	tools, err := d.Memory.ListMemoryTools(listCtx)
@@ -60,8 +51,8 @@ func (d *Distiller) run(ctx context.Context, conv Conversation, sections []Secti
 	if err != nil {
 		return err
 	}
-	for _, section := range sections {
-		input, err := buildInput(conv, section, earlier, m.earlierNote)
+	for _, section := range splitItems(conv.Items, firstItem, len(conv.Items), maxSectionBytes) {
+		input, err := buildInput(conv, section, earlier)
 		if err != nil {
 			return err
 		}
@@ -69,14 +60,14 @@ func (d *Distiller) run(ctx context.Context, conv Conversation, sections []Secti
 		if err != nil {
 			return err
 		}
-		record.Mode, record.Model, record.Effort, record.InstructionsHash = m.name, d.Model, d.Effort, textHash(m.instructions)
-		a := &agent{Distiller: d, conv: conv, writes: writes, mode: m, run: record}
+		record.Model, record.Effort, record.InstructionsHash = d.Model, d.Effort, textHash(instructions)
+		a := &agent{Distiller: d, conv: conv, writes: writes, run: record}
 		err = a.distill(ctx, siwc.ResponsesRequest{
 			SessionID: fmt.Sprintf("mem4j-distill-%s-%d", conv.SessionID, a.run.StartedAt.UnixMilli()),
 			Model:     d.Model,
 			Reasoning: &siwc.ReasoningConfig{Effort: d.Effort},
 			Input: []siwc.InputItem{
-				siwc.InputMessage{Role: "developer", Content: strings.TrimSpace(m.instructions)},
+				siwc.InputMessage{Role: "developer", Content: strings.TrimSpace(instructions)},
 				siwc.InputMessage{Role: "user", Content: input},
 			},
 			Tools: []siwc.ToolNamespace{conversationTools, memory},
@@ -88,9 +79,6 @@ func (d *Distiller) run(ctx context.Context, conv Conversation, sections []Secti
 		}
 		if err := errors.Join(err, d.Save(a.run)); err != nil {
 			return fmt.Errorf("distill items %d to %d: %w", section.FirstItem, section.LastItem, err)
-		}
-		if m.changesAreLocal {
-			earlier = append(earlier, a.run.Changes()...)
 		}
 	}
 	return nil
@@ -108,7 +96,6 @@ type agent struct {
 	*Distiller
 	conv   Conversation
 	writes map[string]bool // every memory tool, and whether it changes memories
-	mode   mode
 	run    Run
 }
 
@@ -207,7 +194,7 @@ func (a *agent) runTool(ctx context.Context, call siwc.FunctionCall, record *Too
 		return "", err
 	}
 	change := &Change{Tool: call.Name, Reason: why.Reason, EvidencePrompts: why.EvidencePrompts}
-	return a.mode.change(ctx, arguments, change, func() error {
+	return a.saveChange(ctx, arguments, change, func() error {
 		record.Change = change
 		if err := a.Save(a.run); err != nil {
 			record.Change = nil // It is never sent.

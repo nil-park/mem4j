@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -140,5 +141,13 @@ func runStopHook(configPath, logPath, stateDir, turnsDir string, stdin io.Reader
 }
 
 func appendTurnRecord(path string, rec turnRecord) error {
-	return appendJSONLFile(path, rec)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("create directory for %s: %w", path, err)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return writeJSONLine(f, rec)
 }

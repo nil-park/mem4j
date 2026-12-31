@@ -12,23 +12,9 @@ import (
 	"github.com/nil-park/mem4j/internal/remote"
 )
 
-const liveMode = "live"
-
-// Distill saves memories from firstItem to the end of the conversation.
-// earlier holds changes of runs that failed after they changed memories. The
-// first failure stops it, and the finished sections keep their records.
-func (d *Distiller) Distill(ctx context.Context, conv Conversation, firstItem int, earlier []Change) error {
-	return d.run(ctx, conv, splitItems(conv.Items, firstItem, len(conv.Items), maxSectionBytes), mode{
-		name:         liveMode,
-		instructions: instructions,
-		earlierNote:  "changes of earlier runs for this part, which may already be saved; look them up before you create or edit anything",
-		change:       d.saveChange,
-	}, earlier)
-}
-
 // saveChange records the memory before and after the change. The record says
 // that the change is pending before the server gets it, so that a run that is
-// killed still shows it.
+// killed still shows it. begin saves that record.
 func (d *Distiller) saveChange(ctx context.Context, arguments json.RawMessage, change *Change, begin func() error) (string, error) {
 	ref, err := changedMemory(change.Tool, arguments)
 	if err != nil {

@@ -19,9 +19,6 @@ func (r Run) Markdown(items []conversation.Item) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "# 정제 보고: 프롬프트 %d~%d\n\n", r.Section.FirstPrompt, r.Section.LastPrompt)
-	if r.Mode == "trial" {
-		b.WriteString("시험 모드로 실행했으므로 아래 변경은 실제 기억에 반영되지 않았다.\n\n")
-	}
 	if r.Error != "" {
 		fmt.Fprintf(&b, "- 결과: 실패. %s\n", r.Error)
 	} else {

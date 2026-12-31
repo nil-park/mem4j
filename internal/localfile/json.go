@@ -41,14 +41,14 @@ func WriteJSONAtomic(path, tmpPattern string, v any) error {
 		_ = os.Remove(tmpPath)
 		return err
 	}
-	if err := RenameWithRetry(tmpPath, path); err != nil {
+	if err := renameWithRetry(tmpPath, path); err != nil {
 		_ = os.Remove(tmpPath)
 		return err
 	}
 	return nil
 }
 
-func RenameWithRetry(src, dst string) error {
+func renameWithRetry(src, dst string) error {
 	var err error
 	for i, delay := range []time.Duration{0, 5 * time.Millisecond, 15 * time.Millisecond} {
 		if i > 0 {

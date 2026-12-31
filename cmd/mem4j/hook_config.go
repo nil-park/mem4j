@@ -72,16 +72,6 @@ func loadHookConfigBestEffort(path string) hookConfig {
 	return cfg
 }
 
-func checkWorkerAutoMemoryEnabled(configPath string, workDirs []string, entry *hookLogEntry) bool {
-	cfg := loadHookConfigBestEffort(configPath)
-	if !cfg.autoMemoryEnabledFor(workDirs) {
-		entry.Status = "skipped"
-		entry.Reason = "memory_disabled"
-		return false
-	}
-	return true
-}
-
 func defaultMem4jDir() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {

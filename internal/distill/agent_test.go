@@ -14,7 +14,10 @@ import (
 	"github.com/nil-park/mem4j/internal/siwc"
 )
 
-type fakeMemory struct{ calls []string }
+type fakeMemory struct {
+	calls   []string
+	deleted bool
+}
 
 func (f *fakeMemory) ListMemoryTools(context.Context) ([]remote.MemoryTool, error) {
 	schema := json.RawMessage(`{"type":"object","properties":{"key":{"type":"string"}},"required":["key"]}`)
@@ -32,10 +35,15 @@ func (f *fakeMemory) CallMemoryTool(_ context.Context, tool string, input any) (
 	switch {
 	case err != nil:
 		return remote.MemoryResult{}, err
+	case tool == "graph_query" && f.deleted:
+		return remote.MemoryResult{}, nil
 	case tool == "graph_query":
 		return remote.MemoryResult{Text: `{"title":"T","description":"D","occurredAt":"","body":"B","hubs":["app"]}`}, nil
 	case string(raw) == `{"key":"setup"}`:
 		return remote.MemoryResult{}, fmt.Errorf("%w: bad key", remote.ErrSetup)
+	case tool == "statement_delete":
+		f.deleted = true
+		return remote.MemoryResult{Text: "deleted statement \"s1\"\n"}, nil
 	}
 	return remote.MemoryResult{}, errors.New("statement not found")
 }
@@ -66,19 +74,19 @@ func respondWith(t *testing.T, requests *[]siwc.ResponsesRequest, replies ...rep
 	}
 }
 
-func runTrial(t *testing.T, replies ...reply) (Run, []siwc.ResponsesRequest, *fakeMemory, error) {
+func runDistill(t *testing.T, replies ...reply) (Run, []siwc.ResponsesRequest, *fakeMemory, error) {
 	t.Helper()
 	var saved Run
 	var requests []siwc.ResponsesRequest
 	memory := &fakeMemory{}
 	d := &Distiller{Memory: memory, Respond: respondWith(t, &requests, replies...), Model: "gpt-6.2-sol", Effort: "high",
 		Save: func(r Run) error { saved = r; return nil }}
-	err := d.Trial(t.Context(), Conversation{Harness: conversation.Claude, SessionID: "s", Items: testItems()}, 2, 2)
+	err := d.Distill(t.Context(), Conversation{Harness: conversation.Claude, SessionID: "s", Items: testItems()[:5]}, 4, nil)
 	return saved, requests, memory, err
 }
 
-func TestTrialRecordsChangesAndSavesNone(t *testing.T) {
-	run, requests, memory, err := runTrial(t,
+func TestDistillChecksAndRecordsToolCalls(t *testing.T) {
+	run, requests, memory, err := runDistill(t,
 		reply{memoryNamespace, "statement_delete", `{"key":"s1","evidencePrompts":[2]}`, ""},
 		reply{memoryNamespace, "statement_delete", `{"key":"s1","reason":"r","evidencePrompts":[1]}`, ""},
 		reply{memoryNamespace, "statement_delete", `{"key":"s1","reason":"r","evidencePrompts":[2,1,2]}`, ""},
@@ -100,7 +108,7 @@ func TestTrialRecordsChangesAndSavesNone(t *testing.T) {
 	if len(changes) != 1 || changes[0].Before.Title != "T" || changes[0].After != nil || changes[0].Reason != "r" || !slices.Equal(changes[0].EvidencePrompts, []int{1, 2}) {
 		t.Errorf("changes = %+v", changes)
 	}
-	if strings.Join(memory.calls, " ") != "graph_query" {
+	if strings.Join(memory.calls, " ") != "graph_query statement_delete graph_query" {
 		t.Errorf("server calls = %v", memory.calls)
 	}
 	if run.Status != StatusOK || run.Report != "보고" || run.FinishedAt == nil {
@@ -128,19 +136,19 @@ func TestTrialRecordsChangesAndSavesNone(t *testing.T) {
 	}
 }
 
-func TestTrialFailuresAreRecorded(t *testing.T) {
-	run, _, _, err := runTrial(t, reply{memoryNamespace, "statement_get", `{"key":"setup"}`, ""})
+func TestDistillFailuresAreRecorded(t *testing.T) {
+	run, _, _, err := runDistill(t, reply{memoryNamespace, "statement_get", `{"key":"setup"}`, ""})
 	if !errors.Is(err, remote.ErrSetup) || run.Status != StatusError || run.Error == "" || len(run.ToolCalls) != 1 {
 		t.Errorf("err = %v, run = %+v", err, run)
 	}
-	if run, _, _, err := runTrial(t, reply{}); err == nil || run.Status != StatusError {
+	if run, _, _, err := runDistill(t, reply{}); err == nil || run.Status != StatusError {
 		t.Errorf("an empty answer was accepted: %+v", run)
 	}
 	endless := make([]reply, maxModelCalls)
 	for i := range endless {
 		endless[i] = reply{conversationNamespace, "search", `{"text":"x"}`, ""}
 	}
-	if run, _, _, err := runTrial(t, endless...); err == nil || len(run.ModelCalls) != maxModelCalls {
+	if run, _, _, err := runDistill(t, endless...); err == nil || len(run.ModelCalls) != maxModelCalls {
 		t.Errorf("err = %v after %d calls", err, len(run.ModelCalls))
 	}
 }
@@ -151,7 +159,7 @@ func TestFailedModelCallIsRecorded(t *testing.T) {
 		Respond: func(context.Context, siwc.ResponsesRequest) (siwc.ResponsesResult, int, error) {
 			return siwc.ResponsesResult{}, 2, errors.New("HTTP 503")
 		}}
-	err := d.Trial(t.Context(), Conversation{Items: testItems()}, 1, 3)
+	err := d.Distill(t.Context(), Conversation{Items: testItems()}, 1, nil)
 	if err == nil || saved.Status != StatusError || len(saved.ModelCalls) != 1 || saved.ModelCalls[0].Retries != 2 || saved.ModelCalls[0].Error != "HTTP 503" {
 		t.Errorf("err = %v, run = %+v", err, saved)
 	}

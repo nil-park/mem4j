@@ -57,7 +57,7 @@ func cutRunes(text string, limit int) (kept string, omitted int) {
 }
 
 // buildInput describes the section to the model.
-func buildInput(conv Conversation, section Section, earlier []Change, earlierNote string) (string, error) {
+func buildInput(conv Conversation, section Section, earlier []Change) (string, error) {
 	var b strings.Builder
 	workDirs, err := encodeJSON(conv.WorkDirs)
 	if err != nil {
@@ -65,7 +65,7 @@ func buildInput(conv Conversation, section Section, earlier []Change, earlierNot
 	}
 	fmt.Fprintf(&b, "<session harness=%q workDirs=%s items=\"%d\"/>\n\n", conv.Harness, workDirs, section.LastItem)
 	if len(earlier) > 0 {
-		fmt.Fprintf(&b, "<earlier_changes note=%q>\n", earlierNote)
+		b.WriteString("<earlier_changes note=\"changes of earlier runs for this part, which may already be saved; look them up before you create or edit anything\">\n")
 		for _, change := range earlier {
 			line, err := encodeJSON(change)
 			if err != nil {

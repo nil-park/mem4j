@@ -6,45 +6,14 @@ import (
 	"os"
 	"path/filepath"
 	"time"
-
-	"github.com/nil-park/mem4j/internal/claudecli"
 )
 
 const maxHookLogBytes int64 = 5 * 1024 * 1024
 
 type hookTokenUsage struct {
-	Input           int `json:"input,omitempty"`
-	CacheCreation5m int `json:"cacheCreation5m,omitempty"`
-	CacheCreation1h int `json:"cacheCreation1h,omitempty"`
-	CacheRead       int `json:"cacheRead,omitempty"`
-	Output          int `json:"output,omitempty"`
-}
-
-func tokenUsageFromCLI(u claudecli.TokenUsage) *hookTokenUsage {
-	if u.IsZero() {
-		return nil
-	}
-	return &hookTokenUsage{
-		Input:           u.InputTokens,
-		CacheCreation5m: u.CacheCreation5m(),
-		CacheCreation1h: u.CacheCreation1h(),
-		CacheRead:       u.CacheReadInputTokens,
-		Output:          u.OutputTokens,
-	}
-}
-
-func addTokenUsage(dst **hookTokenUsage, u claudecli.TokenUsage) {
-	if u.IsZero() {
-		return
-	}
-	if *dst == nil {
-		*dst = &hookTokenUsage{}
-	}
-	(*dst).Input += u.InputTokens
-	(*dst).CacheCreation5m += u.CacheCreation5m()
-	(*dst).CacheCreation1h += u.CacheCreation1h()
-	(*dst).CacheRead += u.CacheReadInputTokens
-	(*dst).Output += u.OutputTokens
+	Input     int `json:"input,omitempty"`
+	CacheRead int `json:"cacheRead,omitempty"`
+	Output    int `json:"output,omitempty"`
 }
 
 type hookLogEntry struct {
@@ -79,15 +48,6 @@ type hookLogEntry struct {
 	DecisionDropped    []string           `json:"decisionDropped,omitempty"`
 	DecisionFallback   bool               `json:"decisionFallback,omitempty"`
 	DecisionError      string             `json:"decisionError,omitempty"`
-	WorkerStarted      bool               `json:"workerStarted,omitempty"`
-	Trigger            string             `json:"trigger,omitempty"`
-	Queued             bool               `json:"queued,omitempty"`
-	TurnRange          string             `json:"turnRange,omitempty"`
-	ChangeCount        int                `json:"changeCount,omitempty"`
-	ProposalCount      int                `json:"proposalCount,omitempty"`
-	GatherMs           int64              `json:"distillMs,omitempty"`
-	GatherModel        string             `json:"distillModel,omitempty"`
-	GatherTokens       *hookTokenUsage    `json:"distillTokens,omitempty"`
 	TopScore           float64            `json:"topScore,omitempty"`
 	Prompts            int                `json:"prompts,omitempty"`
 	UploadBytes        int                `json:"uploadBytes,omitempty"`

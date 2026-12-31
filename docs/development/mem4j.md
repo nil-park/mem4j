@@ -69,7 +69,7 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
   - 트랜스크립트를 읽지 못하면 오류를 로그에 남기고 최근 턴 없이 회상을 계속한다.
 - 프롬프트 실행 로그와 쿼리 병렬화
   - 프롬프트 훅은 단일 쿼리 임베딩으로 `Reminder`·`Statement`·`Event` 세 읽기 쿼리를 병렬 실행해 대기 시간을 줄인다.
-  - 훅과 워커 로그는 세션 ID가 있으면 `~/.config/mem4j/logs/<세션 ID>.jsonl`에, 없으면 `~/.config/mem4j/hook.log`에 JSONL 형식으로 기록한다.
+  - 훅 로그는 세션 ID가 있으면 `~/.config/mem4j/logs/<세션 ID>.jsonl`에, 없으면 `~/.config/mem4j/hook.log`에 JSONL 형식으로 기록한다.
     - `agy` 훅은 `conversationId`를 파일 이름으로 사용한다.
   - 공용 `hook.log`는 5MB를 넘으면 `hook.log.1`로 교체하며, 세션별 로그 파일에는 회전과 크기 상한을 적용하지 않는다.
     - 로그 쓰기가 실패해도 훅 동작은 중단하지 않는다.
@@ -78,7 +78,7 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
 - 타임아웃과 장애 허용
   - `mem4j hook`은 상시 지침과 스코프 목록을 서버에 요청할 때 10초 타임아웃을 적용한다.
     - Claude Code, `agy`, Codex의 프롬프트 훅은 `agy`의 세션 복원과 서버 회상을 합쳐 25초 상한을 적용한다.
-      - 30초 훅 타임아웃 전에 알림과 회상 결과를 출력한다.
+      - 30초 훅 타임아웃 전에 회상 결과를 출력한다.
       - 훅은 남은 시간을 요청에 담고, 서버는 그보다 2초 일찍 응답한다.
     - 서버는 토큰 준비와 `query` 단계에 합쳐서 12초 타임아웃을, `decision` 단계 HTTP 요청마다 10초 타임아웃을 적용한다.
   - 설정·자격 증명·네트워크 오류가 발생해도 종료 코드 0과 빈 응답을 반환한다.
@@ -89,12 +89,9 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
   - 잠금은 짧은 재시도와 총 대기 상한을 적용하며, 오래된 잠금 파일은 제거하고 잠금 획득에 실패하면 상태 쓰기만 건너뛴 채 주입을 계속한다.
   - 주입한 항목의 키는 유형 접두사(`reminder:`, `statement:`, `event:`)를 붙여 상태 파일에 기록하고, 이미 기록된 항목은 다시 주입하지 않는다.
   - 누적된 키는 Claude Code와 Codex에서 `source: "compact"`인 `SessionStart`에서, `agy`에서 `CHECKPOINT` 수 증가 시점에 초기화한다.
-- Claude Code 알림 파일과 소비 방식
-  - 알림 파일은 상태 파일과 같은 디렉터리의 `mem4j-notifications.jsonl`이며, 각 줄은 `{"ts": "<UTC RFC3339>", "text": "<알림 문구>"}` 형식이다.
-  - `claude-user-prompt`는 파일을 고유한 임시 이름으로 바꾼 뒤 읽고 삭제해 기록 프로세스와의 경합을 피한다.
-  - 짧은 프롬프트에서도 미전달 알림이 있으면 알림 블록만 주입한다.
-  - 프롬프트 전체가 `<cross-session-message>` 또는 `<task-notification>` 블록이면 회상(`query`·`decision` 단계 포함)과 알림 전달을 건너뛴다.
-    - 세션 상태 파일, 알림 파일, 보류 파일을 변경하지 않고 현재 턴 번호로 `skipped`만 기록한다.
+- Claude Code에서 사용자가 입력하지 않은 프롬프트
+  - 프롬프트 전체가 `<cross-session-message>` 또는 `<task-notification>` 블록이면 회상(`query`·`decision` 단계 포함)을 건너뛴다.
+    - 세션 상태 파일을 변경하지 않고 현재 턴 번호로 `skipped`만 기록한다.
     - 사유에는 `peer_prompt` 또는 `task_notification`을 적는다.
 - 도구 호출 식별자와 턴 기록
   - `claude-post-tool-use`는 그래프를 조회하지 않고 도구 호출에서 식별자를 추출해 턴 상태에 기록한다.
@@ -161,63 +158,10 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
     - 응답을 받지 못하면 같은 기록을 두 번 보낼 수 있으므로, 로그를 읽을 때에는 `recallId`마다 하나만 쓴다.
   - Codex와 `agy`에서 마지막 턴을 중단하고 세션을 끝내면 그 턴의 `inject`는 남지 않는다.
 - `config.json` 비활성화 스위치
-  - `autoMemory`가 거짓이면 Claude Code, `agy`, Codex의 모든 훅과 숨김 워커가 빈 응답과 `memory_disabled` 로그만 남기고 종료한다.
-  - 숨김 워커는 작업 파일에 담긴 `workDirs`로 실행 시점에 다시 확인한다.
+  - `autoMemory`가 거짓이면 Claude Code, `agy`, Codex의 모든 훅이 빈 응답과 `memory_disabled` 로그만 남기고 종료한다.
+  - 대화 기록을 전송하는 프로세스는 훅에서 받은 작업 디렉터리로 실행 시점에 다시 확인한다.
 - `agy` `SessionStart` 경고 제약
   - `agy` 훅의 `errorMessage`는 비대화형 `-p` 모드를 비정상 종료로 처리하므로 경고와 설정 오류 전달에 사용하지 않는다.
-- Claude Code 정제 워커
-  - 저장된 대화를 Cloud Run Job에서 정제하므로 훅은 정제 워커를 더 이상 시작하지 않으며, 아래는 남아 있는 코드의 동작이다.
-  - 메인 모델 계열이 `opus` 또는 `fable`일 때에만 작업 파일(`mem4j-gather-job-<트리거>-*.json`)을 생성한다.
-    - 메인 모델 ID는 트랜스크립트의 마지막 비-사이드체인 `assistant` 항목에서 우선 읽고, 없으면 상태 파일의 `model`로 폴백한다.
-    - 정제 워커의 `claude -p` 분기 호출에는 버전이 붙은 ID 대신 계열 별칭(`opus` 또는 `fable`)을 넘긴다.
-    - 숨김 서브커맨드 `mem4j hook claude-distill-worker <작업 파일>`을 분리된 프로세스로 시작하고 즉시 반환한다.
-    - `SessionEnd` 훅은 실행 예산이 1.5초이므로 작업 파일 생성과 프로세스 시작만 수행하고 반환한다.
-  - `SessionEnd` 정제 워커는 운영체제 잠금(`mem4j-gather.lock`)으로 세션당 하나만 실행한다.
-    - Windows에서는 `LockFileEx`, 그 외 OS에서는 `flock`을 사용한다.
-    - `PreCompact`는 잠금을 건너뛰고 병렬로 실행한다.
-    - 워커는 실행 동안 잠금 파일 핸들을 열어 두고, 종료하면 운영체제가 잠금을 해제한다.
-    - 잠금 획득에 실패한 `SessionEnd` 워커는 `mem4j-gather.rerun` 표시를 남기고 종료한다.
-    - 워커는 패스를 마칠 때마다 재실행 예약 표시를 소비하고, 잠금 해제 직후에도 표시를 한 번 더 확인해 경합을 피한다.
-  - 상태 파일의 `lastGatheredTurn`보다 큰 턴만 턴 기록 파일에서 읽어 처리하며, 같은 턴 번호는 마지막 줄을 사용한다.
-    - 성공 뒤에는 처리한 가장 높은 턴 번호로 `lastGatheredTurn`을 올리되, 병렬 `PreCompact` 실행을 고려해 값을 낮추지는 않는다.
-  - 분기 실행에는 별도 타임아웃을 두지 않으며 `--tools "Bash"`, `--allowedTools "Bash(mem4j *)"` 옵션을 적용한다.
-    - 권한과 출력은 `--permission-mode dontAsk`와 `--output-format json`으로 지정하며 `--json-schema`는 사용하지 않는다.
-    - 보고는 최종 응답 텍스트의 JSON 객체로 받으며, `changes`, `instructionProposals`, `usage` 세 필드로 구성한다.
-    - `instructionProposals`는 `scopes`·`title`·`body`·`reason`을, `usage`는 `turn`·`usedKeys`를 포함한다.
-    - `mem4j` 프로세스가 `changes`는 알림 파일에, `instructionProposals`는 `mem4j-pending-instructions.jsonl`에 쓴다.
-    - 처리한 턴마다 `"kind": "gather"` 턴 기록을 덧붙이되, `usedKeys`는 턴별로 적고 `changes`는 해당 패스의 가장 높은 턴 기록에만 한 번 적는다.
-  - `claude-session-end`는 상태 파일의 `sessionEnded`를 참으로 설정하고, `claude-session-start`는 거짓으로 초기화한다.
-    - `sessionEnded`가 참인 상태로 완료된 워커는 알림 파일과 보류 파일 기록을 건너뛰고 턴 기록만 남긴다.
-  - `claude-user-prompt`는 알림 파일과 같은 방식으로 보류 파일을 소비해 알림 블록에 함께 넣으며, 짧은 프롬프트에서도 전달한다.
-  - 세션별 로그에 정제 실행 내역을 기록한다.
-    - `claude-stop`: `turn`
-    - `claude-pre-compact`, `claude-session-end`: `turn`
-    - `claude-distill-worker`: `turn`, `trigger`, `queued`, `turnRange`, `changeCount`, `proposalCount`, `distillMs`, `distillModel`, `distillTokens`
-    - `claude-distill-rerun`: `turn`, `status`(`set` 또는 `consumed`), `trigger`
-
-## 워커 세션 분기
-
-- 아래 전제는 [워커 세션 분기 실험](../experiments/worker-fork-cache.md)의 측정 결과에 근거한다.
-- 워커는 `claude -p --resume <메인 세션 ID> --fork-session`으로 메인 세션을 분기해 실행한다.
-  - 메인 세션과 같은 모델로 실행하면 메인 세션의 프롬프트 캐시를 읽는다.
-  - 모델을 바꾸면 캐시가 무효화된다.
-- 분기 세션은 원본 세션에 기록된 시스템 프롬프트 스냅숏을 그대로 사용한다.
-  - `--append-system-prompt`와 `--system-prompt`는 오류 없이 무시된다.
-  - `--system-prompt-snapshot off`로 스냅숏을 끄면 캐시가 무효화된다.
-  - 캐시를 유지하면서 워커에 역할 지침을 주려면 분기 세션의 첫 사용자 메시지로 전달해야 한다.
-- 도구 사용을 제한하는 방법에 따라 캐시 유지 여부가 다르다.
-  - `--tools`로 도구를 지정하거나 `--settings`로 `PreToolUse` 훅을 추가하면 캐시가 유지된다.
-  - `--disallowedTools`나 `permissions.deny`로 도구를 금지하면 캐시가 무효화된다.
-  - `--json-schema`도 도구 목록을 바꿔 캐시를 무효화하므로 분기 워커에서는 사용하지 않는다.
-- 분기 세션에서도 메인 세션과 같은 훅이 실행된다.
-- `claude -p --output-format json`의 토큰과 비용 필드는 분기 여부에 따라 범위가 다르다.
-  - 분기 호출의 `total_cost_usd`와 `modelUsage`에는 원본 세션의 누적 사용량이 포함된다.
-  - 최상위 `usage` 객체의 토큰 필드만 이번 실행의 전체 API 호출 합계다.
-    - `input_tokens`, `cache_read_input_tokens`, `output_tokens`와 `cache_creation` 아래 `ephemeral_5m_input_tokens`·`ephemeral_1h_input_tokens`를 읽는다.
-    - 로그의 토큰 객체에는 캐시 쓰기를 `cacheCreation5m`과 `cacheCreation1h`로 나누어 기록하며, 구분 값이 없으면 `cache_creation_input_tokens`를 `cacheCreation1h`로 기록한다.
-  - `usage.iterations`는 마지막 API 호출만 포함하므로 사용하지 않는다.
-  - 비분기 호출(과거 `query` 단계와 판정 모델)의 `total_cost_usd`는 해당 호출의 단독 비용이다.
-  - 분기 호출 로그에는 누적 비용을 빼고 최상위 `usage` 토큰만 기록하며, 비분기 호출에는 토큰과 `total_cost_usd`를 함께 기록한다.
 
 ## Sign in with ChatGPT (SIWC) 자격 증명과 토큰 갱신
 
@@ -272,25 +216,6 @@ MEM4J_LIVE=1 go test -count=1 -v -run TestLiveFunctionCalls ./cmd/mem4j
   - 오케스트레이터는 `run.json`의 본문 대신 객체 메타데이터의 `status`, `generation`, `complete`를 읽는다.
     - 메타데이터가 없는 기록은 이 값을 적기 전에 성공한 첫 실행뿐이다.
 - 대화를 읽지 못한 실패는 기록하지 않으므로 연속 실패 횟수에 들어가지 않는다.
-
-## 정제 시험
-
-- `cmd/mem4j-distill`은 GCS에 저장된 대화를 `gpt-6.2-sol`로 정제하고, 기억을 어떻게 바꾸려 했는지 기록만 한다.
-  - 기억 조회와 액세스 토큰 발급에는 배포된 서버를 쓰고, ChatGPT 구독 한도를 쓴다.
-  - 저장하지 않은 변경은 조회 결과에 나타나지 않으므로, 새 기억이 `recall`로 검색되는지는 확인할 수 없다.
-- 서버의 수정 규칙을 고치면 `internal/distill`의 시험용 규칙도 함께 고친다.
-- 대화 파일은 버킷의 `transcripts/<하네스>/<세션 ID>.jsonl.gz`를 디렉터리 구조 그대로 내려받는다.
-  - 작업 디렉터리는 객체 메타데이터의 `workDirs`에서 확인한다.
-- `-from`과 `-to`로 프롬프트 범위를, `-model`과 `-effort`로 모델과 추론 강도를 바꾼다.
-
-```bash
-MEM4J_SERVER_URL="<서버 주소>" go run ./cmd/mem4j-distill \
-  -conversation "transcripts/claude/<세션 ID>.jsonl.gz" -work-dir "<작업 디렉터리>" -out .refs/distill-trial
-```
-
-- 결과는 `-out` 아래의 `<하네스>/<세션 ID>/<시작 시각>/`에 저장한다.
-  - `report.md`에는 모델의 보고와 실제 변경 목록이, `run.json`에는 모든 모델 호출과 도구 호출이 들어 있다.
-  - 대화와 기억의 내용이 그대로 들어 있으므로 커밋하지 않는다.
 
 ## 기억 MCP 도구
 

@@ -28,11 +28,8 @@ type sessionState struct {
 	EntityFilter        bool      `json:"entityFilter,omitempty"`
 	DefaultEntities     []string  `json:"defaultEntities,omitempty"`
 	KnownEntities       []string  `json:"knownEntities,omitempty"`
-	Model               string    `json:"model,omitempty"`
 	InjectedKeys        []string  `json:"injectedKeys,omitempty"`
 	Turn                turnState `json:"turn,omitzero"`
-	LastGatheredTurn    int       `json:"lastGatheredTurn,omitempty"`
-	SessionEnded        bool      `json:"sessionEnded,omitempty"`
 	LastTurnKey         string    `json:"lastTurnKey,omitempty"`
 	LastCheckpointCount int       `json:"lastCheckpointCount,omitempty"`
 	SIWCAuthWarned      bool      `json:"siwcAuthWarned,omitempty"`

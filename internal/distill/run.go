@@ -1,6 +1,6 @@
 // Package distill turns a section of a saved conversation into memories.
 //
-// Lookups and changes go to the mem4j server. A trial only records the changes.
+// Lookups and changes go to the mem4j server.
 package distill
 
 import (
@@ -32,7 +32,6 @@ const (
 
 // Run is the record of one section, saved as run.json.
 type Run struct {
-	Mode      string               `json:"mode"`
 	Harness   conversation.Harness `json:"harness"`
 	SessionID string               `json:"sessionId"`
 	WorkDirs  []string             `json:"workDirs"`
@@ -89,7 +88,7 @@ type ChangeStatus string
 
 const (
 	ChangePending     ChangeStatus = "pending"     // sent, but the run ended before the answer
-	ChangeOK          ChangeStatus = "ok"          // saved, or recorded in a trial
+	ChangeOK          ChangeStatus = "ok"          // saved
 	ChangeFailed      ChangeStatus = "failed"      // refused, so nothing was saved
 	ChangeUnconfirmed ChangeStatus = "unconfirmed" // may have been saved
 )
@@ -113,7 +112,7 @@ func newRun(conv Conversation, section Section) (Run, error) {
 		return Run{}, err
 	}
 	return Run{
-		Mode: liveMode, Harness: conv.Harness, SessionID: conv.SessionID, WorkDirs: conv.WorkDirs, Section: section,
+		Harness: conv.Harness, SessionID: conv.SessionID, WorkDirs: conv.WorkDirs, Section: section,
 		LastPromptID: lastPromptID(done), ItemsHash: hash, Generation: conv.Generation, RulesVersion: conv.RulesVersion,
 		StartedAt: time.Now().UTC(), Status: StatusRunning, ModelCalls: []ModelCall{}, ToolCalls: []ToolCall{},
 	}, nil

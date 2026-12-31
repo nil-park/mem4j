@@ -7,7 +7,6 @@ require (
 	github.com/neo4j/neo4j-go-driver/v5 v5.28.6
 	github.com/yuin/goldmark v1.8.8
 	golang.org/x/oauth2 v0.38.0
-	golang.org/x/sys v0.50.0
 	golang.org/x/text v0.44.0
 )
 
@@ -18,5 +17,6 @@ require (
 	github.com/segmentio/encoding v0.5.4 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 )

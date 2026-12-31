@@ -90,11 +90,11 @@ func TestDistillRecordsWhatTheServerSaved(t *testing.T) {
 	if got := strings.Join(memory.changes, " "); got != `{"key":"s1","title":"new"} {"title":"T2"}` {
 		t.Errorf("sent %s", got)
 	}
-	if run.Mode != "live" || run.Section != (Section{5, 6, 2, 3}) || run.ItemsHash == "" {
+	if run.Section != (Section{5, 6, 2, 3}) || run.ItemsHash == "" {
 		t.Errorf("run = %+v", run)
 	}
 	input := requests[0].Input
-	if !strings.Contains(input[1].(siwc.InputMessage).Content, "may already be saved") || strings.Contains(input[0].(siwc.InputMessage).Content, "Trial mode") {
+	if !strings.Contains(input[1].(siwc.InputMessage).Content, "may already be saved") {
 		t.Errorf("wrong model input: %v", input)
 	}
 }

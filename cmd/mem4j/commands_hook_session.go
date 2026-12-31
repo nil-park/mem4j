@@ -41,7 +41,6 @@ type sessionStartJSONInput struct {
 	ScratchpadDir string `json:"scratchpad_dir"`
 	Cwd           string `json:"cwd"`
 	Source        string `json:"source"`
-	Model         string `json:"model"`
 }
 
 type agySessionStartInput struct {
@@ -55,7 +54,6 @@ type sessionStartInput struct {
 	sessionDir string
 	sessionID  string
 	source     string
-	model      string
 }
 
 func parseSessionStartHook(action string, args []string, stdin io.Reader) (parsedCommand, error) {
@@ -146,10 +144,6 @@ func runSessionStartHookWithDeps(action string, opts hookOptions, stdin io.Reade
 			activeScopes = st.activeScopes(nil)
 			excludedScopes = st.ExcludedScopes
 			entityState = st.entityState()
-			st.SessionEnded = false
-			if in.model != "" {
-				st.Model = in.model
-			}
 			if in.source == "compact" {
 				st.InjectedKeys = nil
 			}
@@ -273,6 +267,5 @@ func decodeSessionStartInput(action string, stdin io.Reader) (sessionStartInput,
 		sessionDir: sessionDir,
 		sessionID:  in.SessionID,
 		source:     in.Source,
-		model:      in.Model,
 	}, nil
 }

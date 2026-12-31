@@ -159,24 +159,11 @@ func runSynchronousPromptHook(action string, opts hookOptions, in promptHookInpu
 		entry.ActiveEntities = defaultEntities
 	}
 
-	var notifBlock string
-	if action == "claude-user-prompt" {
-		notifBlock = consumePromptNotifications(statePath, entry, stderr)
-	}
-
 	if !shouldRecallPrompt(in.prompt) {
-		if notifBlock == "" {
-			if entry.Status != "error" {
-				entry.Status = "skipped"
-			}
-			entry.Reason = "short_prompt"
-			return
+		if entry.Status != "error" {
+			entry.Status = "skipped"
 		}
-		if err := writeHookEventOutput(stdout, "UserPromptSubmit", notifBlock, ""); err != nil {
-			entry.Status = "error"
-			appendEntryError(entry, err)
-			fmt.Fprintln(stderr, "mem4j hook:", err)
-		}
+		entry.Reason = "short_prompt"
 		return
 	}
 
@@ -190,8 +177,8 @@ func runSynchronousPromptHook(action string, opts hookOptions, in promptHookInpu
 		}
 	}
 
-	// Single ceiling below the 30s hook timeout so consumed
-	// notifications and fallback recall items are always written before exit.
+	// The ceiling is below the 30s hook timeout, so that fallback recall items
+	// are always written before exit.
 	hookCtx, hookCancel := context.WithTimeout(context.Background(), promptRecallTimeout)
 	defer hookCancel()
 
@@ -199,35 +186,16 @@ func runSynchronousPromptHook(action string, opts hookOptions, in promptHookInpu
 	out, err := recallFn(hookCtx, cfg.serverURL, buildPromptRecallRequest(opts, in, harness, entry.RecallID, st, activeScopes, defaultEntities, turns))
 	if err != nil {
 		failOpenHook(false, entry, stdout, stderr, err)
-		if notifBlock != "" {
-			_ = writeHookEventOutput(stdout, "UserPromptSubmit", notifBlock, "")
-		}
 		return
 	}
 
 	promptMsg := recordPromptRecallResult(statePath, activeScopes, out, entry, stderr)
 	authWarn := pendingSIWCAuthWarning(out, st.SIWCAuthWarned)
-	if err := writeHookEventOutput(stdout, "UserPromptSubmit", prependNotificationBlock(notifBlock, promptMsg), authWarn); err != nil {
+	if err := writeHookEventOutput(stdout, "UserPromptSubmit", promptMsg, authWarn); err != nil {
 		entry.Status = "error"
 		appendEntryError(entry, err)
 		fmt.Fprintln(stderr, "mem4j hook:", err)
 	} else {
 		updateSIWCAuthWarned(statePath, st.SIWCAuthWarned, authWarn, out, entry, stderr)
 	}
-}
-
-func consumePromptNotifications(statePath string, entry *hookLogEntry, stderr io.Writer) string {
-	notifs, notifErr := consumeNotifications(notificationPathForState(statePath))
-	if notifErr != nil {
-		entry.Status = "error"
-		appendEntryError(entry, notifErr)
-		fmt.Fprintln(stderr, "mem4j hook:", notifErr)
-	}
-	pending, pendingErr := consumePendingInstructions(pendingInstructionPathForState(statePath))
-	if pendingErr != nil {
-		entry.Status = "error"
-		appendEntryError(entry, pendingErr)
-		fmt.Fprintln(stderr, "mem4j hook:", pendingErr)
-	}
-	return prependNotificationBlock(formatNotificationBlock(notifs), formatPendingInstructionBlock(pending))
 }

@@ -43,7 +43,7 @@ make install
 
 - [docs/architecture/key-ideas.md](docs/architecture/key-ideas.md): 백그라운드 워커와 훅 주입 중심의 최상위 설계 아이디어
 - [docs/architecture/memory-graph.md](docs/architecture/memory-graph.md): Neo4j 그래프 스키마와 기억 구성
-- [docs/architecture/runtime.md](docs/architecture/runtime.md): 조회, 훅 연동, 백그라운드 워커 실행 구조
+- [docs/architecture/runtime.md](docs/architecture/runtime.md): 조회, 훅 연동, 원격 정제, 웹 뷰어의 실행 구조
 
 ### 개발·운영·설정
 
