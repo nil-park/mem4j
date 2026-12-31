@@ -16,7 +16,7 @@ import (
 
 const (
 	DecisionModel         = "gemini-decision-2"
-	decisionNoulThreshold = 0.4
+	DecisionThreshold     = 0.4 // memories that score lower are dropped
 	DecisionInputPerM     = 0.10
 	decisionHTTPTimeout   = 10 * time.Second
 	maxDecisionRespBytes  = 4 << 20

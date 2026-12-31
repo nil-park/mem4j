@@ -118,6 +118,14 @@ type hookLogEntry struct {
 	RecallMs           int64                  `json:"recallMs,omitempty"`
 	DurationMs         int64                  `json:"durationMs"`
 	Error              string                 `json:"error,omitempty"`
+
+	// PromptHash and RecallID find the prompt and the injected text in the
+	// transcript after the turn ends.
+	PromptHash          string   `json:"promptHash,omitempty"`
+	RecallID            string   `json:"recallId,omitempty"`
+	InjectedChars       int      `json:"injectedChars,omitempty"`
+	InstructionsOmitted bool     `json:"instructionsOmitted,omitempty"`
+	SentRecallIDs       []string `json:"sentRecallIds,omitempty"`
 }
 
 func resolveHookLogPath(sharedLogPath, sessionID string) (string, bool, error) {

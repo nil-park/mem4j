@@ -44,18 +44,18 @@ type agyInjectOutput struct {
 	InjectSteps []agyInjectStep `json:"injectSteps"`
 }
 
-func formatSessionContext(activeScopes []string, statePath string, insts []graph.Instruction, allScopes []graph.Scope, entityCtx sessionEntityContext, maxRunes int) string {
+func formatSessionContext(activeScopes []string, statePath string, insts []graph.Instruction, allScopes []graph.Scope, entityCtx sessionEntityContext, maxRunes int) (text string, omittedInstructions bool) {
 	if len(insts) == 0 && len(allScopes) == 0 && !entityCtx.Enabled {
-		return ""
+		return "", false
 	}
 	full := buildSessionContext(activeScopes, statePath, insts, allScopes, entityCtx, false)
 	if maxRunes <= 0 || utf8.RuneCountInString(full) <= maxRunes {
-		return full
+		return full, false
 	}
 	if len(insts) > 0 {
-		return buildSessionContext(activeScopes, statePath, nil, allScopes, entityCtx, true)
+		return buildSessionContext(activeScopes, statePath, nil, allScopes, entityCtx, true), true
 	}
-	return full
+	return full, false
 }
 
 func buildSessionContext(activeScopes []string, statePath string, insts []graph.Instruction, allScopes []graph.Scope, entityCtx sessionEntityContext, omittedInstructions bool) string {

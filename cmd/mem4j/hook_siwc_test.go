@@ -192,7 +192,7 @@ func TestPromptHookSIWCOncePerSessionAndClearOnSuccess(t *testing.T) {
 					var stdout, stderr bytes.Buffer
 					entry := hookLogEntry{Event: action, Status: "ok"}
 					runSynchronousPromptHook(action, hookOptions{configPath: cfgPath, threshold: 0.75, limit: 5}, in, statePath, &entry, &stdout, &stderr,
-						func(context.Context, string, recall.Input) (recall.Output, error) {
+						func(context.Context, string, remote.RecallRequest) (recall.Output, error) {
 							return recall.Output{SignIn: state}, nil
 						})
 					return stdout.String()
@@ -234,7 +234,7 @@ func TestPromptHookSIWCOncePerSessionAndClearOnSuccess(t *testing.T) {
 		statePath := filepath.Join(dir, "agy-warn.json")
 		_ = saveSessionState(statePath, sessionState{Scopes: []string{"scope-a"}, SIWCAuthWarned: true})
 		deps := agyPromptDeps{
-			recall: func(context.Context, string, recall.Input) (recall.Output, error) {
+			recall: func(context.Context, string, remote.RecallRequest) (recall.Output, error) {
 				return recall.Output{SignIn: recall.SignedOut}, nil
 			},
 		}
@@ -246,7 +246,7 @@ func TestPromptHookSIWCOncePerSessionAndClearOnSuccess(t *testing.T) {
 		}
 
 		// Clear flag via success, then fail -> injects warning even with no memories.
-		deps.recall = func(context.Context, string, recall.Input) (recall.Output, error) {
+		deps.recall = func(context.Context, string, remote.RecallRequest) (recall.Output, error) {
 			return recall.Output{SignIn: recall.SignedIn}, nil
 		}
 		stdout.Reset()
@@ -256,7 +256,7 @@ func TestPromptHookSIWCOncePerSessionAndClearOnSuccess(t *testing.T) {
 			t.Fatal("agy success must clear SIWCAuthWarned")
 		}
 
-		deps.recall = func(context.Context, string, recall.Input) (recall.Output, error) {
+		deps.recall = func(context.Context, string, remote.RecallRequest) (recall.Output, error) {
 			return recall.Output{SignIn: recall.SignedOut}, nil
 		}
 		stdout.Reset()

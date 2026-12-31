@@ -6,9 +6,13 @@ import (
 	"fmt"
 	"io"
 	"time"
+	"unicode/utf8"
 
+	"github.com/nil-park/mem4j/internal/conversation"
 	"github.com/nil-park/mem4j/internal/query"
 	"github.com/nil-park/mem4j/internal/recall"
+	"github.com/nil-park/mem4j/internal/recalllog"
+	"github.com/nil-park/mem4j/internal/remote"
 )
 
 const promptRecallTimeout = 25 * time.Second
@@ -39,12 +43,12 @@ func resolvePromptConfig(opts hookOptions, workDirs []string, entry *hookLogEntr
 	}
 }
 
-func buildPromptRecallInput(opts hookOptions, in promptHookInput, st sessionState, activeScopes, defaultEntities []string, turns []query.Turn) recall.Input {
+func buildPromptRecallRequest(opts hookOptions, in promptHookInput, harness conversation.Harness, recallID string, st sessionState, activeScopes, defaultEntities []string, turns []query.Turn) remote.RecallRequest {
 	workDir := ""
 	if len(in.workDirs) > 0 {
 		workDir = in.workDirs[0]
 	}
-	return recall.Input{
+	return remote.RecallRequest{Harness: harness, SessionID: in.sessionID, RecallID: recallID, Input: recall.Input{
 		Prompt:          in.prompt,
 		RecentTurns:     turns,
 		WorkingDir:      workDir,
@@ -54,7 +58,7 @@ func buildPromptRecallInput(opts hookOptions, in promptHookInput, st sessionStat
 		InjectedKeys:    st.InjectedKeys,
 		Threshold:       opts.threshold,
 		Limit:           opts.limit,
-	}
+	}}
 }
 
 func recordPromptRecallResult(statePath string, activeScopes []string, out recall.Output, entry *hookLogEntry, stderr io.Writer) string {
@@ -84,12 +88,14 @@ func recordPromptRecallResult(statePath string, activeScopes []string, out recal
 		}
 	}
 
-	return formatPromptContext(activeScopes, out.Reminders, out.Statements, out.Events)
+	text := addRecallID(formatPromptContext(activeScopes, out.Reminders, out.Statements, out.Events), entry.RecallID)
+	entry.InjectedChars += utf8.RuneCountInString(text)
+	return text
 }
 
-type promptRecallFunc func(ctx context.Context, serverURL string, in recall.Input) (recall.Output, error)
+type promptRecallFunc func(ctx context.Context, serverURL string, in remote.RecallRequest) (recall.Output, error)
 
-func recallFromServer(ctx context.Context, serverURL string, in recall.Input) (recall.Output, error) {
+func recallFromServer(ctx context.Context, serverURL string, in remote.RecallRequest) (recall.Output, error) {
 	server, err := openServer(serverURL)
 	if err != nil {
 		return recall.Output{}, err
@@ -100,7 +106,9 @@ func recallFromServer(ctx context.Context, serverURL string, in recall.Input) (r
 func runSynchronousPromptHook(action string, opts hookOptions, in promptHookInput, statePath string, entry *hookLogEntry, stdout, stderr io.Writer, recallFn promptRecallFunc) {
 	var turns []query.Turn
 	var reason string
+	harness := conversation.Claude
 	if action == "codex-user-prompt" {
+		harness = conversation.Codex
 		recent, ordinal, skipReason, err := extractCodexPromptTurns(in.transcriptPath, in.prompt)
 		if err != nil {
 			appendEntryError(entry, fmt.Errorf("read transcript turns: %w", err))
@@ -142,6 +150,7 @@ func runSynchronousPromptHook(action string, opts hookOptions, in promptHookInpu
 		st.applyConfiguredEntities(cfg.entityFilter, cfg.defaultEntities)
 	}
 	entry.Turn = st.Turn.Index
+	entry.PromptHash = promptHash(in.prompt)
 	activeScopes := st.activeScopes(cfg.add)
 	entry.ActiveScopes = activeScopes
 	defaultEntities := st.DefaultEntities
@@ -184,7 +193,8 @@ func runSynchronousPromptHook(action string, opts hookOptions, in promptHookInpu
 	hookCtx, hookCancel := context.WithTimeout(context.Background(), promptRecallTimeout)
 	defer hookCancel()
 
-	out, err := recallFn(hookCtx, cfg.serverURL, buildPromptRecallInput(opts, in, st, activeScopes, defaultEntities, turns))
+	entry.RecallID = recalllog.NewID()
+	out, err := recallFn(hookCtx, cfg.serverURL, buildPromptRecallRequest(opts, in, harness, entry.RecallID, st, activeScopes, defaultEntities, turns))
 	if err != nil {
 		failOpenHook(false, entry, stdout, stderr, err)
 		if notifBlock != "" {

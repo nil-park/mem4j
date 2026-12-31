@@ -34,6 +34,7 @@ const (
 	LoginClientPath    = "/v1/siwc/login/client"
 	LoginFinishPath    = "/v1/siwc/login/finish"
 	ConversationPath   = "/v1/conversation"
+	InjectionsPath     = "/v1/injections"
 
 	MaxRequestBytes = 4 << 20
 	// MaxConversationBytes allows about 16 MB of compressed text in base64.
@@ -52,6 +53,10 @@ var errAPIKeyRejected = fmt.Errorf("%w: the server rejected the API key", ErrSet
 
 type RecallRequest struct {
 	recall.Input
+	Harness   conversation.Harness
+	SessionID string
+	// RecallID ties the server's records to the hook run.
+	RecallID string
 	// TimeoutMs is the time the caller can still wait.
 	TimeoutMs int64
 }
@@ -83,6 +88,35 @@ type SaveConversationRequest struct {
 type SaveConversationResponse struct {
 	// Outdated means that a newer version was already saved.
 	Outdated bool
+}
+
+// MaxInjections is the most injections in one request. It keeps requests well
+// below MaxRequestBytes.
+const MaxInjections = 20
+
+type SaveInjectionsRequest struct {
+	Harness    conversation.Harness
+	SessionID  string
+	Injections []Injection
+}
+
+// Injection is what one hook run put into a session.
+type Injection struct {
+	RecallID   string
+	Time       time.Time
+	HookEvent  string
+	DurationMs int64
+	// Error is set even when only a part failed and Text is not empty.
+	Error string
+	// Text is what the transcript shows, so it can be cut by the harness.
+	Text string
+	// CutFile is the name of the file where the harness saved the whole text.
+	CutFile             string
+	InstructionsOmitted bool
+	// PromptID is the ID of the prompt in the saved conversation.
+	PromptID string
+	// Cancelled means that the prompt never became a part of the conversation.
+	Cancelled bool
 }
 
 type SignInCheck struct {
@@ -162,8 +196,7 @@ func NewClient(serverURL, apiKeyPath string) (*Client, error) {
 	}, nil
 }
 
-func (c *Client) PromptRecall(ctx context.Context, in recall.Input) (recall.Output, error) {
-	req := RecallRequest{Input: in}
+func (c *Client) PromptRecall(ctx context.Context, req RecallRequest) (recall.Output, error) {
 	if deadline, ok := ctx.Deadline(); ok {
 		req.TimeoutMs = time.Until(deadline).Milliseconds()
 	}
@@ -182,6 +215,10 @@ func (c *Client) SaveConversation(ctx context.Context, in SaveConversationReques
 	var out SaveConversationResponse
 	err := c.post(ctx, ConversationPath, in, &out)
 	return out, err
+}
+
+func (c *Client) SaveInjections(ctx context.Context, in SaveInjectionsRequest) error {
+	return c.post(ctx, InjectionsPath, in, nil)
 }
 
 func (c *Client) CheckSignIn(ctx context.Context) (SignInCheck, error) {

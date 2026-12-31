@@ -9,10 +9,13 @@ import (
 	"os"
 	"slices"
 	"time"
+	"unicode/utf8"
 
+	"github.com/nil-park/mem4j/internal/conversation"
 	"github.com/nil-park/mem4j/internal/graph"
 	"github.com/nil-park/mem4j/internal/query"
 	"github.com/nil-park/mem4j/internal/recall"
+	"github.com/nil-park/mem4j/internal/recalllog"
 )
 
 type userPromptSubmitInput struct {
@@ -185,6 +188,9 @@ func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, en
 		}
 	}
 	entry.Turn = st.Turn.Index
+	if newTurn {
+		entry.PromptHash = promptHash(in.prompt)
+	}
 	activeScopes := st.activeScopes(cfg.add)
 	entry.ActiveScopes = activeScopes
 	defaultEntities := st.DefaultEntities
@@ -201,14 +207,20 @@ func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, en
 		writeAgyEmptyOutput(stdout)
 		return
 	}
-	if isSubagent && len(activeScopes) == 0 {
+	if !doRecall && len(activeScopes) == 0 {
 		advanceAgyCheckpoint(statePath, checkpoints, nil, entry, stderr)
-		entry.Status = "skipped"
-		entry.Reason = nonUserPromptReasonSubagent
+		if entry.Status != "error" {
+			entry.Status = "skipped"
+		}
+		entry.Reason = "no_scopes"
+		if isSubagent {
+			entry.Reason = nonUserPromptReasonSubagent
+		}
 		writeAgyEmptyOutput(stdout)
 		return
 	}
 
+	entry.RecallID = recalllog.NewID()
 	hookCtx, hookCancel := context.WithTimeout(context.Background(), promptRecallTimeout)
 	defer hookCancel()
 
@@ -226,8 +238,9 @@ func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, en
 				appendEntryError(entry, sessErr)
 				fmt.Fprintln(stderr, "mem4j hook:", sessErr)
 			} else {
-				injection := buildSessionInjection(sessionContext, activeScopes, st.ExcludedScopes, entityState, statePath, 0)
+				injection := buildSessionInjection(sessionContext, activeScopes, st.ExcludedScopes, entityState, statePath, 0, entry.RecallID)
 				sessionMsg = injection.text
+				entry.InjectedChars += utf8.RuneCountInString(sessionMsg)
 				recordMissingEntities(entry, stderr, injection.missingEntities)
 				st.KnownEntities = injection.entityNames
 				advanceAgyCheckpoint(statePath, checkpoints, injection.entityNames, entry, stderr)
@@ -235,7 +248,7 @@ func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, en
 		}
 	}
 	if doRecall {
-		out, recallErr := deps.recall(hookCtx, cfg.serverURL, buildPromptRecallInput(opts, in, st, activeScopes, defaultEntities, turns))
+		out, recallErr := deps.recall(hookCtx, cfg.serverURL, buildPromptRecallRequest(opts, in, conversation.Agy, entry.RecallID, st, activeScopes, defaultEntities, turns))
 		if recallErr != nil {
 			entry.Status = "error"
 			appendEntryError(entry, recallErr)

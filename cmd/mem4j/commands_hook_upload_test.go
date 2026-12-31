@@ -118,7 +118,7 @@ func TestRunConversationUpload(t *testing.T) {
 			}
 			before := time.Now()
 			saves := 0
-			runConversationUpload(job, &bytes.Buffer{}, func(_ context.Context, serverURL string, in remote.SaveConversationRequest) (remote.SaveConversationResponse, error) {
+			runConversationUpload(job, &bytes.Buffer{}, uploadDeps{saveConversation: func(_ context.Context, serverURL string, in remote.SaveConversationRequest) (remote.SaveConversationResponse, error) {
 				saves++
 				if serverURL != "https://mem4j.example.com" || in.Harness != conversation.Claude || in.SessionID != "s1" || in.Prompts != 1 ||
 					in.RulesVersion != conversation.RulesVersion || !slices.Equal(in.WorkDirs, []string{tc.workDir}) || len(in.Data) == 0 ||
@@ -126,7 +126,7 @@ func TestRunConversationUpload(t *testing.T) {
 					t.Errorf("url = %q, request = %+v", serverURL, in)
 				}
 				return remote.SaveConversationResponse{Outdated: tc.outdated}, tc.err
-			})
+			}})
 			if saves != tc.wantSaves {
 				t.Errorf("saves = %d, want %d", saves, tc.wantSaves)
 			}

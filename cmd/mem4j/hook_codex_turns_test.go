@@ -9,9 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nil-park/mem4j/internal/conversation"
 	"github.com/nil-park/mem4j/internal/graph"
 	"github.com/nil-park/mem4j/internal/query"
 	"github.com/nil-park/mem4j/internal/recall"
+	"github.com/nil-park/mem4j/internal/remote"
 )
 
 func codexAgentMessage(t *testing.T, ts, text string) string {
@@ -121,8 +123,9 @@ func TestCodexPromptHookRecallStateAndOutput(t *testing.T) {
 		}
 		var stdout, stderr bytes.Buffer
 		entry := hookLogEntry{Event: "codex-user-prompt", Status: "ok"}
-		recallFn := func(ctx context.Context, _ string, input recall.Input) (recall.Output, error) {
-			if _, ok := ctx.Deadline(); !ok || input.WorkingDir != "C:/Git/repo" || !slices.Equal(input.DefaultEntities, []string{"repo-a"}) || !slices.Equal(input.KnownEntities, []string{"repo-a"}) || len(input.RecentTurns) != 0 {
+		recallFn := func(ctx context.Context, _ string, input remote.RecallRequest) (recall.Output, error) {
+			if _, ok := ctx.Deadline(); !ok || input.WorkingDir != "C:/Git/repo" || !slices.Equal(input.DefaultEntities, []string{"repo-a"}) || !slices.Equal(input.KnownEntities, []string{"repo-a"}) || len(input.RecentTurns) != 0 ||
+				input.Harness != conversation.Codex || input.SessionID != "session-a" || input.RecallID != entry.RecallID {
 				t.Fatalf("recall input=%+v", input)
 			}
 			if missingTranscript {
@@ -140,7 +143,8 @@ func TestCodexPromptHookRecallStateAndOutput(t *testing.T) {
 			}
 		} else {
 			var out hookContextOutput
-			if err := json.Unmarshal(stdout.Bytes(), &out); err != nil || out.HookSpecificOutput == nil || out.HookSpecificOutput.HookEventName != "UserPromptSubmit" || !strings.Contains(out.HookSpecificOutput.AdditionalContext, "memory body") || entry.PromptOrdinal != 1 {
+			if err := json.Unmarshal(stdout.Bytes(), &out); err != nil || out.HookSpecificOutput == nil || out.HookSpecificOutput.HookEventName != "UserPromptSubmit" || !strings.Contains(out.HookSpecificOutput.AdditionalContext, "memory body") || entry.PromptOrdinal != 1 ||
+				entry.RecallID == "" || recallIDIn(out.HookSpecificOutput.AdditionalContext) != entry.RecallID || entry.InjectedChars == 0 || entry.PromptHash != promptHash(" look up memory\n") {
 				t.Fatalf("output=%s log=%+v err=%v", stdout.String(), entry, err)
 			}
 		}

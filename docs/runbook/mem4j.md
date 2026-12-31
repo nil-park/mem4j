@@ -124,6 +124,19 @@ gcloud run deploy mem4j --region=<리전> --image="<이미지 저장소>/server:
 - 서버와 CLI는 같은 커밋에서 빌드해 함께 바꾼다.
 - 대화 기록을 저장할 버킷 이름은 Cloud Run 환경 변수 `MEM4J_BUCKET`으로 전달한다.
   - 값이 없으면 서버가 시작되지 않으므로, 이미지를 배포하기 전에 Terraform으로 설정한다.
+- 회상 기록을 암호화할 키는 32바이트 무작위 값을 base64로 적어 시크릿에 등록하고, `/secrets/log-key/log-key.txt`에 마운트한다.
+  - 키가 없거나 형식이 맞지 않으면 서버가 시작되지 않으므로, 이미지를 배포하기 전에 마운트한다.
+  - 키를 바꾸면 이전에 남긴 회상 기록의 본문을 읽을 수 없다.
+
+```bash
+openssl rand -base64 32 | gcloud secrets versions add <시크릿 이름> --data-file=-
+```
+
+- 회상 기록은 Cloud Logging에서 세션 ID로 찾는다.
+
+```bash
+gcloud logging read 'resource.labels.service_name="mem4j" AND jsonPayload.sessionId="<세션 ID>" AND jsonPayload.message=("query" OR "decision" OR "inject")' --freshness=7d
+```
 
 ## 정제 Job 배포와 실행
 

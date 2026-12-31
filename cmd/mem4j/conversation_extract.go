@@ -24,10 +24,15 @@ func extractConversation(harness conversation.Harness, transcriptPath string) (*
 	case conversation.Codex:
 		return extractCodexConversation(transcriptPath)
 	case conversation.Agy:
-		// agy reports transcript.jsonl, which cuts long text.
-		return extractAgyConversation(filepath.Join(filepath.Dir(transcriptPath), "transcript_full.jsonl"))
+		return extractAgyConversation(fullAgyTranscriptPath(transcriptPath))
 	}
 	return nil, fmt.Errorf("unknown harness %q", harness)
+}
+
+// fullAgyTranscriptPath replaces the transcript.jsonl that agy reports, which
+// cuts long text.
+func fullAgyTranscriptPath(transcriptPath string) string {
+	return filepath.Join(filepath.Dir(transcriptPath), "transcript_full.jsonl")
 }
 
 // eachTranscriptLine skips lines that are not JSON, such as one that is still

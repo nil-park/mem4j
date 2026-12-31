@@ -108,14 +108,14 @@ func TestAgyPromptHookRecallDedupCheckpointAndNoRetry(t *testing.T) {
 		transcriptPath: transcript,
 	}
 
-	var gotInput recall.Input
+	var gotInput remote.RecallRequest
 	recallCalls := 0
 	deps := agyPromptDeps{
 		fetchSession: func(context.Context, string, []string) (remote.SessionContext, error) {
 			t.Fatal("unexpected session reload when checkpoint count unchanged")
 			return remote.SessionContext{}, nil
 		},
-		recall: func(ctx context.Context, serverURL string, rin recall.Input) (recall.Output, error) {
+		recall: func(ctx context.Context, serverURL string, rin remote.RecallRequest) (recall.Output, error) {
 			recallCalls++
 			if _, ok := ctx.Deadline(); !ok || serverURL != "https://mem4j.example" {
 				t.Fatalf("unexpected recall ctx deadline or server=%q", serverURL)
@@ -180,6 +180,11 @@ func TestAgyPromptHookRecallDedupCheckpointAndNoRetry(t *testing.T) {
 		!strings.Contains(cpOut.InjectSteps[1].SystemMessage.SystemMessage, "stmt body") {
 		t.Fatalf("checkpoint output = %s, err=%v", stdout.String(), err)
 	}
+	for _, step := range cpOut.InjectSteps {
+		if id := recallIDIn(step.SystemMessage.SystemMessage); id == "" || id != entry3.RecallID || id != gotInput.RecallID {
+			t.Errorf("recall ID = %q, log = %q, request = %q", id, entry3.RecallID, gotInput.RecallID)
+		}
+	}
 	stAfterCP, _ := loadSessionState(statePath)
 	if stAfterCP.LastCheckpointCount != 2 || stAfterCP.Turn.Index != 2 {
 		t.Fatalf("state after checkpoint = %+v", stAfterCP)
@@ -188,7 +193,7 @@ func TestAgyPromptHookRecallDedupCheckpointAndNoRetry(t *testing.T) {
 	// Failed recall still records LastTurnKey so next model call in same turn does not retry.
 	in.prompt = "fail once"
 	failCalls := 0
-	deps.recall = func(context.Context, string, recall.Input) (recall.Output, error) {
+	deps.recall = func(context.Context, string, remote.RecallRequest) (recall.Output, error) {
 		failCalls++
 		return recall.Output{}, errors.New("embed down")
 	}
@@ -220,7 +225,7 @@ func TestAgyPromptHookPartialFailuresAndUnreadableTranscript(t *testing.T) {
 			fetchSession: func(context.Context, string, []string) (remote.SessionContext, error) {
 				return remote.SessionContext{}, errors.New("session fetch failed")
 			},
-			recall: func(context.Context, string, recall.Input) (recall.Output, error) {
+			recall: func(context.Context, string, remote.RecallRequest) (recall.Output, error) {
 				return recall.Output{Reminders: []graph.Reminder{{Key: "r1", Body: "recall survives"}}}, nil
 			},
 		}
@@ -249,7 +254,7 @@ func TestAgyPromptHookPartialFailuresAndUnreadableTranscript(t *testing.T) {
 			fetchSession: func(context.Context, string, []string) (remote.SessionContext, error) {
 				return sessionContextWith("session survives", "repo-a"), nil
 			},
-			recall: func(context.Context, string, recall.Input) (recall.Output, error) {
+			recall: func(context.Context, string, remote.RecallRequest) (recall.Output, error) {
 				return recall.Output{}, errors.New("recall failed")
 			},
 		}
@@ -276,7 +281,7 @@ func TestAgyPromptHookPartialFailuresAndUnreadableTranscript(t *testing.T) {
 		_ = saveSessionState(statePath, sessionState{Scopes: []string{"scope-a"}})
 		var seenTurns int
 		deps := agyPromptDeps{
-			recall: func(_ context.Context, _ string, rin recall.Input) (recall.Output, error) {
+			recall: func(_ context.Context, _ string, rin remote.RecallRequest) (recall.Output, error) {
 				seenTurns = len(rin.RecentTurns)
 				return recall.Output{Reminders: []graph.Reminder{{Key: "r1", Body: "still ran"}}}, nil
 			},
@@ -309,7 +314,7 @@ func TestAgyPromptHookSubagentSkipAndCheckpointReload(t *testing.T) {
 		fetchSession: func(context.Context, string, []string) (remote.SessionContext, error) {
 			return sessionContextWith("subagent session restored"), nil
 		},
-		recall: func(context.Context, string, recall.Input) (recall.Output, error) {
+		recall: func(context.Context, string, remote.RecallRequest) (recall.Output, error) {
 			t.Fatal("recall must not run for subagent")
 			return recall.Output{}, nil
 		},
@@ -370,7 +375,7 @@ func TestAgyPromptHookSameTurnCheckpointSkipsRecallAndRetriesReloadOnly(t *testi
 				reloadCalls++
 				return sessionContextWith("session restored", "repo-a"), nil
 			},
-			recall: func(context.Context, string, recall.Input) (recall.Output, error) {
+			recall: func(context.Context, string, remote.RecallRequest) (recall.Output, error) {
 				t.Fatal("recall must not run on same-turn checkpoint")
 				return recall.Output{}, nil
 			},
@@ -404,7 +409,7 @@ func TestAgyPromptHookSameTurnCheckpointSkipsRecallAndRetriesReloadOnly(t *testi
 				}
 				return sessionContextWith("session recovered"), nil
 			},
-			recall: func(context.Context, string, recall.Input) (recall.Output, error) {
+			recall: func(context.Context, string, remote.RecallRequest) (recall.Output, error) {
 				recallCalls++
 				return recall.Output{Reminders: []graph.Reminder{{Key: "r1", Body: "recalled once"}}}, nil
 			},

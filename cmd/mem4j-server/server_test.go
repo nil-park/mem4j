@@ -17,6 +17,7 @@ import (
 	"github.com/nil-park/mem4j/internal/cloudlog"
 	"github.com/nil-park/mem4j/internal/graph"
 	"github.com/nil-park/mem4j/internal/recall"
+	"github.com/nil-park/mem4j/internal/recalllog"
 	"github.com/nil-park/mem4j/internal/remote"
 	"github.com/nil-park/mem4j/internal/siwc"
 )
@@ -56,7 +57,16 @@ func newTestServer(t *testing.T, secrets *fakeSecretManager, embeds *int) *serve
 	}))
 	t.Cleanup(chatGPT.Close)
 	client.ResponsesURL = chatGPT.URL
-	return &server{apiKey: testKey, recall: testDeps(embeds), siwc: client, memory: &memoryTools{}, logger: cloudlog.New(io.Discard)}
+	return &server{apiKey: testKey, recall: testDeps(embeds), siwc: client, memory: &memoryTools{}, recallCipher: testCipher(t), logger: cloudlog.New(io.Discard)}
+}
+
+func testCipher(t *testing.T) *recalllog.Cipher {
+	t.Helper()
+	c, err := recalllog.NewCipher(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }
 
 func connect(t *testing.T, s *server, key string) *remote.Client {
@@ -86,7 +96,7 @@ func TestRejectsRequestsWithoutTheAPIKey(t *testing.T) {
 	for _, apiKey := range []string{testKey, ""} {
 		s.apiKey = apiKey
 		for _, authorization := range []string{"", "Bearer", "Bearer ", "Bearer wrong", "Bearer test", "Basic test-key", "test-key"} {
-			for _, path := range []string{remote.PromptRecallPath, remote.SessionContextPath, remote.LoginFinishPath, remote.AccessTokenPath, "/unknown"} {
+			for _, path := range []string{remote.PromptRecallPath, remote.SessionContextPath, remote.LoginFinishPath, remote.AccessTokenPath, remote.InjectionsPath, "/unknown"} {
 				req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"Prompt":"p","Limit":5}`))
 				req.Header.Set("Authorization", authorization)
 				rec := httptest.NewRecorder()
@@ -116,7 +126,7 @@ func TestSessionContextRequiresScopes(t *testing.T) {
 func TestPromptRecallReturnsSelectedMemories(t *testing.T) {
 	embeds := 0
 	s := newTestServer(t, &fakeSecretManager{versions: []string{encodeSignIn(t, validSignIn())}}, &embeds)
-	out, err := connect(t, s, testKey).PromptRecall(t.Context(), recall.Input{Prompt: "배포", ActiveScopes: []string{"scope-a"}, Threshold: 0.75, Limit: 5})
+	out, err := connect(t, s, testKey).PromptRecall(t.Context(), remote.RecallRequest{Input: recall.Input{Prompt: "배포", ActiveScopes: []string{"scope-a"}, Threshold: 0.75, Limit: 5}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +139,7 @@ func TestPromptRecallReturnsSelectedMemories(t *testing.T) {
 func TestPromptRecallWithoutSignInStillReturnsReminders(t *testing.T) {
 	embeds := 0
 	s := newTestServer(t, &fakeSecretManager{}, &embeds)
-	out, err := connect(t, s, testKey).PromptRecall(t.Context(), recall.Input{Prompt: "배포", ActiveScopes: []string{"scope-a"}, Threshold: 0.75, Limit: 5})
+	out, err := connect(t, s, testKey).PromptRecall(t.Context(), remote.RecallRequest{Input: recall.Input{Prompt: "배포", ActiveScopes: []string{"scope-a"}, Threshold: 0.75, Limit: 5}})
 	if err != nil || out.SignIn != recall.SignedOut || len(out.Reminders) != 1 {
 		t.Errorf("out = %+v, err = %v", out, err)
 	}
@@ -144,7 +154,7 @@ func TestPromptRecallRespondsBeforeASlowTokenRenewalEnds(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), responseMargin+300*time.Millisecond)
 	defer cancel()
-	out, err := connect(t, s, testKey).PromptRecall(ctx, recall.Input{Prompt: "배포", ActiveScopes: []string{"scope-a"}, Threshold: 0.75, Limit: 5})
+	out, err := connect(t, s, testKey).PromptRecall(ctx, remote.RecallRequest{Input: recall.Input{Prompt: "배포", ActiveScopes: []string{"scope-a"}, Threshold: 0.75, Limit: 5}})
 	if err != nil || out.QueryError == "" || len(out.Reminders) != 1 {
 		t.Errorf("out = %+v, err = %v; want the raw search result", out, err)
 	}

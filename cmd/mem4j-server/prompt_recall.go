@@ -55,10 +55,11 @@ func (s *server) handlePromptRecall(w http.ResponseWriter, r *http.Request) {
 	s.logger.Info("recall finished", "ms", time.Since(start).Milliseconds(),
 		"queryMs", out.QueryMs, "recallMs", out.RecallMs, "decisionMs", out.DecisionMs,
 		"reminders", len(out.Reminders), "statements", len(out.Statements), "events", len(out.Events))
-	if len(out.Errors) > 0 {
-		s.logger.Warn("recall finished with errors", "errors", out.Errors)
+	if len(out.FailedSteps) > 0 {
+		s.logger.Warn("recall finished with errors", "failedSteps", out.FailedSteps)
 	}
 	s.writeJSON(w, http.StatusOK, out)
+	s.logRecall(ctx, in, out)
 }
 
 func (s *server) runQuery(ctx context.Context, in query.Input, renewal *sync.WaitGroup) (query.Result, siwc.ResponsesUsage, error) {

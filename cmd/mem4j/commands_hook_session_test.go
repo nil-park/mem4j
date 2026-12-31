@@ -52,6 +52,9 @@ func TestSessionStartInjectsServerContext(t *testing.T) {
 	if !slices.Equal(entry.MissingEntities, []string{"gone"}) {
 		t.Errorf("missing entities = %v", entry.MissingEntities)
 	}
+	if entry.RecallID == "" || recallIDIn(text) != entry.RecallID || entry.InjectedChars != len([]rune(text)) || entry.InstructionsOmitted {
+		t.Errorf("text = %s, log = %+v", text, entry)
+	}
 	st, err := loadSessionState(filepath.Join(stateDir, "s-short.json"))
 	if err != nil || !slices.Equal(st.KnownEntities, []string{"repo-a", "repo-b"}) {
 		t.Errorf("known entities = %v, err = %v", st.KnownEntities, err)
@@ -61,7 +64,7 @@ func TestSessionStartInjectsServerContext(t *testing.T) {
 	if text, _ := start("codex-session-start", "s-codex", long); !strings.Contains(text, long) {
 		t.Error("Codex must get every instruction")
 	}
-	if text, _ := start("claude-session-start", "s-claude", long); strings.Contains(text, long) || !strings.Contains(text, "mem4j instruction recall -state") {
+	if text, entry := start("claude-session-start", "s-claude", long); strings.Contains(text, long) || !strings.Contains(text, "mem4j instruction recall -state") || !entry.InstructionsOmitted {
 		t.Errorf("Claude Code must get a recall hint instead of long instructions: %d bytes", len(text))
 	}
 }

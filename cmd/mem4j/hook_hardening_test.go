@@ -92,7 +92,7 @@ func TestPruneStaleStateFilesAndAtomicSave(t *testing.T) {
 
 func TestFormatSessionContextFallsBackToActiveFetchOverLimit(t *testing.T) {
 	longBody := strings.Repeat("가", 9500)
-	text := formatSessionContext(
+	text, _ := formatSessionContext(
 		[]string{"박광석", "코드 작성"},
 		`C:\tmp\scratchpad\mem4j-state.json`,
 		[]graph.Instruction{{Key: "k1", Title: "긴 지침", Scopes: []string{"박광석", "코드 작성"}, Body: longBody}},
@@ -110,7 +110,7 @@ func TestFormatSessionContextFallsBackToActiveFetchOverLimit(t *testing.T) {
 		t.Fatalf("expected scope list to remain present")
 	}
 
-	noStateText := formatSessionContext(
+	noStateText, _ := formatSessionContext(
 		[]string{"박광석", "코드 작성"},
 		"",
 		[]graph.Instruction{{Key: "k1", Title: "긴 지침", Scopes: []string{"박광석", "코드 작성"}, Body: longBody}},

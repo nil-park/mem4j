@@ -150,6 +150,16 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
   - Claude Code와 Codex에서 중단한 턴은 `Stop`이 실행되지 않을 수 있으며, 다음 턴의 전송에 포함된다.
   - 세션별 로그의 `conversation-upload` 항목에 `prompts`와 압축한 크기 `uploadBytes`를 기록한다.
     - 더 늦게 읽은 대화가 이미 저장되어 있으면 `outdated` 사유로 `skipped`를 기록한다.
+- 회상 기록
+  - 동작 규칙은 [실행 구조 문서](../architecture/runtime.md#회상-기록)를 따른다.
+  - 훅이 받은 프롬프트 글은 앞뒤 공백을 빼면 대화에서 뽑은 프롬프트 글과 같다고 전제한다.
+    - 훅 로그의 `promptHash`로 대화의 프롬프트를 찾고, 같은 글이 여러 번이면 시각이 가까운 것끼리 짝짓는다.
+    - Claude Code의 스킬이나 사용자 지정 `/` 명령은 대화에 프롬프트로 남지 않으므로, 취소한 프롬프트와 똑같이 기록된다.
+  - 하네스가 자른 주입문에도 첫 두 줄은 남는다고 전제한다.
+    - Claude Code의 주입문은 자르기 전 글이 남는 `hook_success` 대신 `hook_additional_context`에서 읽는다.
+  - 보낸 기록의 ID는 세션별 로그에서 `conversation-upload` 항목의 `sentRecallIds`에 적는다.
+    - 응답을 받지 못하면 같은 기록을 두 번 보낼 수 있으므로, 로그를 읽을 때에는 `recallId`마다 하나만 쓴다.
+  - Codex와 `agy`에서 마지막 턴을 중단하고 세션을 끝내면 그 턴의 `inject`는 남지 않는다.
 - `config.json` 비활성화 스위치
   - `autoMemory`가 거짓이면 Claude Code, `agy`, Codex의 모든 훅과 숨김 워커가 빈 응답과 `memory_disabled` 로그만 남기고 종료한다.
   - 숨김 워커는 작업 파일에 담긴 `workDirs`로 실행 시점에 다시 확인한다.

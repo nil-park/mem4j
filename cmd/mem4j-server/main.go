@@ -1,5 +1,5 @@
 // Command mem4j-server recalls memories, serves memory tools over MCP, and
-// saves conversations on Cloud Run.
+// saves conversations and recall records on Cloud Run.
 package main
 
 import (
@@ -19,6 +19,7 @@ import (
 	"github.com/nil-park/mem4j/internal/cloudlog"
 	"github.com/nil-park/mem4j/internal/graph"
 	"github.com/nil-park/mem4j/internal/recall"
+	"github.com/nil-park/mem4j/internal/recalllog"
 	"github.com/nil-park/mem4j/internal/siwc"
 	"github.com/nil-park/mem4j/internal/vertex"
 	"golang.org/x/oauth2"
@@ -28,6 +29,7 @@ import (
 const (
 	bucketEnv       = "MEM4J_BUCKET"
 	apiKeyPath      = "/secrets/api-key/api-key.txt"
+	logKeyPath      = "/secrets/log-key/log-key.txt"
 	neo4jPath       = "/secrets/neo4j/neo4j.txt"
 	defaultPort     = "8080"
 	shutdownTimeout = 8 * time.Second // Cloud Run kills the instance 10 seconds after SIGTERM.
@@ -47,6 +49,10 @@ func run(logger *slog.Logger) error {
 	defer stop()
 
 	apiKey, err := readAPIKey(apiKeyPath)
+	if err != nil {
+		return err
+	}
+	recallCipher, err := recalllog.ReadCipher(logKeyPath)
 	if err != nil {
 		return err
 	}
@@ -96,6 +102,7 @@ func run(logger *slog.Logger) error {
 		siwc:          siwc.NewClientWithStore(newSecretStore(googleClient, projectID, logger)),
 		conversations: newConversationStore(googleClient, bucket),
 		memory:        &memoryTools{store: store, embed: embedder.Embed},
+		recallCipher:  recallCipher,
 		logger:        logger,
 	}
 	httpServer := &http.Server{

@@ -3,6 +3,7 @@ package recall
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -68,18 +69,31 @@ type Output struct {
 	DecisionFallback   bool
 	DecisionError      string
 	Errors             []string
+	// FailedSteps names the steps behind Errors. It holds no text from prompts
+	// or memories, so it can be logged.
+	FailedSteps []string
 }
+
+const (
+	stepSearch   = "search"
+	stepEntities = "entities"
+	stepQuery    = "query"
+	stepDecision = "decision"
+)
 
 // Run reports partial failures in the output, so callers can still use what was found.
 func Run(ctx context.Context, in Input, deps Deps) Output {
 	var out Output
 	var errMu sync.Mutex
-	addErr := func(err error) {
+	addErr := func(step string, err error) {
 		if err == nil {
 			return
 		}
 		errMu.Lock()
 		out.Errors = append(out.Errors, err.Error())
+		if !slices.Contains(out.FailedSteps, step) {
+			out.FailedSteps = append(out.FailedSteps, step)
+		}
 		errMu.Unlock()
 	}
 
@@ -148,7 +162,7 @@ func Run(ctx context.Context, in Input, deps Deps) Output {
 		if len(errs) > 0 {
 			rawErr = errs[0]
 			for _, e := range errs[1:] {
-				addErr(e)
+				addErr(stepSearch, e)
 			}
 		}
 	}()
@@ -162,7 +176,7 @@ func Run(ctx context.Context, in Input, deps Deps) Output {
 		listCancel()
 		if err != nil {
 			entitiesErr = err
-			addErr(err)
+			addErr(stepEntities, err)
 			return
 		}
 		entCtx := ResolveEntities(EntityState{Enabled: true, Defaults: in.DefaultEntities}, allEntities)
@@ -216,7 +230,7 @@ func Run(ctx context.Context, in Input, deps Deps) Output {
 		if qErr != nil {
 			out.QueryError = qErr.Error()
 			out.SignIn = SignInStateOf(qErr)
-			addErr(qErr)
+			addErr(stepQuery, qErr)
 			return
 		}
 		out.SignIn = SignedIn
@@ -229,7 +243,7 @@ func Run(ctx context.Context, in Input, deps Deps) Output {
 	queryWG.Wait()
 	if rawErr != nil {
 		out.RawSearchFailed = true
-		addErr(rawErr)
+		addErr(stepSearch, rawErr)
 	}
 
 	var (
@@ -285,7 +299,7 @@ func Run(ctx context.Context, in Input, deps Deps) Output {
 	extraS, extraE, queryVecs, lookupErrs := fetchQueryCandidates(ctx, targetEntities, queryRes.Queries, in.Threshold, in.Limit, deps)
 	out.RecallMs = time.Since(lookupStart).Milliseconds()
 	for _, err := range lookupErrs {
-		addErr(err)
+		addErr(stepSearch, err)
 	}
 
 	var mergedS []graph.Statement
@@ -308,7 +322,7 @@ func Run(ctx context.Context, in Input, deps Deps) Output {
 			scoreVecs = [][]float64{rawVec}
 		}
 		if err := scoreUnscoredCandidates(ctx, candidates, scoreVecs, deps.ScoreByKeys); err != nil {
-			addErr(err)
+			addErr(stepSearch, err)
 		}
 	}
 	candidates = capCandidates(candidates, maxDecisionCandidates)
@@ -338,7 +352,7 @@ func Run(ctx context.Context, in Input, deps Deps) Output {
 	decRes, decErr := deps.Decide(ctx, decInput, decCandidates)
 	out.DecisionMs = time.Since(decStart).Milliseconds()
 	if decErr != nil {
-		addErr(decErr)
+		addErr(stepDecision, decErr)
 		applyDecisionFallbackOnErr(&out, emptyQuery, newRawS, newRawE, candKeys, decErr)
 		return out
 	}
@@ -351,7 +365,7 @@ func Run(ctx context.Context, in Input, deps Deps) Output {
 
 	for _, c := range candidates {
 		score, ok := decRes.Scores[c.typedKey]
-		if ok && score >= decisionNoulThreshold {
+		if ok && score >= DecisionThreshold {
 			out.DecisionKept = append(out.DecisionKept, c.typedKey)
 			if c.statement != nil {
 				out.Statements = append(out.Statements, *c.statement)

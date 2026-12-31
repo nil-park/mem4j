@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nil-park/mem4j/internal/recall"
+	"github.com/nil-park/mem4j/internal/recalllog"
 	"github.com/nil-park/mem4j/internal/remote"
 )
 
@@ -178,6 +180,7 @@ func runSessionStartHookWithDeps(action string, opts hookOptions, stdin io.Reade
 		pruneStaleStateFiles("", statePath, stateRetention, start)
 	}
 
+	entry.RecallID = recalllog.NewID()
 	ctx, cancel := context.WithTimeout(context.Background(), hookTimeout)
 	defer cancel()
 	sessionContext, err := deps.fetchSession(ctx, cfg.ServerURL, activeScopes)
@@ -195,7 +198,9 @@ func runSessionStartHookWithDeps(action string, opts hookOptions, stdin io.Reade
 	if action == "claude-session-start" {
 		maxRunes = claudeSessionSoftLimit
 	}
-	injection := buildSessionInjection(sessionContext, activeScopes, excludedScopes, entityState, statePath, maxRunes)
+	injection := buildSessionInjection(sessionContext, activeScopes, excludedScopes, entityState, statePath, maxRunes, entry.RecallID)
+	entry.InjectedChars = utf8.RuneCountInString(injection.text)
+	entry.InstructionsOmitted = injection.instructionsOmitted
 	persistKnownEntities(statePath, injection.entityNames, &entry, stderr)
 	recordMissingEntities(&entry, stderr, injection.missingEntities)
 	if err := siwcCheck.emit(statePath, &entry, stderr, func(authWarn string) error {
@@ -221,18 +226,21 @@ func persistKnownEntities(statePath string, entityNames []string, entry *hookLog
 }
 
 type sessionInjection struct {
-	text            string
-	entityNames     []string
-	missingEntities []string
+	text                string
+	instructionsOmitted bool
+	entityNames         []string
+	missingEntities     []string
 }
 
-func buildSessionInjection(sc remote.SessionContext, activeScopes, excludedScopes []string, entityState sessionEntityState, statePath string, maxRunes int) sessionInjection {
+func buildSessionInjection(sc remote.SessionContext, activeScopes, excludedScopes []string, entityState sessionEntityState, statePath string, maxRunes int, recallID string) sessionInjection {
 	entityCtx := recall.ResolveEntities(entityState, sc.Entities)
 	allScopes := filterExcludedScopes(sc.AllScopes, excludedScopes)
+	text, omitted := formatSessionContext(activeScopes, statePath, sc.Instructions, allScopes, entityCtx, maxRunes)
 	return sessionInjection{
-		text:            formatSessionContext(activeScopes, statePath, sc.Instructions, allScopes, entityCtx, maxRunes),
-		entityNames:     entityCtx.AllNames,
-		missingEntities: entityCtx.Missing,
+		text:                addRecallID(text, recallID),
+		instructionsOmitted: omitted,
+		entityNames:         entityCtx.AllNames,
+		missingEntities:     entityCtx.Missing,
 	}
 }
 

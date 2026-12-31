@@ -31,6 +31,13 @@ var prices = map[string]struct{ short, long Price }{
 	},
 }
 
+// Cost is for one request without cache writes. The input tokens leave out
+// cached ones. It returns 0 for an unknown model.
+func Cost(model string, input, cacheRead, output int) float64 {
+	price, _ := Lookup(model, input+cacheRead)
+	return (float64(input)*price.InputPerM + float64(cacheRead)*price.CacheReadPerM + float64(output)*price.OutputPerM) / 1_000_000
+}
+
 // Lookup takes the input tokens of one request, including cached ones.
 func Lookup(model string, inputTokens int) (Price, bool) {
 	tiers, ok := prices[model]

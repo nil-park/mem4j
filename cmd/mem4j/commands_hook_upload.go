@@ -32,7 +32,14 @@ type uploadJob struct {
 	logPath        string
 }
 
-type saveConversationFunc func(ctx context.Context, serverURL string, in remote.SaveConversationRequest) (remote.SaveConversationResponse, error)
+type uploadDeps struct {
+	saveConversation func(ctx context.Context, serverURL string, in remote.SaveConversationRequest) (remote.SaveConversationResponse, error)
+	saveInjections   func(ctx context.Context, serverURL string, in remote.SaveInjectionsRequest) error
+}
+
+func defaultUploadDeps() uploadDeps {
+	return uploadDeps{saveConversation: saveConversationOnServer, saveInjections: saveInjectionsOnServer}
+}
 
 func saveConversationOnServer(ctx context.Context, serverURL string, in remote.SaveConversationRequest) (remote.SaveConversationResponse, error) {
 	server, err := openServer(serverURL)
@@ -40,6 +47,14 @@ func saveConversationOnServer(ctx context.Context, serverURL string, in remote.S
 		return remote.SaveConversationResponse{}, err
 	}
 	return server.SaveConversation(ctx, in)
+}
+
+func saveInjectionsOnServer(ctx context.Context, serverURL string, in remote.SaveInjectionsRequest) error {
+	server, err := openServer(serverURL)
+	if err != nil {
+		return err
+	}
+	return server.SaveInjections(ctx, in)
 }
 
 func (j uploadJob) args() []string {
@@ -173,25 +188,25 @@ func parseConversationUploadHook(args []string) (parsedCommand, error) {
 	return parsedCommand{
 		exec: func(_, stderr io.Writer) error {
 			time.Sleep(transcriptFlushDelay)
-			runConversationUpload(job, stderr, saveConversationOnServer)
+			runConversationUpload(job, stderr, defaultUploadDeps())
 			return nil
 		},
 	}, nil
 }
 
-func runConversationUpload(job uploadJob, stderr io.Writer, save saveConversationFunc) {
+func runConversationUpload(job uploadJob, stderr io.Writer, deps uploadDeps) {
 	start := time.Now()
 	entry := hookLogEntry{Event: "conversation-upload", Turn: job.turn, Status: "ok"}
 	defer func() {
 		entry.DurationMs = time.Since(start).Milliseconds()
 		appendHookLog(job.logPath, job.sessionID, entry)
 	}()
-	if err := uploadConversation(job, start, &entry, save); err != nil {
+	if err := uploadConversation(job, start, &entry, deps); err != nil {
 		logWorkerError(&entry, stderr, err)
 	}
 }
 
-func uploadConversation(job uploadJob, readAt time.Time, entry *hookLogEntry, save saveConversationFunc) error {
+func uploadConversation(job uploadJob, readAt time.Time, entry *hookLogEntry, deps uploadDeps) error {
 	cfg, err := loadHookConfig(job.configPath)
 	if err != nil {
 		return err
@@ -220,7 +235,7 @@ func uploadConversation(job uploadJob, readAt time.Time, entry *hookLogEntry, sa
 	entry.UploadBytes = len(data)
 	ctx, cancel := context.WithTimeout(context.Background(), uploadTimeout)
 	defer cancel()
-	out, err := save(ctx, cfg.ServerURL, remote.SaveConversationRequest{
+	out, err := deps.saveConversation(ctx, cfg.ServerURL, remote.SaveConversationRequest{
 		Harness: job.harness, SessionID: job.sessionID, ReadAt: readAt, Prompts: conv.Prompts,
 		RulesVersion: conversation.RulesVersion, WorkDirs: job.workDirs, Data: data,
 	})
@@ -229,6 +244,9 @@ func uploadConversation(job uploadJob, readAt time.Time, entry *hookLogEntry, sa
 	}
 	if out.Outdated {
 		entry.Status, entry.Reason = "skipped", "outdated"
+	}
+	if err := sendInjections(ctx, cfg.ServerURL, job, conv.Items, entry, deps); err != nil {
+		return fmt.Errorf("send injections: %w", err)
 	}
 	return nil
 }

@@ -111,7 +111,7 @@ func TestBuildSessionEntityContextFiltersMissingNames(t *testing.T) {
 
 func TestFormatSessionContextEntitySection(t *testing.T) {
 	t.Run("disabled omits entity section", func(t *testing.T) {
-		text := formatSessionContext(
+		text, _ := formatSessionContext(
 			[]string{"user-a"},
 			"C:/tmp/state.json",
 			[]graph.Instruction{{Key: "k1", Title: "rule", Scopes: []string{"user-a"}, Body: "body"}},
@@ -132,7 +132,7 @@ func TestFormatSessionContextEntitySection(t *testing.T) {
 			},
 			[]graph.Entity{{Name: "repo-a"}, {Name: "other-repo"}},
 		)
-		text := formatSessionContext(
+		text, _ := formatSessionContext(
 			[]string{"user-a"},
 			`C:\tmp\state.json`,
 			[]graph.Instruction{{Key: "k1", Title: "rule", Scopes: []string{"user-a"}, Body: "body"}},
@@ -159,7 +159,7 @@ func TestFormatSessionContextEntitySection(t *testing.T) {
 	})
 
 	t.Run("claude omits empty default section", func(t *testing.T) {
-		text := formatSessionContext(
+		text, _ := formatSessionContext(
 			[]string{"user-a"},
 			"C:/tmp/state.json",
 			nil,

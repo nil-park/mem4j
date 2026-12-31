@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/nil-park/mem4j/internal/recall"
+	"github.com/nil-park/mem4j/internal/recalllog"
 	"github.com/nil-park/mem4j/internal/remote"
 	"github.com/nil-park/mem4j/internal/siwc"
 )
@@ -30,6 +31,7 @@ type server struct {
 	siwc          *siwc.Client
 	conversations *conversationStore
 	memory        *memoryTools
+	recallCipher  *recalllog.Cipher
 	logger        *slog.Logger
 }
 
@@ -46,6 +48,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST "+remote.LoginClientPath, s.handleLoginClient)
 	mux.HandleFunc("POST "+remote.LoginFinishPath, s.handleLoginFinish)
 	mux.HandleFunc("POST "+remote.ConversationPath, s.handleSaveConversation)
+	mux.HandleFunc("POST "+remote.InjectionsPath, s.handleSaveInjections)
 	mux.Handle("POST "+remote.MCPPath, s.memoryMCPHandler())
 	return s.requireAPIKey(mux)
 }

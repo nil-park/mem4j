@@ -164,7 +164,7 @@ func TestHookShortPromptAndFailOpen(t *testing.T) {
 }
 
 func TestHookOutputFormatting(t *testing.T) {
-	sessionText := formatSessionContext(
+	sessionText, _ := formatSessionContext(
 		[]string{"박광석"},
 		`C:\tmp\scratch\mem4j-state.json`,
 		[]graph.Instruction{{Key: "k1", Title: "규칙", Scopes: []string{"박광석"}, Body: "본문"}},
