@@ -91,7 +91,7 @@ func (s *Server) loadSession(ctx context.Context, r *http.Request) (any, error) 
 	var runs []runView
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		entries, err := s.Logs.recallEntries(ctx, session.ID, firstTime(items, object.Updated))
+		entries, err := s.Logs.recallEntries(ctx, session.ID, recallsSince(firstTime(items, object.Updated), time.Now()))
 		if err != nil {
 			s.Logger.Warn("load recall records failed", "error", err)
 			view.RecallError = err.Error()

@@ -25,6 +25,9 @@ const (
 	// A prompt can wait in the queue, and a session can start long before its
 	// first prompt.
 	recallsBefore = 7 * 24 * time.Hour
+	// Cloud Logging keeps entries this long, and searching further back is slow
+	// enough to time out.
+	logRetention = 30 * 24 * time.Hour
 )
 
 // Logs reads the entries of one Google Cloud project.
@@ -39,13 +42,21 @@ type logEntry struct {
 	JSONPayload json.RawMessage
 }
 
+func recallsSince(sessionStart, now time.Time) time.Time {
+	since, oldest := sessionStart.Add(-recallsBefore), now.Add(-logRetention)
+	if since.Before(oldest) {
+		return oldest
+	}
+	return since
+}
+
 func (l *Logs) recallEntries(ctx context.Context, sessionID string, since time.Time) ([]logEntry, error) {
 	filter := fmt.Sprintf(`resource.type="cloud_run_revision"
 resource.labels.service_name=%q
 timestamp>=%q
 jsonPayload.sessionId=%q
 jsonPayload.message=(%q OR %q OR %q)`,
-		recallService, since.Add(-recallsBefore).UTC().Format(time.RFC3339), sessionID,
+		recallService, since.UTC().Format(time.RFC3339), sessionID,
 		recalllog.Query, recalllog.Decision, recalllog.Inject)
 	var entries []logEntry
 	for token := ""; ; {

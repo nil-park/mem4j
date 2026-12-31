@@ -77,6 +77,15 @@ func TestGroupRecalls(t *testing.T) {
 	}
 }
 
+func TestRecallsSinceStaysWithinTheRetention(t *testing.T) {
+	const day = 24 * time.Hour
+	for age, want := range map[time.Duration]time.Duration{day: 8 * day, 23 * day: 30 * day, 24 * day: 30 * day, 400 * day: 30 * day} {
+		if got := start.Sub(recallsSince(start.Add(-age), start)); got != want {
+			t.Errorf("a session from %v ago searches %v back, want %v", age, got, want)
+		}
+	}
+}
+
 func TestTimelineOrder(t *testing.T) {
 	var conv conversation.Conversation
 	conv.Add(conversation.Item{Kind: conversation.KindMessage, Time: minute(5).Format(time.RFC3339), Text: "from another session"})
