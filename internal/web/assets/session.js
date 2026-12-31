@@ -11,6 +11,7 @@ import {
 import { recallCard, recallRows } from "./recalls.js";
 import { runCard } from "./runs.js";
 import { timestamp } from "./timezone.js";
+import { usageCard } from "./usage.js";
 
 const promptsPerPage = 20;
 
@@ -50,12 +51,11 @@ export async function showSession(view, harness, id) {
       refresh,
     ),
     el(
-      "div",
-      "muted",
-      [session.workDirs.join(", "), plural(session.prompts, "prompt"), "saved "]
-        .filter(Boolean)
-        .join(" · "),
-      timestamp(session.savedAt),
+      "dl",
+      "session-facts",
+      fact("Directory", session.workDirs.join(", ") || "-"),
+      fact("Prompts", session.prompts.toLocaleString("en")),
+      fact("Last saved", timestamp(session.savedAt)),
     ),
   );
   if (session.recallError)
@@ -64,6 +64,7 @@ export async function showSession(view, harness, id) {
     view.append(
       notice(`Could not load the distillation runs: ${session.runError}`),
     );
+  if (session.usage.length) view.append(usageCard(session.usage));
   view.append(timeline, more);
 
   let shown = 0;
@@ -100,6 +101,9 @@ export async function showSession(view, harness, id) {
   window.addEventListener("hashchange", showLinkedPrompt, { signal });
   showLinkedPrompt();
 }
+
+const fact = (name, value) =>
+  el("div", "", el("dt", "", name), el("dd", "", value));
 
 function promptCard(prompt, api, session) {
   const card = el("article", "card entry");

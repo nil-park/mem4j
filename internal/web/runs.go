@@ -32,6 +32,8 @@ type runView struct {
 	Report     string         `json:"report,omitempty"`
 	Changes    []changeView   `json:"changes"`
 	ToolCalls  int            `json:"toolCalls"`
+
+	tokens distill.Tokens
 }
 
 type distillSection struct {
@@ -69,6 +71,12 @@ func newRunView(run distill.Run, saved gcs.Object, now time.Time) runView {
 		view.State = distill.StateRunning
 	default:
 		view.State = distill.StateFailed
+	}
+	for _, call := range run.ModelCalls {
+		view.tokens.Input += call.Tokens.Input
+		view.tokens.CacheRead += call.Tokens.CacheRead
+		view.tokens.CacheWrite += call.Tokens.CacheWrite
+		view.tokens.Output += call.Tokens.Output
 	}
 	for _, change := range run.Changes() {
 		name, key := change.Memory()

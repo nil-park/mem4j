@@ -24,7 +24,7 @@ export async function showSessions(view) {
       "card table-wrap",
       el(
         "table",
-        "sessions",
+        "table sessions",
         el(
           "thead",
           "",

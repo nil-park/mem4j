@@ -162,6 +162,24 @@ h1 {
   margin-left: auto;
 }
 
+.session-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 36px;
+  margin: 0;
+}
+
+.session-facts dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.session-facts dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 .button {
   padding: 6px 14px;
   border: 1px solid var(--border);
@@ -213,35 +231,55 @@ h1 {
   overflow-x: auto;
 }
 
-.sessions {
+.table {
   width: 100%;
   border-collapse: collapse;
 }
 
-.sessions th,
-.sessions td {
+.table th,
+.table td {
   padding: 10px 14px;
   border-bottom: 1px solid var(--light-border);
   text-align: left;
 }
 
-.sessions th {
+.table th {
   color: var(--muted);
   font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
 }
 
-.sessions tr:last-child td {
+.table tbody tr:last-child > * {
   border-bottom: 0;
 }
 
-.sessions tbody tr:hover {
+.table tbody tr:hover {
   background: #f8fafc;
 }
 
 .sessions .mono {
   font-size: 13px;
+}
+
+.usage th:not(:first-child),
+.usage td {
+  text-align: right;
+}
+
+.usage tbody th {
+  color: var(--text);
+  font-size: inherit;
+}
+
+.usage .total {
+  background: var(--bg);
+}
+
+.usage .total th,
+.usage .total td {
+  border-top: 2px solid var(--border);
+  font-weight: 600;
 }
 
 .harness {

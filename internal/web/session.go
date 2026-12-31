@@ -69,6 +69,7 @@ type sessionView struct {
 	WorkDirs []string             `json:"workDirs"`
 	Prompts  int                  `json:"prompts"`
 	Timeline []timelineEntry      `json:"timeline"` // the latest first
+	Usage    []usageRow           `json:"usage"`    // without the rows that could not be loaded
 	// The conversation is still shown when the rest cannot be loaded.
 	RecallError string `json:"recallError,omitempty"`
 	RunError    string `json:"runError,omitempty"`
@@ -108,6 +109,16 @@ func (s *Server) loadSession(ctx context.Context, r *http.Request) (any, error) 
 	})
 	wg.Wait()
 	view.Timeline = buildTimeline(items, recalls, runs)
+	view.Usage = []usageRow{}
+	if view.RecallError == "" {
+		view.Usage = append(view.Usage, recallUsage(recalls)...)
+	}
+	if view.RunError == "" {
+		view.Usage = append(view.Usage, distillUsage(runs))
+	}
+	if view.RecallError == "" && view.RunError == "" {
+		view.Usage = append(view.Usage, totalUsage(view.Usage))
+	}
 	return view, nil
 }
 
