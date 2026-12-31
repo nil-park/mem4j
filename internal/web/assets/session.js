@@ -154,8 +154,19 @@ function itemRow(item, api) {
     return toolRow(item, api);
   const row = el("div", `item ${item.kind}`);
   if (itemNames[item.kind]) row.append(chip(itemNames[item.kind]));
-  row.append(textBlock(item.text));
+  row.append(item.html ? markdownBlock(item.html) : textBlock(item.text));
   return row;
+}
+
+function markdownBlock(html) {
+  const block = el("div", "markdown");
+  block.innerHTML = html;
+  for (const link of block.querySelectorAll("a[href]")) {
+    if (/^(https?:|mailto:)/i.test(link.getAttribute("href")))
+      link.target = "_blank";
+    else link.replaceWith(...link.childNodes); // a path on the PC of the session
+  }
+  return block;
 }
 
 function toolRow(item, api) {

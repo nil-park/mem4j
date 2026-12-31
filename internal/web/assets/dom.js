@@ -1,4 +1,5 @@
-// Shared helpers. All text from the server goes through textContent.
+// Shared helpers. Text from the server goes through textContent. Only answers
+// come as HTML, which the server made safe.
 
 export function el(tag, className, ...children) {
   const element = document.createElement(tag);

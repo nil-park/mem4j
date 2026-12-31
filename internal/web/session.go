@@ -141,6 +141,7 @@ type itemView struct {
 	Kind  conversation.Kind `json:"kind"`
 	Time  string            `json:"time,omitempty"`
 	Text  string            `json:"text,omitempty"` // an excerpt for a tool call
+	HTML  string            `json:"html,omitempty"` // replaces the text of an answer
 	Tool  string            `json:"tool,omitempty"`
 	// Check makes sure that the index still means the same item later.
 	Check       string `json:"check,omitempty"`
@@ -156,6 +157,10 @@ func viewItems(items []conversation.Item, offset int) []itemView {
 	for i, item := range items {
 		view := itemView{Index: offset + i, Kind: item.Kind, Time: item.Time, Text: item.Text}
 		switch item.Kind {
+		case conversation.KindAssistant:
+			if html, err := renderMarkdown(item.Text); err == nil {
+				view.HTML, view.Text = html, ""
+			}
 		case conversation.KindToolCall:
 			view.Tool, view.Text = item.Tool, excerpt(item.Text)
 			view.Check, view.Chars = itemCheck(item), utf8.RuneCountInString(item.Text)

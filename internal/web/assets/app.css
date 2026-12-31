@@ -531,6 +531,73 @@ pre {
   border-bottom: 0;
 }
 
+.markdown {
+  overflow-wrap: anywhere;
+}
+
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown :is(p, ul, ol, table, blockquote, pre) {
+  margin: 8px 0;
+}
+
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  margin: 16px 0 8px;
+  font-size: 16px;
+}
+
+.markdown :is(ul, ol) {
+  padding-left: 24px;
+}
+
+.markdown li > :is(ul, ol) {
+  margin: 0;
+}
+
+.markdown code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--muted-surface);
+  font: 0.9em var(--mono);
+}
+
+.markdown pre {
+  padding: 10px 14px;
+  border: 1px solid var(--light-border);
+  border-radius: 6px;
+  background: var(--bg);
+  font: 13px/1.55 var(--mono);
+}
+
+.markdown pre code {
+  padding: 0;
+  background: none;
+  font: inherit;
+}
+
+.markdown blockquote {
+  padding-left: 12px;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+}
+
+.markdown table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.markdown :is(th, td) {
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+}
+
 .item.assistant .text {
   max-height: none;
   padding: 0;
