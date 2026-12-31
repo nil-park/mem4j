@@ -116,8 +116,8 @@ func TestBaselinesCoverOnlyConversationsWithoutASuccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range listProgress(conversations, records) {
-		if p.isDue() != (p.id == "done") {
+	for _, p := range distill.ListProgress(conversations, records) {
+		if p.IsDue() != (p.ID == "done") {
 			t.Errorf("%+v", p)
 		}
 	}

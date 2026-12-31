@@ -61,14 +61,14 @@ func (s store) loadConversation(ctx context.Context, harness conversation.Harnes
 // loadRuns returns the records from the newest one back to the latest that
 // succeeded.
 func (s store) loadRuns(ctx context.Context, harness conversation.Harness, sessionID string) ([]distill.Run, error) {
-	prefix := recordPrefix + distill.SessionDir(harness, sessionID) + "/"
+	prefix := distill.RecordPrefix + distill.SessionDir(harness, sessionID) + "/"
 	records, err := s.listFolder(ctx, prefix)
 	if err != nil {
 		return nil, err
 	}
 	var runs []distill.Run
 	for _, record := range slices.Backward(records) { // Folder names are start times.
-		if path.Base(record.Name) != recordFile {
+		if path.Base(record.Name) != distill.RecordFile {
 			continue
 		}
 		data, err := s.read(ctx, record.Name, record.Generation)
@@ -94,7 +94,7 @@ func (s store) list(ctx context.Context) (conversations, records []gcs.Object, e
 	if conversations, err = s.listFolder(ctx, conversation.ObjectPrefix); err != nil {
 		return nil, nil, err
 	}
-	records, err = s.listFolder(ctx, recordPrefix)
+	records, err = s.listFolder(ctx, distill.RecordPrefix)
 	return conversations, records, err
 }
 
@@ -106,26 +106,21 @@ func (s store) listFolder(ctx context.Context, prefix string) ([]gcs.Object, err
 	return objects, nil
 }
 
-const (
-	recordPrefix = "distill/"
-	recordFile   = "run.json"
-)
-
 // saveRun has its own time limit, because it must also work after SIGTERM.
 func (s store) saveRun(run distill.Run, items []conversation.Item) error {
 	ctx, cancel := context.WithTimeout(context.Background(), saveTimeout)
 	defer cancel()
 	raw, err := json.Marshal(run)
 	if err != nil {
-		return fmt.Errorf("encode %s: %w", recordFile, err)
+		return fmt.Errorf("encode %s: %w", distill.RecordFile, err)
 	}
-	dir := recordPrefix + run.Dir() + "/"
+	dir := distill.RecordPrefix + run.Dir() + "/"
 	metadata := map[string]string{
-		statusMetaKey:     string(run.Status),
-		generationMetaKey: run.Generation,
-		completeMetaKey:   strconv.FormatBool(run.Section.LastItem == len(items)),
+		distill.StatusMetaKey:     string(run.Status),
+		distill.GenerationMetaKey: run.Generation,
+		distill.CompleteMetaKey:   strconv.FormatBool(run.Section.LastItem == len(items)),
 	}
-	if err := s.write(ctx, dir+recordFile, raw, gcs.WriteOptions{ContentType: "application/json; charset=utf-8", Metadata: metadata}); err != nil {
+	if err := s.write(ctx, dir+distill.RecordFile, raw, gcs.WriteOptions{ContentType: "application/json; charset=utf-8", Metadata: metadata}); err != nil {
 		return err
 	}
 	if run.Status == distill.StatusRunning {

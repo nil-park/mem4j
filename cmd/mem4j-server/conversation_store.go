@@ -61,7 +61,7 @@ func (s *conversationStore) Save(ctx context.Context, in remote.SaveConversation
 			ContentType: "application/gzip",
 			Metadata: map[string]string{
 				"readAt":                         in.ReadAt.UTC().Format(time.RFC3339Nano),
-				"prompts":                        strconv.Itoa(in.Prompts),
+				conversation.PromptsMetaKey:      strconv.Itoa(in.Prompts),
 				conversation.RulesVersionMetaKey: strconv.Itoa(in.RulesVersion),
 				conversation.WorkDirsMetaKey:     string(workDirs),
 			},
@@ -85,7 +85,7 @@ func (s *conversationStore) stat(ctx context.Context, name string) (savedConvers
 	saved := savedConversation{generation: object.Generation}
 	var errs [3]error
 	saved.readAt, errs[0] = time.Parse(time.RFC3339Nano, object.Metadata["readAt"])
-	saved.prompts, errs[1] = strconv.Atoi(object.Metadata["prompts"])
+	saved.prompts, errs[1] = strconv.Atoi(object.Metadata[conversation.PromptsMetaKey])
 	saved.rulesVersion, errs[2] = strconv.Atoi(object.Metadata[conversation.RulesVersionMetaKey])
 	if err := errors.Join(errs[:]...); err != nil || saved.generation == "" {
 		return savedConversation{}, fmt.Errorf("saved conversation %s has invalid metadata: %w", name, err)

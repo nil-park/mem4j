@@ -30,28 +30,28 @@ func (s store) saveBaselines(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 	var failures []error
-	for _, p := range listProgress(conversations, records) {
+	for _, p := range distill.ListProgress(conversations, records) {
 		if ctx.Err() != nil {
 			failures = append(failures, ctx.Err())
 			break
 		}
-		if p.succeeded {
+		if p.Succeeded {
 			continue
 		}
-		lastItem, err := s.saveBaseline(ctx, p.session)
+		lastItem, err := s.saveBaseline(ctx, p.Session)
 		if err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", distill.SessionDir(p.harness, p.id), err))
+			failures = append(failures, fmt.Errorf("%s: %w", distill.SessionDir(p.Harness, p.ID), err))
 			continue
 		}
-		logger.Info("baseline saved", "harness", p.harness, "session", p.id, "lastItem", lastItem)
+		logger.Info("baseline saved", "harness", p.Harness, "session", p.ID, "lastItem", lastItem)
 	}
 	return errors.Join(failures...)
 }
 
-func (s store) saveBaseline(ctx context.Context, of session) (lastItem int, err error) {
+func (s store) saveBaseline(ctx context.Context, of distill.Session) (lastItem int, err error) {
 	ctx, cancel := context.WithTimeout(ctx, loadTimeout)
 	defer cancel()
-	conv, err := s.loadConversation(ctx, of.harness, of.id)
+	conv, err := s.loadConversation(ctx, of.Harness, of.ID)
 	if err != nil {
 		return 0, err
 	}

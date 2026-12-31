@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"time"
 	"unicode/utf8"
 
@@ -182,7 +183,8 @@ func runSynchronousPromptHook(action string, opts hookOptions, in promptHookInpu
 	if action == "claude-user-prompt" {
 		var turnErr error
 		turns, turnErr = extractRecentTranscriptTurns(in.transcriptPath, in.prompt)
-		if turnErr != nil {
+		// Claude Code may not have written the transcript yet at the first prompt.
+		if turnErr != nil && !(st.Turn.Index == 1 && errors.Is(turnErr, os.ErrNotExist)) {
 			appendEntryError(entry, fmt.Errorf("read transcript turns: %w", turnErr))
 			fmt.Fprintln(stderr, "mem4j hook:", turnErr)
 		}

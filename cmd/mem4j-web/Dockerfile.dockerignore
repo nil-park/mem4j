@@ -1,0 +1,6 @@
+# Credentials and local notes live in ignored directories here, so list what the build needs.
+*
+!go.mod
+!go.sum
+!internal
+!cmd/mem4j-web

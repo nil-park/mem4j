@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/nil-park/mem4j/internal/cloudlog"
+	"github.com/nil-park/mem4j/internal/distill"
 	"github.com/nil-park/mem4j/internal/gcs"
 	"github.com/nil-park/mem4j/internal/remote"
 	"golang.org/x/oauth2/google"
@@ -30,7 +31,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, logger, os.Args[1:]); err != nil {
-		logger.Error("job failed", "args", os.Args[1:], "error", err)
+		logger.Error(distill.JobFailedLog, "args", os.Args[1:], "error", err)
 		os.Exit(1)
 	}
 }

@@ -68,6 +68,26 @@ func TestPromptHookKeepsNotificationsWhenTheServerIsUnavailable(t *testing.T) {
 	}
 }
 
+func TestPromptHookAcceptsAMissingTranscriptOnlyAtTheFirstPrompt(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
+	cfgPath := filepath.Join(dir, "config.json")
+	writeViewFixture(t, cfgPath, `{"default":{"scopes":["scope-a"]}}`)
+	in := promptHookInput{prompt: "check this prompt", sessionID: "s", transcriptPath: filepath.Join(dir, "missing.jsonl")}
+	noMemories := func(context.Context, string, remote.RecallRequest) (recall.Output, error) {
+		return recall.Output{}, nil
+	}
+	for turn, wantErr := range []bool{false, true} {
+		var stdout, stderr bytes.Buffer
+		entry := hookLogEntry{Status: "ok"}
+		runSynchronousPromptHook("claude-user-prompt", hookOptions{configPath: cfgPath, threshold: 0.75, limit: 5},
+			in, filepath.Join(dir, "state.json"), &entry, &stdout, &stderr, noMemories)
+		if (entry.Error != "") != wantErr {
+			t.Errorf("prompt %d: error = %q", turn+1, entry.Error)
+		}
+	}
+}
+
 func TestSessionStartSIWCCheck(t *testing.T) {
 	dir := t.TempDir()
 	siwcCfg := filepath.Join(dir, "siwc.json")

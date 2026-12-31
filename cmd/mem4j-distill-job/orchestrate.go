@@ -9,6 +9,7 @@ import (
 	"path"
 	"time"
 
+	"github.com/nil-park/mem4j/internal/distill"
 	"github.com/nil-park/mem4j/internal/gcs"
 )
 
@@ -84,7 +85,7 @@ func (o orchestrator) run(ctx context.Context) error {
 	}
 	// Each conversation gets one attempt, so that one cycle cannot use up all
 	// of them.
-	attempted := map[session]bool{}
+	attempted := map[distill.Session]bool{}
 	for {
 		// This comes before the list, so that the list has the final records.
 		if running, err := o.jobs.isRunning(ctx, o.distillJob, ""); err != nil {
@@ -97,18 +98,18 @@ func (o orchestrator) run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		var due []session
+		var due []distill.Session
 		stopped := 0
-		for _, p := range listProgress(conversations, records) {
-			if p.isStopped() {
+		for _, p := range distill.ListProgress(conversations, records) {
+			if p.IsStopped() {
 				stopped++
 			}
-			if p.isDue() && !attempted[p.session] {
-				due = append(due, p.session)
+			if p.IsDue() && !attempted[p.Session] {
+				due = append(due, p.Session)
 			}
 		}
 		if len(due) == 0 || time.Since(start) >= startWindow {
-			o.logger.Info("cycle finished", "attempted", len(attempted), "waiting", len(due), "stopped", stopped)
+			o.logger.Info(distill.CycleFinishedLog, "attempted", len(attempted), "waiting", len(due), "stopped", stopped)
 			return nil
 		}
 		// A lost login or a used-up limit must not count as a failure of every
@@ -124,12 +125,12 @@ func (o orchestrator) run(ctx context.Context) error {
 }
 
 // distill returns an error only when it is unknown whether the job still runs.
-func (o orchestrator) distill(ctx context.Context, s session) error {
-	name, err := o.jobs.start(ctx, o.distillJob, []string{"distill", "-harness=" + string(s.harness), "-session=" + s.id})
+func (o orchestrator) distill(ctx context.Context, s distill.Session) error {
+	name, err := o.jobs.start(ctx, o.distillJob, []string{"distill", "-harness=" + string(s.Harness), "-session=" + s.ID})
 	if err != nil {
 		return err
 	}
-	logger := o.logger.With("harness", s.harness, "session", s.id, "execution", path.Base(name))
+	logger := o.logger.With("harness", s.Harness, "session", s.ID, "execution", path.Base(name))
 	logger.Info("distill job started")
 	succeeded, err := o.jobs.wait(ctx, name)
 	if err != nil {

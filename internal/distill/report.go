@@ -45,16 +45,12 @@ func (r Run) Markdown(items []conversation.Item) string {
 	changes := r.Changes()
 	fmt.Fprintf(&b, "\n## 실제 변경 %d건\n", len(changes))
 	for i, change := range changes {
-		node := change.After
-		if node == nil {
-			node = change.Before
-		}
-		name := "새 기억"
+		name, key := change.Memory()
 		switch {
-		case node != nil && node.Key != "":
-			name = fmt.Sprintf("%s `%s`", node.Title, node.Key)
-		case node != nil:
-			name = node.Name
+		case key != "":
+			name = fmt.Sprintf("%s `%s`", name, key)
+		case name == "":
+			name = "새 기억"
 		}
 		fmt.Fprintf(&b, "\n### %d. `%s`: %s\n\n- 이유: %s\n", i+1, change.Tool, name, change.Reason)
 		for _, prompt := range change.EvidencePrompts {
@@ -66,7 +62,7 @@ func (r Run) Markdown(items []conversation.Item) string {
 		case change.AfterError != "":
 			fmt.Fprintf(&b, "- 저장했지만 변경 후 내용을 조회하지 못했다: %s\n", change.AfterError)
 		default:
-			writeDifferences(&b, change.Before, change.After)
+			writeDifferences(&b, change)
 		}
 	}
 	return b.String()
@@ -97,28 +93,62 @@ func promptExcerpt(items []conversation.Item, prompt int) string {
 	return excerpt
 }
 
-func writeDifferences(b *strings.Builder, before, after *Snapshot) {
-	old, current := before.fields(), after.fields()
-	if after == nil {
+// Memory returns the title and key of a memory, or only the name of a scope or
+// an entity. Both are empty when it is unknown what a change created.
+func (c Change) Memory() (name, key string) {
+	node := c.After
+	if node == nil {
+		node = c.Before
+	}
+	switch {
+	case node == nil:
+		return "", ""
+	case node.Key != "":
+		return node.Title, node.Key
+	default:
+		return node.Name, ""
+	}
+}
+
+// FieldChange is a field with different text before and after a change.
+type FieldChange struct {
+	Name   string // as in the web viewer
+	label  string // as in the report
+	Before string
+	After  string
+	isLong bool
+}
+
+// Fields returns every field of a new or deleted memory that has text.
+func (c Change) Fields() []FieldChange {
+	old, current := c.Before.fields(), c.After.fields()
+	var changed []FieldChange
+	for i := range old {
+		if old[i].text != current[i].text {
+			changed = append(changed, FieldChange{old[i].name, old[i].label, old[i].text, current[i].text, old[i].isLong})
+		}
+	}
+	return changed
+}
+
+func writeDifferences(b *strings.Builder, change Change) {
+	if change.After == nil {
 		b.WriteString("- 삭제한 내용\n")
 	}
-	for i := range old {
-		if after != nil && old[i].text == current[i].text {
-			continue
-		}
+	for _, field := range change.Fields() {
 		write := writeLine
-		if old[i].isLong {
-			if old[i].text != "" && current[i].text != "" {
-				writeBlock(b, old[i].name, "diff", diffLines(old[i].text, current[i].text))
+		if field.isLong {
+			if field.Before != "" && field.After != "" {
+				writeBlock(b, field.label, "diff", strings.Join(field.DiffLines(), "\n"))
 				continue
 			}
 			write = func(b *strings.Builder, name, text string) { writeBlock(b, name, "text", text) }
 		}
-		if old[i].text != "" {
-			write(b, old[i].name+"(변경 전)", old[i].text)
+		if field.Before != "" {
+			write(b, field.label+"(변경 전)", field.Before)
 		}
-		if current[i].text != "" {
-			write(b, current[i].name, current[i].text)
+		if field.After != "" {
+			write(b, field.label, field.After)
 		}
 	}
 }
@@ -134,10 +164,10 @@ func writeBlock(b *strings.Builder, name, language, text string) {
 	fmt.Fprintf(b, "\n%s\n\n%s%s\n%s\n%s\n", name, fence, language, strings.TrimRight(text, "\n"), fence)
 }
 
-// diffLines marks removed lines with "-", added lines with "+", and leaves out
+// DiffLines marks removed lines with "-", added lines with "+", and leaves out
 // the lines that stay.
-func diffLines(before, after string) string {
-	old, current := strings.Split(before, "\n"), strings.Split(after, "\n")
+func (f FieldChange) DiffLines() []string {
+	old, current := splitLines(f.Before), splitLines(f.After)
 	// common[i][j] is the most lines that old[i:] and current[j:] can share.
 	common := make([][]int, len(old)+1)
 	for i := range common {
@@ -166,12 +196,20 @@ func diffLines(before, after string) string {
 			j++
 		}
 	}
-	return strings.Join(lines, "\n")
+	return lines
+}
+
+// splitLines returns no line for a missing field.
+func splitLines(text string) []string {
+	if text == "" {
+		return nil
+	}
+	return strings.Split(text, "\n")
 }
 
 type field struct {
-	name, text string
-	isLong     bool
+	name, label, text string
+	isLong            bool
 }
 
 // fields lists the same fields for every snapshot, including a missing one.
@@ -184,13 +222,13 @@ func (s *Snapshot) fields() []field {
 		disabled = "true"
 	}
 	return []field{
-		{name: "종류", text: strings.Join(s.Labels, ", ")},
-		{name: "이름", text: s.Name},
-		{name: "제목", text: s.Title},
-		{name: "시점", text: s.OccurredAt},
-		{name: "자동 활성화 금지", text: disabled},
-		{name: "연결", text: strings.Join(s.Links, ", ")},
-		{name: "설명", text: s.Description, isLong: true},
-		{name: "본문", text: s.Body, isLong: true},
+		{name: "Kind", label: "종류", text: strings.Join(s.Labels, ", ")},
+		{name: "Name", label: "이름", text: s.Name},
+		{name: "Title", label: "제목", text: s.Title},
+		{name: "Time", label: "시점", text: s.OccurredAt},
+		{name: "Auto-activation off", label: "자동 활성화 금지", text: disabled},
+		{name: "Links", label: "연결", text: strings.Join(s.Links, ", ")},
+		{name: "Description", label: "설명", text: s.Description, isLong: true},
+		{name: "Body", label: "본문", text: s.Body, isLong: true},
 	}
 }

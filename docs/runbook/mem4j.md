@@ -138,6 +138,19 @@ openssl rand -base64 32 | gcloud secrets versions add <시크릿 이름> --data-
 gcloud logging read 'resource.labels.service_name="mem4j" AND jsonPayload.sessionId="<세션 ID>" AND jsonPayload.message=("query" OR "decision" OR "inject")' --freshness=7d
 ```
 
+## 웹 뷰어 이미지 배포
+
+- Cloud Run 서비스 `mem4j-web`도 별도 비공개 리포지토리의 Terraform으로 관리한다.
+  - 앱에 로그인 기능이 없으므로 IAP를 켠 서비스에만 배포한다.
+  - 서버와 같은 `MEM4J_BUCKET`을 설정하고, 같은 경로에 회상 기록의 암호화 키를 마운트한다.
+- 화면 왼쪽 메뉴 아래에 이미지를 빌드한 커밋이 표시된다.
+
+```bash
+docker build --platform linux/amd64 --provenance=false -f cmd/mem4j-web/Dockerfile --build-arg COMMIT="$(git rev-parse --short HEAD)" -t "<이미지 저장소>/web:$(git rev-parse --short HEAD)" .
+docker push "<이미지 저장소>/web:$(git rev-parse --short HEAD)"
+gcloud run deploy mem4j-web --region=<리전> --image="<이미지 저장소>/web:$(git rev-parse --short HEAD)"
+```
+
 ## 정제 Job 배포와 실행
 
 - 저장된 대화는 이미지 하나를 함께 쓰는 Cloud Run Job 두 개로 정제한다.

@@ -117,7 +117,7 @@ func (r *recorder) save(run distill.Run) error {
 		r.failures++
 	}
 	r.logger.Info("section finished", "record", run.Dir(), "status", run.Status, "changes", len(run.Changes()), "costUsd", run.CostUSD)
-	if r.failures >= maxFailures {
+	if r.failures >= distill.MaxFailures {
 		r.logger.Error("this conversation failed too often and is no longer distilled automatically; fix the cause and run the distill job by hand", "failures", r.failures)
 	}
 	return nil

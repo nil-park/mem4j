@@ -30,8 +30,9 @@ var sessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,80}$`)
 // ValidSessionID keeps object names from leaving the folder of the harness.
 func ValidSessionID(id string) bool { return sessionIDPattern.MatchString(id) }
 
-// Metadata keys of a saved conversation that the distillation job reads.
+// Metadata keys of a saved conversation.
 const (
+	PromptsMetaKey      = "prompts"
 	WorkDirsMetaKey     = "workDirs" // a JSON array
 	RulesVersionMetaKey = "rulesVersion"
 )
