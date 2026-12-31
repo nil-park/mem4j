@@ -35,7 +35,11 @@ export const plural = (count, noun) =>
 
 export const notice = (text) => el("div", "notice", text);
 
-const harnessNames = { claude: "Claude Code", codex: "Codex", agy: "agy" };
+const harnessNames = {
+  claude: "Claude Code",
+  codex: "Codex",
+  agy: "Antigravity",
+};
 const harnessIcons = {
   claude: "claude-icon.svg",
   codex: "codex-icon.svg",
