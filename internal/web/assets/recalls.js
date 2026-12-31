@@ -4,9 +4,9 @@ import {
   el,
   formatCost,
   formatDuration,
-  formatTime,
   textBlock,
 } from "./dom.js";
+import { timestamp } from "./timezone.js";
 
 const shownDropped = 5;
 
@@ -19,7 +19,7 @@ export function recallCard(recall) {
       "header",
       "entry-header",
       el("strong", "", recallTitle(recall)),
-      el("time", "muted", formatTime(recall.time)),
+      timestamp(recall.time, "muted"),
     ),
     recallRows(recall),
   );

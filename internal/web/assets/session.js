@@ -2,7 +2,6 @@ import {
   chip,
   disclosure,
   el,
-  formatTime,
   getJSON,
   harnessBadge,
   notice,
@@ -11,6 +10,7 @@ import {
 } from "./dom.js";
 import { recallCard, recallRows } from "./recalls.js";
 import { runCard } from "./runs.js";
+import { timestamp } from "./timezone.js";
 
 const promptsPerPage = 20;
 
@@ -52,13 +52,10 @@ export async function showSession(view, harness, id) {
     el(
       "div",
       "muted",
-      [
-        session.workDirs.join(", "),
-        plural(session.prompts, "prompt"),
-        `saved ${formatTime(session.savedAt)}`,
-      ]
+      [session.workDirs.join(", "), plural(session.prompts, "prompt"), "saved "]
         .filter(Boolean)
         .join(" · "),
+      timestamp(session.savedAt),
     ),
   );
   if (session.recallError)
@@ -116,7 +113,7 @@ function promptCard(prompt, api, session) {
         "",
         prompt.number ? `Prompt #${prompt.number}` : "Before the first prompt",
       ),
-      el("time", "muted", formatTime(prompt.time)),
+      timestamp(prompt.time, "muted"),
     ),
   );
   if (prompt.text) card.append(el("div", "prompt-text", prompt.text));

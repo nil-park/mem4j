@@ -1,5 +1,6 @@
 import { showSession } from "./session.js";
 import { showSessions } from "./sessions.js";
+import { setUpTimeZoneToggle } from "./timezone.js";
 
 const view = document.getElementById("view");
 
@@ -9,4 +10,5 @@ function route() {
   else showSessions(view);
 }
 
+setUpTimeZoneToggle(document.getElementById("time-zone"));
 route();

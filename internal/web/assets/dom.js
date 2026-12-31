@@ -20,16 +20,6 @@ export async function getJSON(url) {
   return body;
 }
 
-const pad = (n) => String(n).padStart(2, "0");
-
-export function formatTime(value) {
-  const at = new Date(value);
-  if (!value || isNaN(at)) return "";
-  const date = [at.getFullYear(), pad(at.getMonth() + 1), pad(at.getDate())];
-  const time = [at.getHours(), at.getMinutes(), at.getSeconds()].map(pad);
-  return `${date.join("-")} ${time.join(":")}`;
-}
-
 export function formatDuration(ms) {
   if (ms < 1000) return `${Math.round(ms)}ms`;
   if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`;

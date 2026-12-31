@@ -96,6 +96,39 @@ a:hover {
   font-weight: 600;
 }
 
+#time-zone {
+  display: flex;
+  margin: 0 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+#time-zone button {
+  flex: 1;
+  padding: 3px 10px;
+  border: 0;
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+#time-zone button:focus-visible {
+  outline-offset: -2px;
+}
+
+#time-zone button[aria-pressed="true"] {
+  background: var(--link);
+  color: #fff;
+  font-weight: 600;
+}
+
+#time-zone button[aria-pressed="true"]:focus-visible {
+  outline-color: #fff;
+}
+
 .commit {
   margin-top: auto;
   padding: 0 12px;
@@ -527,12 +560,22 @@ pre {
 
   .lnb {
     position: static;
-    flex-direction: row;
+    flex-flow: row wrap;
     align-items: center;
+    gap: 4px 8px;
     height: auto;
     padding: 6px 10px;
     border-right: 0;
     border-bottom: 1px solid var(--border);
+  }
+
+  #time-zone {
+    margin: 0;
+  }
+
+  .lnb-link,
+  .commit {
+    white-space: nowrap;
   }
 
   .commit {

@@ -4,12 +4,12 @@ import {
   el,
   formatCost,
   formatDuration,
-  formatTime,
   getJSON,
   plural,
   stateBadge,
   textBlock,
 } from "./dom.js";
+import { timestamp } from "./timezone.js";
 
 export function runCard(run, api) {
   const { firstPrompt, lastPrompt } = run.section;
@@ -34,7 +34,7 @@ export function runCard(run, api) {
       "entry-header",
       el("strong", "", "Distillation"),
       stateBadge(run.state),
-      el("time", "muted", formatTime(run.startedAt)),
+      timestamp(run.startedAt, "muted"),
       el("span", "muted", facts.join(" · ")),
       el("span", "cost", formatCost(run.costUsd)),
     ),

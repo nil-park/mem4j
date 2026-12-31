@@ -1,11 +1,5 @@
-import {
-  el,
-  formatTime,
-  getJSON,
-  harnessBadge,
-  notice,
-  stateBadge,
-} from "./dom.js";
+import { el, getJSON, harnessBadge, notice, stateBadge } from "./dom.js";
+import { timestamp } from "./timezone.js";
 
 export async function showSessions(view) {
   document.title = "Session History - mem4j";
@@ -91,7 +85,7 @@ function sessionRow(session) {
     el("td", "", harnessBadge(session.harness)),
     el("td", "", directory),
     el("td", "", link),
-    el("td", "nowrap", formatTime(session.savedAt)),
+    el("td", "nowrap", timestamp(session.savedAt)),
     el("td", "number", String(session.prompts)),
     el("td", "", stateBadge(session.distilled)),
   );
@@ -108,7 +102,9 @@ async function showCycleFailure(box) {
         el(
           "strong",
           "",
-          `The last distillation cycle failed at ${formatTime(last.time)}.`,
+          "The last distillation cycle failed at ",
+          timestamp(last.time),
+          ".",
         ),
         el("div", "", last.error),
         el(
