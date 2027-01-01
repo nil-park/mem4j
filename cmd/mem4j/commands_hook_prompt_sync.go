@@ -78,7 +78,6 @@ func recordPromptRecallResult(statePath string, activeScopes []string, out recal
 		if err := updateSessionState(statePath, func(cur *sessionState) {
 			if len(injectedKeys) > 0 {
 				cur.InjectedKeys = appendUniqueStrings(cur.InjectedKeys, injectedKeys)
-				cur.Turn.InjectedKeys = appendUniqueStrings(cur.Turn.InjectedKeys, injectedKeys)
 			}
 			if out.KnownEntities != nil {
 				cur.KnownEntities = out.KnownEntities
@@ -132,10 +131,7 @@ func runSynchronousPromptHook(action string, opts hookOptions, in promptHookInpu
 
 	var st sessionState
 	if err := updateSessionState(statePath, func(cur *sessionState) {
-		cur.Turn = turnState{
-			Index:  cur.Turn.Index + 1,
-			Prompt: in.prompt,
-		}
+		cur.Turn.Index++
 		if cfg.loaded {
 			cur.ExcludedScopes = cfg.excluded
 			cur.applyConfiguredEntities(cfg.entityFilter, cfg.defaultEntities)

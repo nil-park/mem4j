@@ -365,7 +365,7 @@ func TestAgyPromptHookSameTurnCheckpointSkipsRecallAndRetriesReloadOnly(t *testi
 		_ = saveSessionState(statePath, sessionState{
 			Scopes:              []string{"scope-a"},
 			InjectedKeys:        []string{"statement:old"},
-			Turn:                turnState{Index: 3, Prompt: "check mid turn"},
+			Turn:                turnState{Index: 3},
 			LastTurnKey:         turnKey,
 			LastCheckpointCount: 0,
 		})

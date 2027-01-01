@@ -240,16 +240,6 @@ gcloud run jobs execute mem4j-distill --region=<리전> --args="distill,-harness
         ]
       }
     ],
-    "PostToolUse": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$HOME/.local/bin/mem4j.exe\" hook claude-post-tool-use"
-          }
-        ]
-      }
-    ],
     "Stop": [
       {
         "hooks": [

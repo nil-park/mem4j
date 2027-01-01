@@ -16,31 +16,28 @@ func TestAutoMemoryDisabledSkipsEveryHookSubcommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	scratchDir := filepath.Join(dir, "scratch")
-	turnsDir := filepath.Join(dir, "turns")
 
 	cases := []struct {
 		action        string
-		extraFlags    []string
 		stdin         string
 		wantOut       string
 		wantSessionID string
 	}{
-		{"claude-session-start", nil, `{"session_id":"s1","scratchpad_dir":` + mustJSON(t, scratchDir) + `}`, "", "s1"},
-		{"agy-session-start", nil, `{"conversationId":"c1","artifactDirectoryPath":` + mustJSON(t, scratchDir) + `}`, "{}\n", "c1"},
-		{"codex-session-start", nil, `{"session_id":"x1","hook_event_name":"SessionStart","source":"startup"}`, "", "x1"},
-		{"claude-user-prompt", nil, `{"session_id":"s1","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"prompt":"hello world test"}`, "", "s1"},
-		{"codex-user-prompt", nil, `{"session_id":"x1","prompt":"hello world test"}`, "", "x1"},
-		{"agy-pre-invocation", nil, `{"conversationId":"c1","artifactDirectoryPath":` + mustJSON(t, scratchDir) + `,"lastUserInput":"hello world test"}`, "{}\n", "c1"},
-		{"claude-post-tool-use", nil, `{"session_id":"s1","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"tool_name":"Bash","tool_input":{"command":"go test"}}`, "", ""},
-		{"claude-stop", []string{"-turns-dir", turnsDir}, `{"session_id":"s1","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"last_assistant_message":"done"}`, "", ""},
-		{"claude-session-end", nil, `{"session_id":"s1","scratchpad_dir":` + mustJSON(t, scratchDir) + `}`, "", ""},
+		{"claude-session-start", `{"session_id":"s1","scratchpad_dir":` + mustJSON(t, scratchDir) + `}`, "", "s1"},
+		{"agy-session-start", `{"conversationId":"c1","artifactDirectoryPath":` + mustJSON(t, scratchDir) + `}`, "{}\n", "c1"},
+		{"codex-session-start", `{"session_id":"x1","hook_event_name":"SessionStart","source":"startup"}`, "", "x1"},
+		{"claude-user-prompt", `{"session_id":"s1","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"prompt":"hello world test"}`, "", "s1"},
+		{"codex-user-prompt", `{"session_id":"x1","prompt":"hello world test"}`, "", "x1"},
+		{"agy-pre-invocation", `{"conversationId":"c1","artifactDirectoryPath":` + mustJSON(t, scratchDir) + `,"lastUserInput":"hello world test"}`, "{}\n", "c1"},
+		{"claude-stop", `{"session_id":"s1","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"last_assistant_message":"done"}`, "", ""},
+		{"claude-session-end", `{"session_id":"s1","scratchpad_dir":` + mustJSON(t, scratchDir) + `}`, "", ""},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.action, func(t *testing.T) {
 			subDir := t.TempDir()
 			logPath := filepath.Join(subDir, "hook.log")
-			args := append([]string{"hook", tc.action, "-config", cfgPath, "-log", logPath}, tc.extraFlags...)
+			args := []string{"hook", tc.action, "-config", cfgPath, "-log", logPath}
 			var stdout, stderr bytes.Buffer
 			if err := run(args, strings.NewReader(tc.stdin), &stdout, &stderr); err != nil {
 				t.Fatalf("%s failed: %v (stderr=%q)", tc.action, err, stderr.String())
@@ -112,28 +109,25 @@ func TestPerDirectoryAutoMemorySwitch(t *testing.T) {
 
 	t.Setenv("CLAUDE_PROJECT_DIR", "C:/Git/disabled")
 	scratchDir := filepath.Join(dir, "scratch")
-	turnsDir := filepath.Join(dir, "turns")
 	cases := []struct {
 		action        string
-		extraFlags    []string
 		stdin         string
 		wantOut       string
 		wantSessionID string
 	}{
-		{"claude-session-start", nil, `{"session_id":"s-d1","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"cwd":"C:/Git/enabled","source":"startup"}`, "", "s-d1"},
-		{"claude-user-prompt", nil, `{"session_id":"s-d2","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"cwd":"C:/Git/enabled","prompt":"hello world test"}`, "", "s-d2"},
-		{"claude-post-tool-use", nil, `{"session_id":"s-d3","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"cwd":"C:/Git/enabled","tool_name":"Bash","tool_input":{"command":"go test"}}`, "", ""},
-		{"claude-stop", []string{"-turns-dir", turnsDir}, `{"session_id":"s-d4","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"cwd":"C:/Git/enabled","last_assistant_message":"done"}`, "", ""},
-		{"claude-session-end", nil, `{"session_id":"s-d6","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"cwd":"C:/Git/enabled"}`, "", ""},
-		{"agy-session-start", nil, `{"conversationId":"a-d1","artifactDirectoryPath":` + mustJSON(t, scratchDir) + `,"workspacePaths":["C:/Git/disabled"]}`, "{}\n", "a-d1"},
-		{"agy-pre-invocation", nil, `{"conversationId":"a-d2","artifactDirectoryPath":` + mustJSON(t, scratchDir) + `,"workspacePaths":["C:/Git/disabled"],"lastUserInput":"hello world test"}`, "{}\n", "a-d2"},
-		{"codex-session-start", nil, `{"session_id":"x-d1","cwd":"C:/Git/disabled","source":"startup"}`, "", "x-d1"},
+		{"claude-session-start", `{"session_id":"s-d1","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"cwd":"C:/Git/enabled","source":"startup"}`, "", "s-d1"},
+		{"claude-user-prompt", `{"session_id":"s-d2","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"cwd":"C:/Git/enabled","prompt":"hello world test"}`, "", "s-d2"},
+		{"claude-stop", `{"session_id":"s-d4","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"cwd":"C:/Git/enabled","last_assistant_message":"done"}`, "", ""},
+		{"claude-session-end", `{"session_id":"s-d6","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"cwd":"C:/Git/enabled"}`, "", ""},
+		{"agy-session-start", `{"conversationId":"a-d1","artifactDirectoryPath":` + mustJSON(t, scratchDir) + `,"workspacePaths":["C:/Git/disabled"]}`, "{}\n", "a-d1"},
+		{"agy-pre-invocation", `{"conversationId":"a-d2","artifactDirectoryPath":` + mustJSON(t, scratchDir) + `,"workspacePaths":["C:/Git/disabled"],"lastUserInput":"hello world test"}`, "{}\n", "a-d2"},
+		{"codex-session-start", `{"session_id":"x-d1","cwd":"C:/Git/disabled","source":"startup"}`, "", "x-d1"},
 	}
 	for _, tc := range cases {
 		t.Run("disabled/"+tc.action, func(t *testing.T) {
 			subDir := t.TempDir()
 			logPath := filepath.Join(subDir, "hook.log")
-			args := append([]string{"hook", tc.action, "-config", cfgPath, "-log", logPath}, tc.extraFlags...)
+			args := []string{"hook", tc.action, "-config", cfgPath, "-log", logPath}
 			var stdout, stderr bytes.Buffer
 			if err := run(args, strings.NewReader(tc.stdin), &stdout, &stderr); err != nil {
 				t.Fatalf("%s failed: %v", tc.action, err)

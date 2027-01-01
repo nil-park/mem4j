@@ -165,10 +165,7 @@ func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, en
 			cur.applyConfiguredEntities(cfg.entityFilter, cfg.defaultEntities)
 		}
 		if newTurn {
-			cur.Turn = turnState{
-				Index:  cur.Turn.Index + 1,
-				Prompt: in.prompt,
-			}
+			cur.Turn.Index++
 			cur.LastTurnKey = turnKey
 		}
 		if needReload {

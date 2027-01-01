@@ -23,7 +23,6 @@ type hookLogEntry struct {
 	PromptOrdinal      int                `json:"promptOrdinal,omitempty"`
 	Status             string             `json:"status"`
 	Reason             string             `json:"reason,omitempty"`
-	ToolName           string             `json:"toolName,omitempty"`
 	ActiveScopes       []string           `json:"activeScopes,omitempty"`
 	ActiveEntities     []string           `json:"activeEntities,omitempty"`
 	MissingEntities    []string           `json:"missingEntities,omitempty"`

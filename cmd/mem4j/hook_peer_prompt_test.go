@@ -95,10 +95,7 @@ func TestNonUserPromptsLeaveStateUntouchedAndNextUserPromptAdvancesTurn(t *testi
 	}
 	if err := saveSessionState(statePath, sessionState{
 		Scopes: []string{"박광석"},
-		Turn: turnState{
-			Index:  1,
-			Prompt: "previous user prompt",
-		},
+		Turn:   turnState{Index: 1},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +128,7 @@ func TestNonUserPromptsLeaveStateUntouchedAndNextUserPromptAdvancesTurn(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Turn.Index != 1 || st.Turn.Prompt != "previous user prompt" {
+	if st.Turn.Index != 1 {
 		t.Fatalf("state turn modified by non-user prompts: %+v", st.Turn)
 	}
 
@@ -144,8 +141,8 @@ func TestNonUserPromptsLeaveStateUntouchedAndNextUserPromptAdvancesTurn(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Turn.Index != 2 || st.Turn.Prompt != "ok" {
-		t.Fatalf("after user prompt turn state = %+v, want index=2 prompt=ok", st.Turn)
+	if st.Turn.Index != 2 {
+		t.Fatalf("after user prompt turn state = %+v, want index=2", st.Turn)
 	}
 
 	raw, err := os.ReadFile(filepath.Join(dir, "logs", "s-peer.jsonl"))

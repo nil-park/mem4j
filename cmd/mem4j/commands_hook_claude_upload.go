@@ -9,15 +9,15 @@ import (
 	"github.com/nil-park/mem4j/internal/conversation"
 )
 
-type claudeSessionEndInput struct {
+type claudeUploadInput struct {
 	SessionID      string `json:"session_id"`
 	TranscriptPath string `json:"transcript_path"`
 	ScratchpadDir  string `json:"scratchpad_dir"`
 	Cwd            string `json:"cwd"`
 }
 
-func parseSessionEndHook(args []string, stdin io.Reader) (parsedCommand, error) {
-	fs := newFlagSet("hook claude-session-end")
+func parseClaudeUploadHook(action string, args []string, stdin io.Reader) (parsedCommand, error) {
+	fs := newFlagSet("hook " + action)
 	cfgPath := fs.String("config", "", "hook config file (default ~/.config/mem4j/config.json)")
 	logPath := fs.String("log", "", "hook JSONL log file (default ~/.config/mem4j/hook.log)")
 	stateDir := fs.String("state-dir", "", "override directory for session state files")
@@ -26,22 +26,22 @@ func parseSessionEndHook(args []string, stdin io.Reader) (parsedCommand, error) 
 	}
 	return parsedCommand{
 		exec: func(_, stderr io.Writer) error {
-			runSessionEndHook(*cfgPath, *logPath, *stateDir, stdin, stderr)
+			runClaudeUploadHook(action, *cfgPath, *logPath, *stateDir, stdin, stderr)
 			return nil
 		},
 	}, nil
 }
 
-func runSessionEndHook(configPath, logPath, stateDir string, stdin io.Reader, stderr io.Writer) {
+func runClaudeUploadHook(action, configPath, logPath, stateDir string, stdin io.Reader, stderr io.Writer) {
 	start := time.Now()
-	entry := hookLogEntry{Event: "claude-session-end", Status: "ok"}
+	entry := hookLogEntry{Event: action, Status: "ok"}
 	sessionID := ""
 	defer func() {
 		entry.DurationMs = time.Since(start).Milliseconds()
 		appendHookLog(logPath, sessionID, entry)
 	}()
 
-	var in claudeSessionEndInput
+	var in claudeUploadInput
 	if err := json.NewDecoder(stdin).Decode(&in); err != nil {
 		entry.Status = "error"
 		appendEntryError(&entry, fmt.Errorf("decode stdin: %w", err))
@@ -59,7 +59,11 @@ func runSessionEndHook(configPath, logPath, stateDir string, stdin io.Reader, st
 	}
 	sessionID = in.SessionID
 	statePath, _ := resolveSessionStatePath(false, in.ScratchpadDir, in.SessionID, stateDir)
-	st, _ := loadSessionState(statePath)
+	st, err := loadSessionState(statePath)
+	if err != nil {
+		appendEntryError(&entry, err)
+		fmt.Fprintln(stderr, "mem4j hook:", err)
+	}
 	entry.Turn = st.Turn.Index
 	launchConversationUpload(uploadJob{
 		harness: conversation.Claude, sessionID: in.SessionID, transcriptPath: in.TranscriptPath,

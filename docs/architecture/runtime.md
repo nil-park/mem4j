@@ -31,6 +31,7 @@
 - `query` 단계가 `Entity`와 검색어를 모두 빈 배열로 반환해도 기본 `Entity`가 있으면 거기에 연결된 기억을 판별한다.
   - 기본 `Entity`도 없을 때에만 `Statement`와 `Event` 조회와 `decision` 단계를 건너뛴다.
 - `Reminder`는 원문 의미 검색 결과를 `decision` 단계 없이 주입한다.
+- 컨텍스트 압축 전까지 세션 안에서 이미 주입한 항목은 다시 주입하지 않는다.
 - 의미 검색은 `Entity`, `Reminder`, `Statement`, `Event`의 `description` 임베딩 코사인 유사도로 수행한다.
 - 직접 경로는 CLI 탐색 명령과 읽기 전용 Cypher 쿼리로 제공하며, 사용자가 요청할 때 메인 세션이 사용한다.
 
@@ -39,8 +40,7 @@
 - CLI 환경의 자동 주입은 `mem4j hook` 서브커맨드로 제공한다.
   - Claude Code
     - `SessionStart`에서 `claude-session-start`를, `UserPromptSubmit`에서 `claude-user-prompt`를 실행한다.
-    - `PostToolUse`에서 `claude-post-tool-use`를, `Stop`에서 `claude-stop`을 실행한다.
-    - `SessionEnd`에서 `claude-session-end`를 실행한다.
+    - `Stop`에서 `claude-stop`을, `SessionEnd`에서 `claude-session-end`를 실행한다.
   - `agy`: `SessionStart`에서 `agy-session-start`를, `PreInvocation`에서 `agy-pre-invocation`을, `Stop`에서 `agy-stop`을 실행한다.
   - Codex
     - `SessionStart`에서 `codex-session-start`를, `UserPromptSubmit`에서 `codex-user-prompt`를, `Stop`에서 `codex-stop`을 실행한다.
@@ -177,11 +177,6 @@
   - 세션 시작, 대화에 남지 않은 프롬프트, 진행 중인 프롬프트의 회상 기록은 시각 순서에 맞춰 따로 표시한다.
   - 하네스가 주입문을 잘랐으면, 에이전트가 전문 파일을 열었는지 함께 표시한다.
   - 정제 기록은 처리한 마지막 프롬프트 뒤에 표시하고, 기억마다 이유, 근거 프롬프트, 필드별 변경 전후를 보여 준다.
-
-## 턴 기록
-
-- Claude Code에서는 턴마다 프롬프트, 주입한 기억의 키, 도구 호출과 응답에 나타난 식별자를 PC에 기록한다.
-- 컨텍스트 압축 전까지 세션 안에서 이미 주입한 항목은 다시 주입하지 않는다.
 
 ## 기억 작성과 수정
 

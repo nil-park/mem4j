@@ -40,6 +40,9 @@ func TestTurnEndHooksStartOneUpload(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("CLAUDE_PROJECT_DIR", "")
+	if err := saveSessionState(filepath.Join(dir, "mem4j-state.json"), sessionState{Turn: turnState{Index: 2}}); err != nil {
+		t.Fatal(err)
+	}
 	claudeInput := `{"session_id":"s1","transcript_path":"C:/t.jsonl","scratchpad_dir":` + mustJSON(t, dir) + `,"cwd":"C:/on"}`
 	for name, tc := range map[string]struct {
 		action, stdin, stdout string
@@ -47,7 +50,6 @@ func TestTurnEndHooksStartOneUpload(t *testing.T) {
 	}{
 		"claude stop":        {"claude-stop", claudeInput, "", conversation.Claude},
 		"claude session end": {"claude-session-end", claudeInput, "", conversation.Claude},
-		"claude compact":     {"claude-pre-compact", claudeInput, "", ""},
 		"codex":              {"codex-stop", `{"session_id":"s1","transcript_path":"C:/t.jsonl","cwd":"C:/on"}`, "{}\n", conversation.Codex},
 		"codex, no file":     {"codex-stop", `{"session_id":"s1","transcript_path":null,"cwd":"C:/on"}`, "{}\n", ""},
 		"codex, memory off":  {"codex-stop", `{"session_id":"s1","transcript_path":"C:/t.jsonl","cwd":"C:/off"}`, "{}\n", ""},
@@ -58,9 +60,6 @@ func TestTurnEndHooksStartOneUpload(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			jobs := recordUploads(t)
 			args := []string{"hook", tc.action, "-config", cfgPath, "-log", logPath}
-			if tc.action == "claude-stop" {
-				args = append(args, "-turns-dir", dir)
-			}
 			var stdout, stderr bytes.Buffer
 			if err := run(args, strings.NewReader(tc.stdin), &stdout, &stderr); err != nil {
 				t.Fatal(err)
@@ -81,6 +80,12 @@ func TestTurnEndHooksStartOneUpload(t *testing.T) {
 			if job.harness != tc.want || job.sessionID != "s1" || job.transcriptPath != "C:/t.jsonl" || !slices.Equal(job.workDirs, []string{"C:/on"}) ||
 				job.configPath != cfgPath || job.logPath != logPath {
 				t.Errorf("job = %+v", job)
+			}
+			if tc.want == conversation.Claude {
+				entry := readLastJSONLog(t, filepath.Join(dir, "logs", "s1.jsonl"))
+				if job.turn != 2 || entry.Event != tc.action || entry.Turn != 2 {
+					t.Errorf("job turn = %d, log = %+v, want turn 2", job.turn, entry)
+				}
 			}
 			job.turn = 3
 			if _, err := parseConversationUploadHook(job.args()[2:]); err != nil {

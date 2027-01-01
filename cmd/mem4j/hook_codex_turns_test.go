@@ -78,7 +78,7 @@ func TestCodexPromptHookSkipsNonUserTurns(t *testing.T) {
 			writeTestFile(t, cfgPath, `{"default":{"scopes":["user-a"]}}`)
 			stateDir := filepath.Join(dir, "state")
 			statePath, _ := resolveSessionStatePath(false, "", "session-a", stateDir)
-			if err := saveSessionState(statePath, sessionState{Turn: turnState{Index: 3, Prompt: "previous prompt"}}); err != nil {
+			if err := saveSessionState(statePath, sessionState{Turn: turnState{Index: 3}}); err != nil {
 				t.Fatal(err)
 			}
 			path := filepath.Join(dir, "rollout.jsonl")
@@ -89,7 +89,7 @@ func TestCodexPromptHookSkipsNonUserTurns(t *testing.T) {
 				t.Fatal(err)
 			}
 			st, err := loadSessionState(statePath)
-			if err != nil || st.Turn.Index != 3 || st.Turn.Prompt != "previous prompt" || stdout.Len() != 0 {
+			if err != nil || st.Turn.Index != 3 || stdout.Len() != 0 {
 				t.Fatalf("state=%+v stdout=%s err=%v", st, stdout.String(), err)
 			}
 			entry := readLastJSONLog(t, filepath.Join(dir, "logs", "session-a.jsonl"))
