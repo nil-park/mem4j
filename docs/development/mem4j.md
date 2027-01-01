@@ -21,11 +21,13 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
 
 ## 훅 전제와 플랫폼 제약
 
+- 도구별 상시 지침 블록
+  - `<!-- mem4j:start -->`와 `<!-- mem4j:end -->`로 감싼 블록에 `mem4j` 훅 신뢰 선언과 기본 탐색·수정 안내를 적는다.
+  - `~/.claude/CLAUDE.md`, `~/.gemini/GEMINI.md`, `~/.codex/AGENTS.md`에 같은 블록을 배치한다.
 - Claude Code `additionalContext` 제약
   - 길이가 10,000자를 넘으면 Claude Code가 텍스트를 세션 디렉터리 파일로 저장하고 앞 2,000자 미리보기와 경로만 전달한다.
   - `claude-session-start`는 출력이 9,000자를 넘으면 상시 지침 본문을 생략하고 `mem4j instruction recall -state`로 능동 조회하라는 안내만 주입한다.
   - 시스템 명령어 형식의 문구는 프롬프트 인젝션 방어를 유발할 수 있으므로, 훅 출력 머리말은 출처와 사실을 밝히는 서술형으로 작성한다.
-  - `~/.claude/CLAUDE.md`와 `~/.gemini/GEMINI.md`에 `<!-- mem4j:start -->`와 `<!-- mem4j:end -->` 관리용 마커 블록으로 `mem4j` 훅 신뢰 선언과 기본 탐색·정정 안내를 배치한다.
 - Codex `additionalContext` 제약
   - 기본 한도인 약 2,500토큰을 넘으면 Codex가 전문을 파일에 저장하고 일부만 모델에 전달한다.
   - `UserPromptSubmit`은 `additionalContextLimit`을 10,000으로 지정한다.
