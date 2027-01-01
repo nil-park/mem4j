@@ -71,7 +71,7 @@ func TestPruneStaleStateFilesAndAtomicSave(t *testing.T) {
 		}
 	}
 
-	pruneStaleStateFiles(dir, activeOldFile, 7*24*time.Hour, now)
+	pruneStaleFiles(dir, activeOldFile, 7*24*time.Hour, now, isStateFile)
 
 	if _, err := os.Stat(oldFile); !os.IsNotExist(err) {
 		t.Fatalf("old.json should be pruned, err=%v", err)

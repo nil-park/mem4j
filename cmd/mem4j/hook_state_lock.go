@@ -69,14 +69,12 @@ func appendUniqueStrings(dst, src []string) []string {
 	return out
 }
 
-func pruneStaleStateFiles(dir, excludePath string, maxAge time.Duration, now time.Time) {
-	if dir == "" {
-		var err error
-		dir, err = defaultStateDir()
-		if err != nil {
-			return
-		}
-	}
+func isStateFile(name string) bool {
+	return strings.HasSuffix(name, ".json") ||
+		strings.HasPrefix(name, ".mem4j-state-") && strings.HasSuffix(name, ".tmp")
+}
+
+func pruneStaleFiles(dir, excludePath string, maxAge time.Duration, now time.Time, match func(name string) bool) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
@@ -88,9 +86,7 @@ func pruneStaleStateFiles(dir, excludePath string, maxAge time.Duration, now tim
 	cutoff := now.Add(-maxAge)
 	for _, entry := range entries {
 		name := entry.Name()
-		isStateJSON := strings.HasSuffix(name, ".json")
-		isStateTmp := strings.HasPrefix(name, ".mem4j-state-") && strings.HasSuffix(name, ".tmp")
-		if entry.IsDir() || (!isStateJSON && !isStateTmp) {
+		if entry.IsDir() || !match(name) {
 			continue
 		}
 		fullPath := filepath.Join(dir, name)

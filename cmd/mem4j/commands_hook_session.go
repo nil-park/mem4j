@@ -171,8 +171,11 @@ func runSessionStartHookWithDeps(action string, opts hookOptions, stdin io.Reade
 		entry.ActiveEntities = entityState.Defaults
 	}
 	if opts.stateDir == "" {
-		pruneStaleStateFiles("", statePath, stateRetention, start)
+		if dir, err := defaultStateDir(); err == nil {
+			pruneStaleFiles(dir, statePath, stateRetention, start, isStateFile)
+		}
 	}
+	pruneSessionLogs(opts.logPath, sessionID, start)
 
 	entry.RecallID = recalllog.NewID()
 	ctx, cancel := context.WithTimeout(context.Background(), hookTimeout)

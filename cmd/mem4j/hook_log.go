@@ -5,10 +5,14 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
-const maxHookLogBytes int64 = 5 * 1024 * 1024
+const (
+	maxHookLogBytes     int64 = 5 * 1024 * 1024
+	sessionLogRetention       = 30 * 24 * time.Hour
+)
 
 type hookTokenUsage struct {
 	Input     int `json:"input,omitempty"`
@@ -75,6 +79,18 @@ func resolveHookLogPath(sharedLogPath, sessionID string) (string, bool, error) {
 		return sharedLogPath, true, nil
 	}
 	return filepath.Join(filepath.Dir(sharedLogPath), "logs", sanitizeStateID(sessionID)+".jsonl"), false, nil
+}
+
+// pruneSessionLogs keeps the log of the current session, because a resumed
+// session can still have injections to send.
+func pruneSessionLogs(sharedLogPath, sessionID string, now time.Time) {
+	path, shared, err := resolveHookLogPath(sharedLogPath, sessionID)
+	if err != nil || shared {
+		return
+	}
+	pruneStaleFiles(filepath.Dir(path), path, sessionLogRetention, now, func(name string) bool {
+		return strings.HasSuffix(name, ".jsonl")
+	})
 }
 
 func appendHookLog(logPath, sessionID string, entry hookLogEntry) {

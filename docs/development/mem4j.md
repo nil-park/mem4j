@@ -74,6 +74,8 @@ Codex CLI 0.180.0에서 `SessionStart`와 `UserPromptSubmit`의 `additionalConte
   - 훅 로그는 세션 ID가 있으면 `~/.config/mem4j/logs/<세션 ID>.jsonl`에, 없으면 `~/.config/mem4j/hook.log`에 JSONL 형식으로 기록한다.
     - `agy` 훅은 `conversationId`를 파일 이름으로 사용한다.
   - 공용 `hook.log`는 5MB를 넘으면 `hook.log.1`로 교체하며, 세션별 로그 파일에는 회전과 크기 상한을 적용하지 않는다.
+    - 세션 시작 시 현재 세션의 로그를 제외하고 30일 넘게 수정되지 않은 세션별 로그를 지운다.
+    - 턴이 끝날 때 현재 세션의 로그를 읽어 아직 서버로 보내지 않은 주입 기록을 찾는다.
     - 로그 쓰기가 실패해도 훅 동작은 중단하지 않는다.
   - 이벤트, 턴 번호, 필터 통과 여부, 활성 스코프, 매칭 키 목록, 최고 유사도 점수, 소요 시간, 오류를 남겨 `threshold` 조정 근거로 사용한다.
     - 프롬프트 길이 필터 기준은 [실행 구조 문서](../architecture/runtime.md#훅-연동과-로컬-설정)를 참고한다.

@@ -213,6 +213,27 @@ gcloud run jobs execute mem4j-distill --region=<리전> --args="distill,-harness
   - `report.md`에 "확인 필요"로 표시된 변경은 실제로 저장됐는지 직접 조회한다.
   - 잘못된 변경은 `run.json`의 변경 전 내용(`before`)을 보고 되돌린다.
 
+## PC에서 관리하는 파일
+
+`mem4j`를 설치한 PC에서는 다음 파일을 관리한다.
+
+| 경로                                                               | 내용                                                          | 관리 방법                                                        |
+| ------------------------------------------------------------------ | ------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `~/.local/bin/mem4j.exe`                                           | 실행 파일                                                     | `make install`로 교체한다.                                       |
+| `~/.config/mem4j/config.json`                                      | 서버 주소, 기본값과 디렉터리별 스코프, `Entity`, 훅 사용 여부 | 직접 고친다.                                                     |
+| `~/.config/mem4j/.secrets/api-key.txt`                             | 서버 API Key                                                  | 직접 저장하며, 없으면 서버를 거치는 명령과 훅이 동작하지 않는다. |
+| `~/.config/mem4j/.secrets/neo4j.txt`                               | Neo4j 자격 증명                                               | 실제 DB에 연결하는 개발용 테스트를 실행할 때만 저장한다.         |
+| `~/.config/mem4j/state/<세션 ID>.json`                             | Codex 세션의 활성 스코프와 이미 주입한 기억                   | 7일 넘게 수정되지 않으면 세션을 시작할 때 자동으로 지워진다.     |
+| `~/.config/mem4j/logs/<세션 ID>.jsonl`                             | 세션별 훅 로그와 주입 기록의 전송 여부                        | 30일 넘게 수정되지 않으면 세션을 시작할 때 자동으로 지워진다.    |
+| `~/.config/mem4j/hook.log`, `hook.log.1`                           | 세션 ID가 없는 훅 실행 기록                                   | 5MB를 넘으면 `hook.log.1`로 교체되며, 지워도 된다.               |
+| `~/.claude/settings.json`                                          | Claude Code 훅 등록                                           | [Claude Code 훅 등록](#claude-code-훅-등록)을 따른다.            |
+| `~/.gemini/config/hooks.json`                                      | `agy` 훅 등록                                                 | [`agy` 훅 등록](#agy-훅-등록)을 따른다.                          |
+| `~/.codex/hooks.json`                                              | Codex 훅 등록                                                 | [Codex 훅 등록](#codex-훅-등록)을 따른다.                        |
+| `~/.claude/CLAUDE.md`, `~/.gemini/GEMINI.md`, `~/.codex/AGENTS.md` | `mem4j` 상시 지침 블록                                        | 세 파일의 블록을 같은 내용으로 직접 고친다.                      |
+
+- Claude Code와 `agy`의 세션 상태 파일은 각 도구의 세션 임시 디렉터리에 있다.
+- 진행 중인 세션의 로그를 지우면 아직 보내지 않은 주입 기록이 웹 뷰어에 표시되지 않는다.
+
 ## Claude Code 훅 등록
 
 `~/.claude/settings.json`의 `hooks`에 다음 훅을 추가한다.
